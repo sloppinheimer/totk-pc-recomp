@@ -696,7 +696,7 @@ int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
     // Whether the bow is in hand: an arrow near this Link is sent only while it is. After the bow was put away the
     // nocked arrow's copy stayed at the proxy's hand for a while: the arrow is still
     // there in this game for a moment.
-    // (only on this Link's own EquipmentUser, and not while the game is paused: during a save load eq_of_actor gave a
+    // (only on this Link's own EquipmentUser, and not while the game is paused: during a save load coop_eq_of_actor gave a
     // co-op Link's half-built one and main+0x3e322c on it crashed, load_3rd.txt; unknown counts as in hand)
     uint64_t eq = coop_eq_of_actor(me);
     int bow_out = 1;

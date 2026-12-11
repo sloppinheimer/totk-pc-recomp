@@ -59,7 +59,6 @@ int ctn_part_green(uint64_t a);
 uint64_t ctn_stick_rider(uint64_t a);
 
 uint64_t ctn_body_actor(uint64_t body);
-float ctn_delete_radius(uint64_t a);
 int ctn_part_delete(Cpu *c, uint64_t a);
 // the game's count of its group (1: none)
 int ctn_group_count(uint64_t actor);

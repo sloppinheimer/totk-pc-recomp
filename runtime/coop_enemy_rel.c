@@ -440,7 +440,7 @@ static void dummy_wake(const Dummies *d) {
         int32_t rs = real ? 0 : 3, ds = 0;
         coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);
         if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4);
-        int elsewhere = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key), want = elsewhere;
+        int elsewhere = key && lod && COOP_STATE_ASLEEP(rs) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key), want = elsewhere;
         for (int k = 0; k < 32; k++) { if (held[k].dm == dm) has = k; else if (!held[k].dm && slot < 0) slot = k; }
         if (has >= 0 && held[has].lod != lod) held[has].dm = 0, slot = has, has = -1;   // (another actor in its memory)
         if (has >= 0 && real) held[has].done = 0, held[has].since = en_now();

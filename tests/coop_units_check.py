@@ -17,7 +17,7 @@ clang = Path('C:/msys64/ucrt64/bin/clang.exe')
 # test: its file, and the functions taken out of it by name (none: the whole file is included)
 TESTS = {
     'coop_star_test': ('coop_star.c', []),
-    'coop_korok_test': ('coop_korok.c', []),
+    'coop_korok_test': ('coop_korok.c+coop_bb.c', []),
     'coop_switch_test': ('coop_switch.c', []),
     'coop_carry_test': ('coop_enemy_carry.c', ['carry_leave']),
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
@@ -42,7 +42,10 @@ def functions(src, names):
     for n in names:
         if n.startswith('='):
             m = re.search(r'^(?:#define ' + n[1:] + r'\b|static .*\b' + n[1:] + r'(?:\[|;| =)).*$', src, re.M)
-            out += [m.group()] if m else []
+            if m:
+                out.append(m.group())
+            else:
+                missing.append(n)
             continue
         m = re.search(r'^(?:static )?[\w][\w \*]*?\b' + n + r'\([^;{]*\) \{', src, re.M)
         if not m:
@@ -63,6 +66,8 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         for t, (name, parts) in TESTS.items():
             if not (root / 'tests' / (t + '.c')).exists():
+                print('FAIL', t, 'is listed in TESTS but tests/' + t + '.c is missing')
+                bad = 1
                 continue
             # (name: one runtime file, or several joined with '+', read one after another)
             src = ''.join(subprocess.run(['git', 'show', f'{rev}:runtime/{n}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / n).read_text(encoding='utf-8')
@@ -75,7 +80,12 @@ def main():
             p.write_text(src, encoding='utf-8')
             exe = Path(d) / (t + '.exe')
             defs = ['-DOLD'] if rev else []
-            defs += [f'-DNO_{m}' for m in missing]
+            defs += [f'-DNO_{m}' for m in missing if not m.startswith('=')]
+            # (against today's files a name that is gone is a test lost without a word: a rename drops the cases
+            # its #ifndef NO_<name> guards, and the run still passed; against an older revision it is expected)
+            if missing and not rev:
+                print('FAIL', t, 'reads names runtime/' + name + ' no longer has:', ', '.join(missing))
+                bad = 1
             r = subprocess.run([str(clang), '-std=gnu11', '-O1', '-w', '-I', str(root / 'runtime'), '-I', 'C:/Dev/totkCoop/generated/v143', f'-DSRC="{p.as_posix()}"', *defs,
                                 str(root / 'tests' / (t + '.c')), '-o', str(exe)], capture_output=True, text=True, env={'PATH': str(clang.parent), 'TEMP': d, 'TMP': d, 'SYSTEMROOT': 'C:/Windows'})
             if r.returncode:

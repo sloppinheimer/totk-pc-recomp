@@ -1244,7 +1244,7 @@ static void watch_phase0(void) {
             // more than its owner's from the same SHOOT (moves-r1 Giant): a velocity off its owner's from frame 1 is
             // a launch that differs; its owner's velocity with the extra fall in the place is its place moved after)
             float bv[3] = {0};
-            uint64_t ph = coop_actor_comps(p), b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0, body = b1 ? coop_rd_ptr(b1 + 0x150) : 0;
+            uint64_t body = coop_main_body(p);
             if (body) {
                 uint64_t mo = coop_rd_ptr(body + 0x60);
                 uint32_t mf = 0;
@@ -1295,7 +1295,7 @@ static void held_vel_say(int copy, uint64_t r, int cleared) {
 static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replayed SHOOT)
     uint64_t p = rec_proj(r), b = coop_main_body(p);
     int32_t ps = 0;
-    int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && b;
+    int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) && b;
     held_vel_say(1, r, held);
     if (!held) return;
     static _Alignas(16) const float zero[4] = {0};
@@ -1893,7 +1893,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     uint64_t rp = rec_proj(r);
     int32_t st = 0;
     if (!rp || !coop_rd(rp + COOP_ACTOR_STATE, &st, 4)) return 0;
-    if (st == 3 || st == 6) {
+    if (COOP_STATE_ASLEEP(st)) {
         if (h->lie_tries) {
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx asleep after %u frames: prepared at the hand", h->key, h->idx, (unsigned long long)rp, h->lie_tries);
@@ -1988,7 +1988,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (h->sub) {   // (a projectile's own shot: on this game's projectile of the parent record, while it is awake)
                 uint64_t pj = s ? rec_proj(rec_at(s, h->pkey, h->pidx)) : 0;
                 int32_t ps = 0;
-                s = pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 ? coop_rd_ptr(coop_actor_comps(pj) + 0x448) : 0;
+                s = pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) ? coop_rd_ptr(coop_actor_comps(pj) + 0x448) : 0;
                 if (!s) {   // (its parent's prepare or shoot still to be made here: it waits for it, up to 150 frames)
                     int waits = 0;
                     for (int k = 0; k < SHOT_N && !waits; k++) {
@@ -2074,14 +2074,14 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         // (asked as "A copy's pool in step": grown to its owner's count, at least to this record, never past it)
                         uint64_t pj = rec_proj(r);
                         int32_t ps = 0;
-                        if (h->bare && !(pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6) && h->eu_tries < 30) {
+                        if (h->bare && !(pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps)) && h->eu_tries < 30) {
                             int w = h->want > h->idx ? h->want : h->idx + 1;
                             if (slot_grow(c, s, h->key, w, 0, actor)) atomic_fetch_add(&n_shoot_req, 1);
                             h->eu_tries++;
                             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                             continue;
                         }
-                        if (h->bare && h->eu_tries) atomic_fetch_add(pj && ps >= 2 && ps <= 6 ? &n_shoot_req_ok : &n_shoot_req_none, 1);
+                        if (h->bare && h->eu_tries) atomic_fetch_add(pj && COOP_STATE_LIVE(ps) ? &n_shoot_req_ok : &n_shoot_req_none, 1);
                     }
                     if (!h->sub) held_clear(c, r);   // ("A held throw leaves its hand still")
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
@@ -2100,7 +2100,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 // (an enemy's part the relation keys: a Stalnox's bones, a Talus's arms. Arrows, rocks and bullets are no
                 // relation's, and are asked for as before: an arrow left lying stays its record's while its owner's
                 // graph asks for the next)
-                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && rps >= 2 && rps <= 6 && coop_enemy_rel_key(rp);
+                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && COOP_STATE_LIVE(rps) && coop_enemy_rel_key(rp);
                 if (h->kind == 1 && (ret & 1)) atomic_fetch_add(h->tries && !h->res_asked ? &n_res_late : &n_res_bound, 1);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request

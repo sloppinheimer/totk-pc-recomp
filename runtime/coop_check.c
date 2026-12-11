@@ -272,7 +272,7 @@ static _Atomic uint32_t wild_full;
 int coop_check_wild_name(const char *nm) {
     if (!nm) return 0;
     if (!strncmp(nm, "Animal_", 7)) return 1;
-    return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
+    return coop_is_horse_name(nm);
 }
 void coop_check_wild(uint64_t actor, uint32_t gen) {
     uint32_t h = (uint32_t)((actor >> 4) * 0x9e3779b1u) & (WILD_N - 1);
@@ -1221,7 +1221,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         uint32_t g = 0;
         float p[3] = {0, 0, 0};
         int read = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && coop_rd(a + 0x10, &g, 4);
-        if (read && g == cen_track[k].gen && st >= 2 && st <= 6) continue;
+        if (read && g == cen_track[k].gen && COOP_STATE_LIVE(st)) continue;
         if (read && g == cen_track[k].gen) coop_rd(a + COOP_ACTOR_POS, p, 12);
         int o = snprintf(ln, sizeof ln, "{\"k\":\"rm\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
         put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
@@ -1598,7 +1598,7 @@ static void swarm_line(void) {
         for (int j = 0; j < nh; j++) {
             int32_t ast = 0;
             uint32_t mask = 0;
-            if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) alive++;
+            if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast)) alive++;
             if (coop_rd(hands[j] + 0x28, &mask, 4) && (mask & 1)) asleep++;
             float hp[3];
             if (have_l && coop_rd(hands[j] + COOP_ACTOR_POS, hp, 12)) {

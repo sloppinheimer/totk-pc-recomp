@@ -1038,16 +1038,15 @@ static uint32_t far_kind_h(const char *nm) {
     return h | 1;
 }
 static void far_kind_note(uint64_t a) {
-    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
-    float dr = -1, off = -1;
+    float range;
     char nm[48];
-    if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !(dr + off >= KEEP_RANGE_MIN) ||
+    if (!coop_actor_delete_range(a, &range) || !(range >= KEEP_RANGE_MIN) ||
         !coop_actor_name(a, nm, sizeof nm)[0])
         return;
     uint32_t h = far_kind_h(nm), k = h % FAR_KIND_N;
     for (int n = 0; n < FAR_KIND_N; n++, k = (k + 1) % FAR_KIND_N) {
         if (far_kind[k].h == h) return;
-        if (!far_kind[k].h) { far_kind[k].m = dr + off, far_kind[k].h = h; return; }
+        if (!far_kind[k].h) { far_kind[k].m = range, far_kind[k].h = h; return; }
     }
 }
 static float far_kind_m(const char *nm) {

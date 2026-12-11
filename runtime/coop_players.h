@@ -7,6 +7,9 @@
 #include "cpu.h"
 #include <stddef.h>
 
+// How far behind its owner a stand-in is shown, place and pose, when its owner's reports carry no frame stamps.
+#define COOP_PUPPET_DELAY_MS 60
+
 #define CANNON_BALL "Obj_CannonBall_A_01"   // a cannon's ball (coop_objects.c own_ball, coop_blast.c)
 
 // ---- name tags over the other players' Links (drawn by ui/coop_tags.cpp with the overlay).

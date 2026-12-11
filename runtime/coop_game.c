@@ -76,7 +76,7 @@ void coop_rd_fail_report(void) {
 
 int coop_actor_live(uint64_t a) {
     int32_t st = 0;
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && COOP_STATE_LIVE(st);
 }
 // The actor a, of that generation (its own id, coop_actor_id), still in the world: not one made since at its address.
 // Whether a still carries that generation (its own id, +0x10): it is the actor taken then, not one made since at its
@@ -196,7 +196,7 @@ int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], 
 }
 // With an instance-parameter list, as an enemy's drop makes its drops (main+0x1c78060): the list's address goes in the
 // create argument's +0x58, and requestCreateActor copies it before it returns (main+0x59a9f0 into main+0x59ec50), so it
-// may live on the caller's side only for the call. The list's layout: coop_chest.c, chest_params. Passed with the call, as
+// may live on the caller's side only for the call. The list's layout: coop_chest.c, Params and param_add. Passed with the call, as
 // the parent below is.
 // With a parent actor in the create argument's first parent place (+0x68, engine.md "Create argument"), as an AI node's
 // create of an item made at its actor passes it (a Gibdo's stuck weapons, main+0x24968ac). Passed with the call, so a
@@ -372,17 +372,12 @@ int coop_fx_alive(const uint8_t h[8]) {
     return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
 }
 
-int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
-    uint64_t tab = bb ? coop_rd_ptr(bb + sec + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + sec + 0x3c, &size, 4) || !coop_rd(bb + sec, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = hash % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
-        if (e.hash == hash) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return -1;
+int coop_actor_delete_range(uint64_t a, float *range) {
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, info = P ? coop_rd_ptr(P + 0x18) : 0, R = info ? coop_rd_ptr(info + 0xc8) : 0;
+    float disp = -1, off = -1;
+    if (!R || !coop_rd(R + 0xac, &disp, 4) || !coop_rd(R + 0xa8, &off, 4) || !(disp >= 0) || !(off >= 0)) return 0;
+    *range = disp + off;
+    return 1;
 }
 
 uint64_t coop_attention_sender(uint64_t a) {
@@ -619,7 +614,7 @@ uint64_t coop_gear_string(uint8_t st[0x60], const char *text) {
 }
 // An EquipmentUser is this actor's now (a reloaded save makes new ones, and an actor can come back at an old address).
 int coop_eq_points_to(uint64_t eq, uint64_t actor) { return eq && eq == coop_eq_field(actor); }
-// The actor's EquipmentUser, 0 when it has none or it does not read as one yet (eq_rows_ok; logged).
+// The actor's EquipmentUser, 0 when it has none or it does not read as one yet (coop_eq_rows_ok; logged).
 uint64_t coop_eq_of_actor(uint64_t actor) {
     uint64_t eq = coop_eq_field(actor);
     if (!eq || coop_eq_rows_ok(eq)) return eq;

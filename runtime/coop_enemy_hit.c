@@ -101,7 +101,7 @@ void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
         int32_t ast = 0;
         m->put_done = 1;
-        if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
+        if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast) && coop_rd_ptr(actor + 0x1a8)) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
             if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + COOP_PLACE_SET_DEAD, actor, 1, 0, 0);
@@ -290,7 +290,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             int32_t ast = 0;
             m->put_done = 1;
             // (not one that is dying by itself; the delete only of a ready actor with its lock object, as coop_ctn.c ctn_part_delete)
-            if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
+            if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast) && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
                 // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,

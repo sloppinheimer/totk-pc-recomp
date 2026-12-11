@@ -537,7 +537,7 @@ static int summon_kid(uint64_t a, const char *nm) {
 }
 static int asleep_st(uint64_t a) {
     int32_t st = 0;
-    return coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
+    return coop_rd(a + COOP_ACTOR_STATE, &st, 4) && COOP_STATE_ASLEEP(st);
 }
 static _Atomic uint32_t n_held, n_held_sent;
 static __thread int send_late;   // (this thread's spawn_send: a held summon now awake, keyed by its relation already)
@@ -908,7 +908,7 @@ void spawn_tick(Cpu *c) {
             uint32_t id = 0, rid = 0;
             uint64_t ra = 0;
             static int n_lk;
-            if (coop_rd(made[k].actor + COOP_ACTOR_STATE, &st0, 4) && st0 >= 2 && st0 <= 6) {
+            if (coop_rd(made[k].actor + COOP_ACTOR_STATE, &st0, 4) && COOP_STATE_LIVE(st0)) {
                 made[k].lk_said |= 1;
                 int live = made_link(k, &id, &rid, &ra);
                 if (made[k].gone || !live || ra != made[k].actor || n_lk++ < 40) made_link_say(k, "at its first ready");
@@ -936,7 +936,7 @@ void spawn_tick(Cpu *c) {
                 if (age < 60000000000ull) continue;   // (not ready yet: the 10 s let-go below waits for it)
                 rt_log("coop: spawn sync: %s %08x for player %d: gone in its owner's game, never ready here in 60 s: let go of, not deleted", made[k].name, made[k].key, made[k].from);
             }
-            if (ours && st >= 2 && st <= 6) {
+            if (ours && COOP_STATE_LIVE(st)) {
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
                 keyed_drop(a);
                 for (int i = 0; i < 64; i++) made_held_drop(i, a);

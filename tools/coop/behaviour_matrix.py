@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-PERF_S = 0.5      # a sequence or a verb counts once it ran this long (the move tour's rule, coop_enemy_act.c PERF_US)
+PERF_S = 0.5      # a sequence or a verb counts once it ran this long (the move tour's rule, coop_enemy_act_test.c PERF_US)
 PRE_S, LAG_S = 0.1, 0.6   # the copy's window around its owner's (check.py's step judge: TOUR_PRE_S, TOUR_LAG_S)
 
 WATCHED = re.compile(r'coop: test: beh: (\S+) ([0-9a-f]+) id ([0-9a-f]{16}) \((run here|a copy)\) watched')

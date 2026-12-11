@@ -135,11 +135,10 @@ int coop_life_of(uint64_t a) {
     uint64_t p = life_word(a, 0);
     return p && coop_rd(p, &v, 4) ? (int)v : -1;
 }
-static void set_life(uint64_t a, int v) {
+void coop_set_life(uint64_t a, int v) {
     uint64_t p = life_word(a, 0);
     if (p) ST32(p, (uint32_t)(v < 0 ? 0 : v));
 }
-void coop_set_life(uint64_t a, int v) { set_life(a, v); }
 int coop_life_max_of(uint64_t a) {   // most life, -1 none
     uint32_t v = 0;
     uint64_t p = life_word(a, 1);

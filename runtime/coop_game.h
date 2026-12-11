@@ -7,6 +7,7 @@
 
 #include "cpu.h"
 #include "host.h"
+#include "coop_bb.h"   // (the actor blackboard's reads, coop_bb.c)
 
 // Whether co-op runs in this build: every address the mod hooks, reads or calls is 1.4.3's, and in another build it is
 // some other function or field. coop_net_join says so to the player; the hooks and the tick stay off.
@@ -60,7 +61,14 @@ const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
 // An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a
 // gone actor's memory again, also for one of the same name, so a kept pointer is still that actor only while this matches.
 uint32_t coop_actor_id(uint64_t actor);
-// The actor is in the world: its state (COOP_ACTOR_STATE) 2 to 6, past its making and not going away.
+// An actor's state (COOP_ACTOR_STATE) in the world: 2 to 6, past its making and not going away; of those, 3 and 6 are
+// asleep (the game's own test of a holder slot's actor takes them as asleep: main+0x1b129f0, research
+// parts-and-rain.md 1).
+// How many times a reader of a seqlocked copy (its count odd while a writer is in it, changed when the writer is done)
+// reads again before giving up for this call; what each reader does then follows its loop.
+#define COOP_SEQ_TRIES 4
+#define COOP_STATE_LIVE(st) ((st) >= 2 && (st) <= 6)
+#define COOP_STATE_ASLEEP(st) ((st) == 3 || (st) == 6)
 int coop_actor_live(uint64_t actor);
 int coop_actor_is(uint64_t a, uint32_t gen);   // the actor a of that generation, still in the world
 int coop_actor_gen_is(uint64_t a, uint32_t gen);   // a still carries that generation (+0x10)
@@ -76,14 +84,15 @@ uint32_t coop_murmur3(const char *s);
 // An effect handle (pool, -, index, generation) still names its live effect: the pools' bases and strides at
 // main+0x395f388 / +0x395f390, the entry's generation at +0x20.
 int coop_fx_alive(const uint8_t h[8]);
-// A blackboard key's index in section sec (open-addressed hash table at bb+sec+0x30, size at +0x3c, count at +0); -1 none.
-int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash);
+// The distance from the nearest Link at which the game unloads the actor: its delete distance plus its offset
+// ([[[actor+0x370]+0x18]+0xc8] +0xac and +0xa8). 0: not readable.
+int coop_actor_delete_range(uint64_t actor, float *range);
 // A physics body's last transform (+0x98, 3x4 rows): its place and rotation rows. 0: none, or not finite.
 int coop_body_pose(uint64_t body, float p[3], float r[9]);
 // An actor's main physics body, [[[[actor+0x228]+0x50]+0x20]+0x150] (the components, physics, its controller), as
 // main+0x98b050 reads it; 0: none.
-uint64_t coop_attention_sender(uint64_t actor);   // its AttentionSender component (comps+0x130), whose +0x18 is the actor; 0 none
 uint64_t coop_main_body(uint64_t actor);
+uint64_t coop_attention_sender(uint64_t actor);   // its AttentionSender component (comps+0x130), whose +0x18 is the actor; 0 none
 int coop_create_refused(const char *name);   // a name never made on another game's word (coop_game.c)
 uint64_t coop_resident_named(const char *name, uint64_t *ref_out);   // actor (and its reference object) or 0
 int coop_is_resident(uint64_t actor);

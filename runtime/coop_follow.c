@@ -102,7 +102,7 @@ static _Atomic uint32_t n_cam_fix;
 static float cam_fixed_sum;   // under cam_lk: degrees turned (absolute), since the last report
 static double cam_turned;     // under cam_lk: degrees turned (absolute) in all, for the record
 // Under cam_lk: the next step may turn the whole error at once (set by the tick: SNAP_DEG or more off on two ticks in a
-// row), and the last such snap's moment and size, which the tick checks took (cam_snap_check)
+// row), and the last such snap's moment and size, which coop_follow_tick judges
 static int cam_snap;
 static uint64_t snap_ns;
 static float snap_deg;

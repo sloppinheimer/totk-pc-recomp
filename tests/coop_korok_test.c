@@ -111,7 +111,7 @@ static void friend_build(void) {
     put8(fr, 0x228, P(fr_comps)), put8(fr_comps, 0, P(fr_c0)), put8(fr_c0, 0x10, P(fr_bb));
     fr_tab[coop_murmur3("IsInClearDist") % 4].hash = coop_murmur3("IsInClearDist"), fr_tab[coop_murmur3("IsInClearDist") % 4].index = 0;
     int32_t four = 4;
-    put8(fr_bb, BB_BOOLS + 8, P(fr_vals)), put8(fr_bb, BB_BOOLS + 0x30, P(fr_tab)), memcpy(fr_bb + BB_BOOLS + 0x3c, &four, 4), memcpy(fr_bb + BB_BOOLS, &one, 4);
+    put8(fr_bb, COOP_BB_BOOLS + 8, P(fr_vals)), put8(fr_bb, COOP_BB_BOOLS + 0x30, P(fr_tab)), memcpy(fr_bb + COOP_BB_BOOLS + 0x3c, &four, 4), memcpy(fr_bb + COOP_BB_BOOLS, &one, 4);
     put8(ke, 0x228, P(ke_comps)), put8(ke_comps, 0xd0, P(ke_L)), put8(ke_L, 0x20, 1), put8(ke_L, 0x28, P(ke_d)), put8(ke_d, 8, P(ke_d8)), put8(ke_d8, 0x20, P(&ke_nd));
     ke_nd.id = coop_murmur3("IsClear") ^ 7, ke_nd.type = 7, ke_nd.val = P(&ke_val) | 2;
 }

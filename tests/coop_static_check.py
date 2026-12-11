@@ -404,11 +404,13 @@ for t in sorted(rt.glob('coop_text_*.inc')):
         fail = True
 # the checker's mirrors of the game's distances (tools/coop/check.py), each beside the C value it copies
 chk = (root / 'tools' / 'coop' / 'check.py').read_text(encoding='utf-8')
-for py, cfile, cname in (('TRAVEL_M', 'coop_notices.c', 'TRAVEL_JUMP_M'), ('FRAME_NEAR', 'coop_check.c', 'CHECK_NEAR')):
-    pv = float(re.search(r'^%s = ([\d.]+)' % py, chk, re.M).group(1))
-    cv = float(re.search(r'#define %s ([\d.]+)f?' % cname, (rt / cfile).read_text(encoding='utf-8')).group(1))
+bm = (root / 'tools' / 'coop' / 'behaviour_matrix.py').read_text(encoding='utf-8')
+for py, cfile, cname, src, scale in (('TRAVEL_M', 'coop_notices.c', 'TRAVEL_JUMP_M', chk, 1), ('FRAME_NEAR', 'coop_check.c', 'CHECK_NEAR', chk, 1),
+                                     ('PERF_S', 'coop_enemy_act_test.c', 'PERF_US', bm, 1e6)):
+    pv = float(re.search(r'^%s = ([\d.]+)' % py, src, re.M).group(1))
+    cv = float(re.search(r'#define %s ([\d.]+)f?' % cname, (rt / cfile).read_text(encoding='utf-8')).group(1)) / scale
     if pv != cv:
-        print(f'FAIL mirror: tools/coop/check.py {py} is {pv}, {cfile} {cname} is {cv}')
+        print(f'FAIL mirror: tools/coop {py} is {pv}, {cfile} {cname} gives {cv}')
         fail = True
 # 12: every EnCell field is set when its cell starts again for a new actor (coop_enemy.c en_cell_fresh), or listed in
 # tests/coop_cell_kept.txt as kept across actors: a field added to the cell and to neither carried one actor's state

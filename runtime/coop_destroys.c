@@ -1141,7 +1141,7 @@ static void destroy_watch(uint64_t me) {
         char nm[48];
         int read = coop_rd(dwatch[i].actor + COOP_ACTOR_STATE, &st, 4);
         int same = read && dwatch[i].gen == coop_actor_id(dwatch[i].actor) && !strcmp(coop_actor_name(dwatch[i].actor, nm, sizeof nm), dwatch[i].name);
-        if (same && st >= 2 && st <= 6) continue;
+        if (same && COOP_STATE_LIVE(st)) continue;
         if (same && st >= 7 && st <= 11) {
             going++;
             int ours = 0;
@@ -1227,7 +1227,7 @@ static void destroy_watch(uint64_t me) {
             int32_t st = 0;
             char nm[48];
             int same = coop_rd(twatch[i].actor + COOP_ACTOR_STATE, &st, 4) && twatch[i].gen == coop_actor_id(twatch[i].actor) && !strcmp(coop_actor_name(twatch[i].actor, nm, sizeof nm), twatch[i].name);
-            if (same && st >= 2 && st <= 6) continue;
+            if (same && COOP_STATE_LIVE(st)) continue;
             if (same && st >= 7 && st <= 11) {
                 nfgo++;
                 int ours = 0;

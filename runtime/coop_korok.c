@@ -65,7 +65,6 @@
 #include "coop_story.h"
 #include "coop_world.h"
 
-#define BB_BOOLS 0x198
 #define KN 128                 // Koroks noted here at once
 #define EVMEMBER 0x88            // a component of the actor's: its event member (+0x24 the request's state: 0 none, 1 asked for)
 #define REQ_BY_NAME 0x2b231cc    // (event member, &its name's char *): the event asked for, its actor the starter
@@ -152,27 +151,14 @@ static int plug_out(uint64_t actor, uint32_t id) {
 // ---- the actor's blackboard bool IsChecked ----
 // (the bool's index; -1 not readable, PLUG_NONE the table read and no such key in it: the blackboard has no such bool)
 static int checked_index(uint64_t bb, uint32_t h) {
-    uint64_t tab = bb ? coop_rd_ptr(bb + BB_BOOLS + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + BB_BOOLS + 0x3c, &size, 4) || !coop_rd(bb + BB_BOOLS, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = h % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8)) return -1;
-        if (!e.hash) return PLUG_NONE;
-        if (e.hash == h) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return PLUG_NONE;
-}
-static uint64_t actor_bb(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
-    return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    int i = coop_bb_find(bb, COOP_BB_BOOLS, h);
+    return i == COOP_BB_NO_KEY ? PLUG_NONE : i;
 }
 static int is_checked(uint64_t a) {   // 1 set, 0 not, -1 not readable, PLUG_NONE no such bool (values at +0x198 +8: coop_chest.c is_opened)
-    uint64_t bb = actor_bb(a);
+    uint64_t bb = coop_actor_bb(a);
     int ix = checked_index(bb, coop_murmur3("IsChecked"));
     if (ix == PLUG_NONE) return PLUG_NONE;
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + COOP_BB_BOOLS + 8) : 0;
     uint8_t b = 0;
     if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
     return b != 0;
@@ -413,9 +399,9 @@ static struct { uint64_t hash, heard_ns; uint8_t done, said; uint32_t sets; } ct
 static int nctold;
 static _Atomic uint32_t n_carry_start, n_carry_clear, n_carry_sent, n_carry_heard, n_carry_both, n_carry_not, n_carry_set;
 static int bb_bool(uint64_t a, const char *key) {   // an actor's blackboard bool by name: 1, 0, -1 none or not readable
-    uint64_t bb = actor_bb(a);
+    uint64_t bb = coop_actor_bb(a);
     int ix = checked_index(bb, coop_murmur3(key));
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + COOP_BB_BOOLS + 8) : 0;
     uint8_t b = 0;
     if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
     return b != 0;
@@ -493,7 +479,7 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
     for (int k = 0; k < nctold; k++) {   // (another game's clear, this player there: this game's own friend lets this player clear it)
         if (ctold[k].done || !ctold[k].heard_ns) continue;
         for (int i = 0; i < nkd; i++) {
-            uint64_t bb = actor_bb(kd[i].actor);
+            uint64_t bb = coop_actor_bb(kd[i].actor);
             int ix = checked_index(bb, coop_murmur3("IsInClearDist"));
             if (kd[i].hash != ctold[k].hash || ix < 0 || bb_bool(kd[i].actor, "IsInClearDist") != 0) continue;
             static _Alignas(16) uint8_t one;
@@ -571,7 +557,7 @@ static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
     if (kr[i].appear == 1 || kr[i].req == 1) return 1;
     if (kr[i].st != 4 || kr[i].hide != 1 || kr[i].appear != 0 || korok_event_plays()) return 0;
     if (kr[i].found != 1) {
-        uint64_t bb = actor_bb(a);
+        uint64_t bb = coop_actor_bb(a);
         int ix = checked_index(bb, coop_murmur3("IsChecked"));
         static uint8_t one = 1;
         if (ix < 0) return 0;
@@ -677,7 +663,7 @@ static void carry_test(Cpu *c) {
     if (state == 1) {
         int here = 0;
         for (int i = 0; i < nkd; i++) here |= kd[i].actor == a && coop_actor_hash(a) == hash;
-        uint64_t bb = here ? actor_bb(a) : 0;
+        uint64_t bb = here ? coop_actor_bb(a) : 0;
         int ix = bb ? checked_index(bb, coop_murmur3("IsInClearDist")) : -1;
         if (now > s + 45 || !here) { state = 2; return; }
         static _Alignas(16) uint8_t one;

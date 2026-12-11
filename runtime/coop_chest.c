@@ -43,7 +43,6 @@
 #define F_OPENED 1             // record: the chest is opened (its opener in bits 4..7)
 #define F_CLAIM 2              // claim: this player's game opened its copy of the owner's chest
 #define IS_OPENED 0xbf903519u  // murmur3 of "IsOpened", the actor blackboard's bool (TreasureBox BlackboardParamTable)
-#define BB_BOOLS 0x198
 #define HOLD_BIT 0x40000000u   // this file's bit in the AttentionSender's +0x20
 #define HOLD_M 6.0f            // a Link this near may be offered the press (the prompt itself is within 1 m)
 #define HOLD_TURN_NS 3000000000ull   // the press stays with one player so long while another waits beside the chest
@@ -88,17 +87,12 @@ static Chest *slot_for(int owner, uint32_t id) {
     return &chests[f];
 }
 
-// An actor's blackboard ([[[actor+0x228]+0]+0x10], as coop_ctn.c actor_bb).
-static uint64_t chest_bb(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
-    return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
-}
 // One of its instance strings, as the drop-table node reads Drop__DropTable (main+0x2624df0, by main+0x9f7a78 and
 // main+0xd34164): the blackboard's string names at [bb+8] (count [bb+0]), their values at [bb+0x18] (count [bb+0x10]),
 // a char pointer each. "" when not there.
 static void bb_string(uint64_t a, const char *key, char *out, int n) {
     out[0] = 0;
-    uint64_t bb = chest_bb(a), names = bb ? coop_rd_ptr(bb + 8) : 0, vals = bb ? coop_rd_ptr(bb + 0x18) : 0;
+    uint64_t bb = coop_actor_bb(a), names = bb ? coop_rd_ptr(bb + 8) : 0, vals = bb ? coop_rd_ptr(bb + 0x18) : 0;
     int32_t cnt = 0, vcnt = 0;
     if (!names || !vals || !coop_rd(bb, &cnt, 4) || !coop_rd(bb + 0x10, &vcnt, 4) || cnt <= 0 || cnt > 256) return;
     for (int i = 0; i < cnt && i < vcnt; i++) {
@@ -111,31 +105,17 @@ static void bb_string(uint64_t a, const char *key, char *out, int n) {
         return;
     }
 }
-// The bool IsOpened: its index in the blackboard's bools (+0x198: count +0, values +8, a hash table +0x30 of
-// {u32 hash, s32 index} of size +0x3c, looked up from hash % size on), -1 when the chest has none.
-static int opened_index(uint64_t bb) {
-    uint64_t tab = bb ? coop_rd_ptr(bb + BB_BOOLS + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + BB_BOOLS + 0x3c, &size, 4) || !coop_rd(bb + BB_BOOLS, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = IS_OPENED % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
-        if (e.hash == IS_OPENED) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return -1;
-}
 static int is_opened(uint64_t a) {   // 1 opened, 0 not, -1 not readable
-    uint64_t bb = chest_bb(a);
-    int ix = opened_index(bb);
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
+    uint64_t bb = coop_actor_bb(a);
+    int ix = coop_bb_index(bb, COOP_BB_BOOLS, IS_OPENED);
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + COOP_BB_BOOLS + 8) : 0;
     uint8_t b = 0;
     if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
     return b != 0;
 }
 static void set_opened(Cpu *c, uint64_t a) {
-    uint64_t bb = chest_bb(a);
-    int ix = opened_index(bb);
+    uint64_t bb = coop_actor_bb(a);
+    int ix = coop_bb_index(bb, COOP_BB_BOOLS, IS_OPENED);
     static uint8_t one = 1;
     if (ix >= 0) coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
 }

@@ -65,7 +65,7 @@ static _Atomic uint32_t want_seq;
 static _Atomic uint32_t n_want_retry, n_want_gave_up;
 static int want_has(uint64_t h) {
     if (!h || h == ~0ull) return 0;
-    for (int tries = 0; tries < 4; tries++) {
+    for (int tries = 0; tries < 4; tries++) {   // (a rebuild meanwhile: read the other table again)
         uint32_t s0 = atomic_load_explicit(&want_seq, memory_order_acquire);
         const uint64_t *t = want[s0 & 1];
         int found = 0;

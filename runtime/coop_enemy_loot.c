@@ -411,7 +411,7 @@ static void pend_tick(uint32_t frame) {
         // as long as the object lives; with no object yet it is looked for farther off (pend_near).
         if (!e->yield && !e->autop) {
             int32_t ts = 0;
-            if (e->state == 3 && is_still(e->taken, e->taken_id) && coop_rd(e->taken + COOP_ACTOR_STATE, &ts, 4) && ts >= 2 && ts <= 6) continue;
+            if (e->state == 3 && is_still(e->taken, e->taken_id) && coop_rd(e->taken + COOP_ACTOR_STATE, &ts, 4) && COOP_STATE_LIVE(ts)) continue;
             if (e->state == 2 && frame - e->alive <= PEND_LATE && frame - e->frame <= PEND_MAX) continue;
         }
         if (e->yield) { pend_free(e); continue; }
@@ -856,7 +856,7 @@ void en_loot_phase0(Cpu *c) {
         uint32_t f = atomic_load(&let_go[i].frame);
         if (!a || frame - f <= LETGO_WAIT) continue;
         int32_t ls = 0;   // (still there: not given up, it is taken when it can be; at most PEND_MAX)
-        if (letgo_is(i, a) && frame - f <= PEND_MAX && coop_rd(a + COOP_ACTOR_STATE, &ls, 4) && ls >= 2 && ls <= 6) continue;
+        if (letgo_is(i, a) && frame - f <= PEND_MAX && coop_rd(a + COOP_ACTOR_STATE, &ls, 4) && COOP_STATE_LIVE(ls)) continue;
         const char *why = let_go[i].taken ? "taken by the object mirror and never made" : let_go[i].why ? let_go[i].why : "the object mirror never took it within 10 s of the let-go";
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);

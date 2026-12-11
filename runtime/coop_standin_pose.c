@@ -118,7 +118,7 @@ static void pose_log(const char *what, uint64_t pose) {
            f[0][4], f[0][5], f[0][6], f[1][4], f[1][5], f[1][6], f[2][4], f[2][5], f[2][6], f[3][4], f[3][5], f[3][6]);
 }
 // Proxy mode: the last POSE_HIST poses received from each player, decoded, with their arrival times, so the proxy
-// shows the pose from the same moment as its position (coop_players.c owner_smoothed: PUPPET_DELAY_MS
+// shows the pose from the same moment as its position (coop_players.c owner_smoothed: COOP_PUPPET_DELAY_MS
 // behind), blended between the two poses around it. With the newest pose put on as it came, the pose ran
 // about 40 ms ahead of the position and moved in 30 Hz steps (tools/coop/top_compare.py on tour.txt, 2026-11-05).
 #define POSE_HIST 8
@@ -157,7 +157,6 @@ static int pose_decode(const uint8_t *in, int len, PoseRec *r) {
     r->n = n;
     return 1;
 }
-#define PUPPET_DELAY_MS 60   // how long after its owner a stand-in is posed without frame stamps (coop_players.c: its place too)
 // Writes player id's pose at (now - delay) into the input pose object (pose; skel 0), or straight into a body
 // skeleton's local records (skel; pose 0; the packets carry records then); 0 when there is none (bone count
 // differs, none yet).
@@ -166,7 +165,7 @@ static int pose_put_delayed(int id, uint64_t pose, uint64_t skel) {
     uint64_t arr = pose ? coop_rd_ptr(pose) : skel ? coop_rd_ptr(skel + 0x18) : 0;
     if (!arr || !coop_rd(pose ? pose + 0xa : skel + 0x48, &have, 2) || id < 1 || id > COOP_MAX_PLAYERS) return 0;
     static __thread PoseRec out;
-    uint64_t t = plat_now_ns() - (uint64_t)PUPPET_DELAY_MS * 1000000ull;
+    uint64_t t = plat_now_ns() - (uint64_t)COOP_PUPPET_DELAY_MS * 1000000ull;
     int ok = 0;
     plat_mutex_lock(&hist_lock);
     unsigned cnt = pose_hist[id].count, n = cnt < POSE_HIST ? cnt : POSE_HIST;

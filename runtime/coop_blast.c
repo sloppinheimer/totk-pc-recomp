@@ -136,7 +136,7 @@ void blast_tick(Cpu *c) {
         if (bmk[k].frames < bmk[k].delay) continue;
         int32_t ast = 0;
         if (!coop_rd(bmk[k].actor + COOP_ACTOR_STATE, &ast, 4)) ast = 99;   // (unreadable: gone, never asked to delete)
-        int live = ast >= 2 && ast <= 6;
+        int live = COOP_STATE_LIVE(ast);
         if (!live && ast < 7 && bmk[k].frames < bmk[k].delay + 180) continue;   // (not in the world yet: waited for)
         if (!live) {   // (still not live 3 s after its time, and not going away by itself: deleted, never left unexploded)
             if (ast < 7) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, bmk[k].actor, COOP_DELETE_REASON, 0, 0);   // (made at run time: no placement to keep gone)

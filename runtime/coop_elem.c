@@ -1467,7 +1467,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     plat_mutex_unlock(&lk);
     int any = m.ice != 0;
     for (int i = 0; i < m.n; i++) any |= m.el[i] != EL_NONE && (m.el[i] & 0xf);
-    // What this Link holds burns, freezes or is charged as it does here (held_read), stated with it, so its stand-in's
+    // What this Link holds burns, freezes or is charged as it does here (link_cur, as comp_hook reads it), stated with it, so its stand-in's
     // item, closed to the other world's own reactions (comp_hook), shows the same by the game's own requests
     // (links_phase0's receiving half). The tester's question, 2026-11-20: a real burn of the owner's wooden shield must
     // show in both games, and the item leave both.

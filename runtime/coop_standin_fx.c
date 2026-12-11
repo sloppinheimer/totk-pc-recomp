@@ -360,7 +360,7 @@ void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a
     uint64_t me_ch = atomic_load(&ew_channel);
     if (!me_ch || channel != me_ch || (id != 0x7691000bu && id != 0x7691000cu)) return;
     if (id == 0x7691000cu) { atomic_fetch_add(&ew_end_n, 1); return; }
-    // (the EquipmentUser at [comps+0x230], read without eq_of_actor, which writes its cache: this may be another thread)
+    // (the EquipmentUser at [comps+0x230], read without coop_eq_of_actor, which writes its cache: this may be another thread)
     uint64_t me = me_ch - 0x378, eq = coop_rd_ptr(coop_actor_comps(me) + 0x230);
     uint32_t r = 0;
     if (eq) coop_rd(eq + 0x4614, &r, 4);

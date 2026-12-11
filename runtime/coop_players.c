@@ -145,7 +145,7 @@ struct Slot {
     // 2026-11-30 told by its world clock going back, which it never does: frame_rate.c.)
     _Atomic uint64_t owner_reload_ns;
     _Alignas(16) uint8_t gear_str[COOP_GEAR_SLOTS][0x60];   // the names handed to the creates, kept while they run
-    int give_tick[3];                  // (a stand-in) live_ticks when its weapon, bow or shield was last given (item_kept)
+    int give_tick[3];                  // (a stand-in) live_ticks when its weapon, bow or shield was last given (coop_players_tick)
 };
 static Slot slots[COOP_MAX_PLAYERS];
 int slot_net_id(const Slot *s) { return s->net_id; }
@@ -291,7 +291,7 @@ static int gear_index(int slot) {
     for (int k = 0; k < COOP_GEAR_SLOTS; k++) if (coop_gear_slot[k] == slot) return k;
     return -1;
 }
-// The Player that owns an EquipmentUser: this PC's Link or a slot's actor whose field (eq_field) holds it.
+// The Player that owns an EquipmentUser: this PC's Link or a slot's actor whose field (coop_eq_field) holds it.
 static uint64_t gear_owner(uint64_t eq, uint64_t me);
 static Slot *slot_of_actor(uint64_t actor);
 // This PC's Link's EquipmentUser when the game built its gear before it was known (a save loading): matched now,
@@ -468,7 +468,7 @@ int coop_player_positions_ids(float (*out)[3], int *ids, int max) {
 // The remote players' places as their owners last reported them (position and rotation), their ids and actors: where
 // the player is, for whatever measures how far another player is. A PlayerPuppet stand-in's actor position (+0x2b4) is
 // where it is drawn: coop_puppet_place writes it, with its rotation and its model's matrix, after the stand-in's
-// physics copy main+0x257310, every frame that step runs, at its owner's place PUPPET_DELAY_MS back. So it
+// physics copy main+0x257310, every frame that step runs, at its owner's place COOP_PUPPET_DELAY_MS back. So it
 // stays put while the stand-in's own update does not run (this game in a menu or a load; place_watch says when it is
 // held), and it trails its owner by the delay and more: build/gate-pick, 2026-11-21, read it within 1.6 m of the
 // reported place in most 10 s windows, up to 7 m behind for half a second in a fight, and 2.8 and 4 km for about a
@@ -582,7 +582,6 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
 // its owner (it falls, can't climb), so after it runs the owner's transform goes over all three; the model's dirty
 // bit makes main+0x24cc30 push it to the model units later in the same phase. The body itself is still moved by
 // snap() every tick. Returns 1 when it ran the step.
-#define PUPPET_DELAY_MS 60   // how far behind its owner a stand-in is shown without frame stamps (coop_standin_pose.c: its pose too)
 // The highest body bone of an actor's body skeleton, above its root bone (bone 0); -1e9 unknown. The skeleton's
 // +0x20 matrices (0x40 a bone, translation in row 3) are world-space but from an origin of the game's own (the
 // numbers differ from the actor position by metres, and by different amounts in two games), so only differences
@@ -770,7 +769,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         if (s->jit_n >= 60) {
             rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms; at its owner's T %u between "
                    "two reports, %u past the newest, %u before the oldest; %u on the world clock; %u warps in all) at %.1f s", (int)(s - slots),
-                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, PUPPET_DELAY_MS, s->br[0], s->br[1], s->br[2], s->br[3],
+                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, COOP_PUPPET_DELAY_MS, s->br[0], s->br[1], s->br[2], s->br[3],
                    atomic_load(&n_warps), frame_step_world_us() / 1e6);
             s->jit_sum = s->jit_max = 0, s->jit_n = 0, memset(s->br, 0, sizeof s->br);
         }
@@ -840,7 +839,7 @@ static void spawn_slot(Cpu *c, Slot *s) {
         rt_log("coop: slot %d: %s requested at %.1f %.1f %.1f", (int)(s - slots), player, pos[0], pos[1], pos[2]);
     }
 }
-// Puppet mode, smoothing (PUPPET_DELAY_MS): the puppet is
+// Puppet mode, smoothing (COOP_PUPPET_DELAY_MS): the puppet is
 // shown where its owner was that long ago, interpolated between the two reports around that moment (position
 // linearly, rotation by normalised quaternion blend). Past the newest report it carries on at the owner's velocity
 // for at most 0.1 s. Reports arrive about 60 times a second (coop_net.c) and frames do not line up with them, so taking the latest
@@ -857,7 +856,7 @@ static void spawn_slot(Cpu *c, Slot *s) {
 // "This game") and shows its copies at each owner's T (S 6.4). The stand-ins now do the same: this Link's place and
 // rotation are read at phase 0 with that frame's stamp and sent with it (NetState.frame_ns), and the stand-in is shown
 // at its owner's T on those stamps, its owner's velocity taken from them; T's delay is then the clock's (50 to 150 ms,
-// coop_sess.c clock_step), not PUPPET_DELAY_MS. The world clock stays for a report without a stamp.
+// coop_sess.c clock_step), not COOP_PUPPET_DELAY_MS. The world clock stays for a report without a stamp.
 static PlatMutex me_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor, ns, pc_ns; float pos[3], rot[9]; } me_at;   // under me_lk: this Link as the last phase 0 read it, and when (the PC's counter)
 static _Atomic uint32_t phase0_tid, poll_tid, present_tid;   // (the cause's check: the threads, logged once)
@@ -909,8 +908,8 @@ static int owner_smoothed(Slot *s, float m[12]) {
     int use_w = s->have_woff && lw >= 0 && n;
     for (unsigned i = 0; use_w && i < n; i++) use_w = s->hist[(s->nhist - 1 - i) % 16].w_us >= 0;
     #define HT(x) (use_f ? (int64_t)s->hist[x].f_ns : use_w ? s->hist[x].w_us * 1000 : (int64_t)s->hist[x].ns)
-    int64_t t = use_f ? T : use_w ? (lw - s->woff_us) * 1000 - (int64_t)PUPPET_DELAY_MS * 1000000
-                      : (int64_t)(plat_now_ns() - (uint64_t)PUPPET_DELAY_MS * 1000000ull);
+    int64_t t = use_f ? T : use_w ? (lw - s->woff_us) * 1000 - (int64_t)COOP_PUPPET_DELAY_MS * 1000000
+                      : (int64_t)(plat_now_ns() - (uint64_t)COOP_PUPPET_DELAY_MS * 1000000ull);
     if (n && !use_f) s->br[3]++;
     if (n) {
         unsigned newest = (s->nhist - 1) % 16;
@@ -1176,7 +1175,7 @@ static int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_it
 }
 // Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): an old item is then kept up to a second in
 // hand, as the 2026-11-05 fix had it for a save load. Any load: a travel's and a map change's too, the heartbeat does not say which.
-static void owner_load_watch(Slot *s) { if (s->net_id && coop_sess_peer(s->net_id) == COOP_SESS_LOADING) atomic_store(&s->owner_reload_ns, plat_now_ns()); }   // (each tick, players_tick's, and here)
+static void owner_load_watch(Slot *s) { if (s->net_id && coop_sess_peer(s->net_id) == COOP_SESS_LOADING) atomic_store(&s->owner_reload_ns, plat_now_ns()); }   // (each tick, coop_players_tick's, and here)
 static int owner_reloaded(Slot *s) {
     owner_load_watch(s);
     uint64_t at = atomic_load(&s->owner_reload_ns);
@@ -1272,7 +1271,7 @@ static void delete_old_item(Cpu *c, int i) {
 // reaction into them, so a stand-in's wooden shield does not burn up in this game). An entry more than 2 frames old
 // counts for nothing: a stand-in gone, or its item, leaves its address to whatever is made there next.
 static struct { _Atomic uint64_t actor; _Atomic uint32_t frame; } standin_items[COOP_MAX_PLAYERS][3];
-// The weapon (k 0), bow (1) or shield (2) a Player's EquipmentUser holds, 0 none (eq_item: by the game's own test of a
+// The weapon (k 0), bow (1) or shield (2) a Player's EquipmentUser holds, 0 none (coop_eq_item: by the game's own test of a
 // row): for the element sync, which states this game's Link's and shows each stand-in's (coop_elem.c links_phase0).
 uint64_t coop_link_held(uint64_t actor, int k) { return actor && k >= 0 && k < 3 ? coop_eq_item(coop_eq_field(actor), k) : 0; }
 int coop_standin_item(uint64_t actor) {
@@ -1412,7 +1411,7 @@ void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const floa
     set_driven(a);
     force_to(c, a, pos, q);
 }
-// This Link's fused materials, from each item's own link to its attachment (gear_attachment). A name the link gives is
+// This Link's fused materials, from each item's own link to its attachment (coop_gear_attachment). A name the link gives is
 // taken at once. With none, the name a create gave stands for a second (its attachment is still being made); another
 // item in the slot that no create made, or a fusion broken or taken off, is none.
 static uint64_t my_shield_fused;   // the actor fused to this Link's shield, 0 none
@@ -1898,13 +1897,13 @@ static void zonai_test(Cpu *c, uint64_t me) {
 uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? coop_eq_item(coop_eq_of_actor(actor), kind) : 0; }
 // The reference object of an actor's EquipmentUser row (0 the weapon), or 0 (coop_world.c: a stand-in's sword's
 // handle in a contact it sends on).
-// A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
+// A row that holds no actor by the game's test of a link (coop_gear_row_actor) gives 0, as coop_eq_item does: a row left on a
 // deleted actor would name another actor made at its address (coop_life.c's veto would keep that one off a contraption).
 uint64_t coop_eq_row_ref(uint64_t actor, int row) {
     uint64_t eq = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     return eq && row >= 0 && row < 24 && coop_gear_row_actor(eq, row) ? coop_rd_ptr(eq + COOP_GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
-// The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) in an alive actor state (2 to
+// The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (coop_eq_item) in an alive actor state (2 to
 // 6; whether a stand-in's held weapon runs its own calc, which coop_world_live_now goes by, is not known). Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
 // in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
 // away for two minutes (coop_check.c, the "sl" entries).
@@ -1912,7 +1911,7 @@ uint64_t coop_eq_weapon(uint64_t actor) {
     uint64_t w = coop_eq_item(coop_rd_ptr(coop_actor_comps(actor) + 0x230), 0);
     return w && coop_actor_live(w) ? w : 0;
 }
-// The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
+// The reference object of the first EquipmentUser row holding a bow (coop_gear_kind 1), or 0: a stand-in's bow, the
 // weapon of an arrow hit its owner's game sends on.
 // Where an item is relative to a Link, in the Link's own frame (x right, y up, z forward, as its rotation rows give
 // them): world = rot * local.
@@ -2767,7 +2766,7 @@ void coop_players_tick(Cpu *c) {
             y_was[s - slots] = y_now;
             coop_anim_masks_apply(s->actor, st.mask);
             // The state's age on the owner's clock, as the stand-in is placed, less the placing's delay: the clips play
-            // at the same moment of the owner's as the body is shown (PUPPET_DELAY_MS back). Played at the
+            // at the same moment of the owner's as the body is shown (COOP_PUPPET_DELAY_MS back). Played at the
             // newest state they ran 60 ms ahead of the body, a jump's take-off before it left the ground and each step
             // of a slow walk out of time with its motion (a play session, "choppy on jumps and slow walks", 2026-11-08).
             // Negative: the newest state's frame taken back by its rate (a clip just begun waits at its start).
@@ -2777,7 +2776,7 @@ void coop_players_tick(Cpu *c) {
             if (Ta > 0 && st.frame_ns) aage = Ta - (int64_t)st.frame_ns;
             else {
                 if (s->have_woff && st.world_us >= 0 && lw2 >= 0) aage = (lw2 - s->woff_us - st.world_us) * 1000;
-                aage -= (int64_t)PUPPET_DELAY_MS * 1000000;
+                aage -= (int64_t)COOP_PUPPET_DELAY_MS * 1000000;
             }
             coop_anim_apply(c, s->actor, st.anim, aage);
             coop_blur_apply(s->actor, &st, age);

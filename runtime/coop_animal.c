@@ -670,10 +670,10 @@ static void orphans(void) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0 || (e->kind != KIND_ANIMAL && e->kind != KIND_SMALL) || e->id.b != EN_RT || e->life != EN_LIVE || leave[i].on) continue;
         if (coop_spawn_made_here((uint32_t)e->id.a)) continue;   // (its own sequence and far unload end it here)
-        uint64_t a = e->actor, p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
-        float dr = -1, off = -1, pos[3];
-        if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
-        float range = dr + off, near = 1e30f;
+        uint64_t a = e->actor;
+        float range, pos[3];
+        if (!coop_actor_delete_range(a, &range) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
+        float near = 1e30f;
         for (int k = 0; k < nl; k++) {
             float dx = lp[k][0] - pos[0], dy = lp[k][1] - pos[1], dz = lp[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
             if (q < near) near = q;

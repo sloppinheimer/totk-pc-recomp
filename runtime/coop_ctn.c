@@ -108,26 +108,18 @@ static uint64_t part_switch(uint64_t a) {   // component 166 when the device tak
     uint8_t b60 = 0;
     return c166 && coop_rd(c166 + 0x60, &b60, 1) && b60 ? c166 : 0;
 }
-// An actor's blackboard ([[[actor +0x228] +0] +0x10]) and the index of a value in one of its sections: the bools at
-// +0x198, the floats at +0x120; a section holds its count at +0, its values at +8, a hash table at +0x30 of
-// {u32 hash, s32 index} slots and the table's size at +0x3c. A key is looked up from hash % size onward, wrapping; an
-// empty slot (hash 0) ends the search. Keys are murmur3_32 of the name. Read from the game: research notes
+// The blackboard's floats section (its layout: coop_game.h coop_bb_index). Read from the game: research notes
 // sync-v3/m2/p5/engine-access.
-#define BB_BOOLS 0x198
 #define BB_FLOATS 0x120
-static uint64_t actor_bb(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
-    return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
-}
 // The device's on state: the blackboard bool SpecialParts_IsOn (0xbcd1015f), which the on/off node writes at every
 // change of its latch and which the game's own group code reads. The word this used to read ([comp 11] +0x348 bit
 // 0x2000) is not the latch and its writer is unknown (research notes sync-v3/m2/p5/setoff-not-taking, section 5); it
 // is the fallback for an actor with no such bool.
 static int part_on(uint64_t a) {
-    uint64_t bb = actor_bb(a);
-    int i = coop_bb_index(bb, BB_BOOLS, 0xbcd1015fu);
+    uint64_t bb = coop_actor_bb(a);
+    int i = coop_bb_index(bb, COOP_BB_BOOLS, 0xbcd1015fu);
     uint8_t b = 0;
-    if (i >= 0) return coop_rd(coop_rd_ptr(bb + BB_BOOLS + 8) + (uint64_t)i, &b, 1) && b;
+    if (i >= 0) return coop_rd(coop_rd_ptr(bb + COOP_BB_BOOLS + 8) + (uint64_t)i, &b, 1) && b;
     uint64_t t = coop_actor_comps(a), c11 = t ? coop_rd_ptr(t + 8 * 11) : 0;
     uint32_t v = 0;
     return c11 && coop_rd(c11 + 0x348, &v, 4) && (v & 0x2000);
@@ -226,12 +218,6 @@ static uint64_t phys_sys(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_a
 uint64_t ctn_body_by_key(Cpu *c, uint64_t a, uint32_t slot) {
     uint64_t sys = phys_sys(a);
     return sys ? coop_guest_call(c, MOD_MAIN_BASE + 0x44bba4, sys, slot, 0, 0) : 0;
-}
-float ctn_delete_radius(uint64_t a) {
-    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, info = P ? coop_rd_ptr(P + 0x18) : 0, R = info ? coop_rd_ptr(info + 0xc8) : 0;
-    float disp = -1, off = -1;
-    if (!R || !coop_rd(R + 0xac, &disp, 4) || !coop_rd(R + 0xa8, &off, 4) || disp != disp || off != off || disp < 0 || off < 0) return 0;
-    return disp + off;
 }
 uint64_t ctn_body_actor(uint64_t body) { return body ? coop_link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // ---- The rigid-field follower drive (plan section 3) ------------------------------------------------------------------
@@ -648,7 +634,7 @@ static uint64_t fuse_node(uint64_t actor) {
 #define BB_ENTRIES 0x918
 #define BB_SWITCH_EVENT 0xc9efe622u
 static uint64_t event_entry(uint64_t actor) {
-    uint64_t bb = actor_bb(actor);
+    uint64_t bb = coop_actor_bb(actor);
     int i = coop_bb_index(bb, BB_ENTRIES, BB_SWITCH_EVENT);
     return i >= 0 ? coop_rd_ptr(coop_rd_ptr(bb + BB_ENTRIES + 8) + 8 * (uint64_t)i) : 0;
 }
@@ -931,7 +917,7 @@ static void floats_follow(Cpu *c) {
             memcpy((void *)(uintptr_t)(node + 0xdc), &left, 4), memcpy((void *)(uintptr_t)(node + 0xe0), &left, 4);
             continue;
         }
-        uint64_t bb = actor_bb(w[i].part);
+        uint64_t bb = coop_actor_bb(w[i].part);
         if (!bb) continue;
         if (w[i].kind == 1) bb_set_f32(c, bb, BB_WHEEL_SPIN, f[0]), bb_set_f32(c, bb, BB_WHEEL_STEER, f[1]);
         else bb_set_f32(c, bb, BB_STICK_X, f[0]), bb_set_f32(c, bb, BB_STICK_Y, f[1]), bb_set_f32(c, bb, BB_STICK_SX, f[2]), bb_set_f32(c, bb, BB_STICK_SY, f[3]);
@@ -1656,7 +1642,7 @@ void ctn_owner_state(Cpu *c, Grp *g) {
     uint32_t sw = 0, on = 0, fp = 0, fw = 0, fk = 0, fb = 0;
     (void)c;
     for (int r = 0; r < g->n && r < ENT_MEMBERS; r++) {
-        uint64_t a = g->parts[r], bb = actor_bb(a);
+        uint64_t a = g->parts[r], bb = coop_actor_bb(a);
         SprSt sp;
         if (part_switch(a)) sw |= 1u << r, on |= (uint32_t)part_on(a) << r;
         memset(g->pf[r], 0, sizeof g->pf[r]);

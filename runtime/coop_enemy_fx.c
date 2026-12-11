@@ -1352,7 +1352,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint32_t ecmd[4] = {0}, efr[4] = {0}, eplay[4] = {0}, splay[4] = {0};
     float ec[4] = {-1.f, -1.f, -1.f, -1.f};
     uint8_t ecur[4] = {0xff, 0xff, 0xff, 0xff}, scur[4] = {0xff, 0xff, 0xff, 0xff}, sok[4] = {0};
-    for (int tries = 0; tries < 4; tries++) {
+    for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
         memcpy(ecmd, m->show_endcmd, sizeof ecmd), memcpy(efr, m->show_endfr, sizeof efr), memcpy(ec, m->show_endc, sizeof ec);

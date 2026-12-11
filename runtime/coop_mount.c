@@ -79,8 +79,8 @@ static const char *const animals[] = {
 // eater, which needs the stand-in seated as the Gloom hand's hold seats it]
 static int eater_enemy(const char *nm) { return nm && (!strncmp(nm, "Enemy_LikeLike_", 15) || !strncmp(nm, "Enemy_Mogurudo_Junior", 21) || !strncmp(nm, "Enemy_Mogurudo_Middle", 21) || !strncmp(nm, "Enemy_Mogurudo_Senior", 21)); }
 static int seatable_enemy(const char *nm) { return nm && ((!strncmp(nm, "Enemy_Lynel", 11)) || (eater_enemy(nm))); }
-static int is_horse(const char *nm) {
-    return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
+int coop_is_horse_name(const char *nm) {
+    return nm && !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
 // Birds and fish, as one animal each in every game (PLAN.md "Animals: one world", design item 1; the lead's queue of
 // 2026-11-25: herons, little birds, fish), inside
@@ -109,7 +109,7 @@ static const char *const small_animals[] = {
 };
 int coop_mount_kind(const char *nm) {
     if (!nm) return 0;
-    if (is_horse(nm)) return KIND_HORSE;
+    if (coop_is_horse_name(nm)) return KIND_HORSE;
     if (strncmp(nm, "Animal_", 7)) return 0;
     for (size_t i = 0; i < sizeof animals / sizeof *animals; i++)
         if (!strcmp(nm, animals[i])) return KIND_ANIMAL;
@@ -525,20 +525,10 @@ int coop_horse_look(uint64_t a, int *coat, int *feet) {
 // as Horse_IsRide's 0x9f7690f3 is]. Not 0: a player's own horse, made in this game from its save; a copy made by name
 // has none.
 static uint64_t horse_uid(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
-    uint64_t tab = bb ? coop_rd_ptr(bb + 0x5d0 + 0x30) : 0, vals = bb ? coop_rd_ptr(bb + 0x5d0 + 8) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !vals || !coop_rd(bb + 0x5d0 + 0x3c, &size, 4) || !coop_rd(bb + 0x5d0, &count, 4) || size <= 0 || size > 4096) return 0;
-    uint32_t at = 0xc1f63e8cu % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return 0;
-        if (e.hash != 0xc1f63e8cu) continue;
-        uint64_t v = 0;
-        if (e.index < 0 || e.index >= count || !coop_rd(vals + 8 * (uint64_t)e.index, &v, 8)) return 0;
-        return v == ~0ull ? 0 : v;
-    }
-    return 0;
+    uint64_t bb = coop_actor_bb(a), vals = bb ? coop_rd_ptr(bb + 0x5d0 + 8) : 0, v = 0;
+    int ix = coop_bb_index(bb, 0x5d0, 0xc1f63e8cu);
+    if (ix < 0 || !vals || !coop_rd(vals + 8 * (uint64_t)ix, &v, 8)) return 0;
+    return v == ~0ull ? 0 : v;
 }
 // The owned-horse manager's current horse (mgr+0x68): a wild horse registered at a stable keeps its actor, which the
 // register stores there, and gets no UidHash of the save's [read: the side notes horse-register-coat.md: the only
@@ -1000,7 +990,7 @@ static void ride_test(Cpu *c) {
 
 // ---- Pre-calc of a copy -------------------------------------------------------------------------------------------------
 static int show_read(MCell *x, MMount *m, uint64_t *ra) {
-    for (int tries = 0; tries < 4; tries++) {
+    for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
         uint32_t s0 = atomic_load_explicit(&x->seq, memory_order_acquire);
         if (s0 & 1) continue;
         int on = x->on;
@@ -1150,7 +1140,7 @@ int coop_mount_place(int net_id, float out[3]) {
         EnCell *m = &en_map[en_tab[i].cell];
         float pos[3], q[4];
         int on = 0;
-        for (int tries = 0; tries < 4; tries++) {
+        for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
             uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
             if (s0 & 1) continue;
             on = m->show_on, memcpy(pos, m->show_pos, 12), memcpy(q, m->show_quat, 16);

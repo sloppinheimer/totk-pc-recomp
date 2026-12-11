@@ -620,11 +620,10 @@ static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
         coop_rd(node, &b, 1);
         if (src) coop_rd(src + COOP_ACTOR_POS, at, 12);
         // (what was struck: the actor the struck element leads to, its place, and its main body's, [[[comps+0x50]+0x20]+0x150]+0x98)
-        uint64_t st = blast_end(node, 0x50), ph = coop_actor_comps(st), body;
+        uint64_t st = blast_end(node, 0x50), body = coop_main_body(st);
         float sp[3] = {0, 0, 0}, bm[12] = {0};
         char tn[48];
         if (st) coop_rd(st + COOP_ACTOR_POS, sp, 12);
-        ph = ph ? coop_rd_ptr(ph + 0x50) : 0, ph = ph ? coop_rd_ptr(ph + 0x20) : 0, body = ph ? coop_rd_ptr(ph + 0x150) : 0;
         if (body) coop_rd(body + 0x98, bm, 48);
         rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s: of %s at %.2f %.2f %.2f, its body at %.2f %.2f %.2f", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
                part ? coop_actor_name(part, pn, sizeof pn) : "itself", src ? coop_actor_name(src, sn, sizeof sn) : "no source read", at[0], at[1], at[2],

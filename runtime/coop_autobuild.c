@@ -165,7 +165,7 @@ static void bond_scan(int n) {
         if (!act[i]) continue;
         uint64_t t = coop_actor_comps(act[i]), comp = t ? coop_rd_ptr(t + 0x480) : 0, g = comp ? coop_rd_ptr(comp + 0x28) : 0;
         char nm[48];
-        uint64_t ph = t ? coop_rd_ptr(t + 0x50) : 0, ctl = ph ? coop_rd_ptr(ph + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0, bf = 0;
+        uint64_t body = coop_main_body(act[i]), bf = 0;
         int32_t bi = 0;
         coop_rd(body + 0x68, &bf, 8), coop_rd(body + 0x150, &bi, 4);
         rt_log("coop: ablog: device %d %s: glue component %llx, its +0x28 %llx; main body %llx (+0x68 %llx, +0x150 %d)", i,

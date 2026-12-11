@@ -2342,8 +2342,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its %s slot", name, (unsigned long long)body, slot);
         return;
     }
-    // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
-    int asleep = st == 6 || st == 3;
+    int asleep = COOP_STATE_ASLEEP(st);
     static uint32_t tried[EN_MAP_N];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
     uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 60) return;
@@ -2472,7 +2471,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         if (atomic_fetch_add(&said, 1) < 40)
             rt_log("coop: en: holder wake: the copy %s %llx's child %08x (slot %s, index %u) runs in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
                    name, (unsigned long long)body, keys[i], kn[i], ix[i], at_owner ? "at its owner's place" : "at its parent (its owner's place not known)", p[0], p[1], p[2],
-                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep" : "awake", (int)st2);
+                   r ? "yes" : "refused", COOP_STATE_ASLEEP(st2) ? "still asleep" : "awake", (int)st2);
         return;   // (one a pass: the next in 30 frames)
     }
 }
@@ -2597,7 +2596,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
             if (!pm || atomic_load_explicit(&pm->state, memory_order_relaxed) != EM_COPY) continue;
             int k = en_cell(pm);
             int32_t st = 0;
-            int asleep = coop_rd(p + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
+            int asleep = coop_rd(p + COOP_ACTOR_STATE, &st, 4) && COOP_STATE_ASLEEP(st);
             if (asleep) {   // (read asleep this frame: part_sleep_follow's stamp)
                 if (atomic_load(&part_asleep_actor[k]) != p) atomic_store(&part_asleep_at[k], 0), atomic_store(&part_asleep_actor[k], p);
                 atomic_store(&part_asleep_at[k], fr ? fr : 1);   // (seq_cst throughout: the reader's order above holds)
@@ -2609,7 +2608,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
             coop_guest_call(c, MOD_MAIN_BASE + 0x9d5414, p, 1u << 5, 0, 0);
             int32_t st2 = 0;
             coop_rd(p + COOP_ACTOR_STATE, &st2, 4);
-            int still = st2 == 3 || st2 == 6;
+            int still = COOP_STATE_ASLEEP(st2);
             uint32_t nn = atomic_fetch_add(still ? &n_still : &n_woken, 1);
             char pn[48], bn[48];
             if (nn < 20 || !((nn + 1) % 100))
@@ -7105,7 +7104,7 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     if (!coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 5) return;   // (awake: a sleeping actor has no calc)
     float pos[3], quat[4];
     int on = 0;
-    for (int tries = 0; tries < 4 && !on; tries++) {
+    for (int tries = 0; tries < COOP_SEQ_TRIES && !on; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
         on = m->show_on;
@@ -7355,7 +7354,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {
             static __thread EnSlot tslot[EN_SLOT_N];
             int ton = 0, tn = 0;
-            for (int tries = 0; st == EM_OWNED && tries < 4; tries++) {
+            for (int tries = 0; st == EM_OWNED && tries < COOP_SEQ_TRIES; tries++) {
                 uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
                 if (s0 & 1) continue;
                 ton = m->take_slots, tn = m->show_nslot;   // (show_on is cleared at the change of owner: take_slots keeps it, coop_enemy.c)
@@ -7552,7 +7551,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int on = 0, nslot = 0, hold = 0, tele = 0;
     int64_t sns = 0;
     C0Carry c0 = {0};
-    for (int tries = 0; tries < 4; tries++) {
+    for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
         on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport, sns = m->show_sns;
@@ -7622,7 +7621,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 char on[48] = "";
                 // (alive and still the same actor: in build/survey-droppick4 game A the drop's address held a MergedActorD100
                 // by then, "another name", and a sword was made by name while the copy held nothing)
-                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && coop_actor_gen_is(od, m->own_drop_id);
+                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && COOP_STATE_LIVE(os) && coop_actor_gen_is(od, m->own_drop_id);
                 int mine = live && equip_held(eu, 0) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
                 int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
                 // (kept while the copy's own slot 0 still holds it, its let-go not done; tried once otherwise)
@@ -7869,7 +7868,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
             uint32_t parg = atomic_load(&m->pick_arg);
             int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 coop_enemy_drop_count(3);
             }

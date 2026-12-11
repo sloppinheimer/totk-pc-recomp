@@ -4,6 +4,9 @@
 #include "coop_enemy.h"
 #include "cpu.h"
 
+// A horse by its actor name: GameRomHorse*, not its saddle or reins (GameRomHorseSaddle*, GameRomHorseReins*).
+int coop_is_horse_name(const char *nm);
+
 #define GAIT_N 12   // (KIND_HORSE and KIND_ANIMAL: coop_enemy.h)
 
 #ifdef __cplusplus
