@@ -12,7 +12,6 @@ Judged by what each game sent and showed, never by what the sync says of the lea
 A drop picked up meanwhile is in no list any more: that is no loss past the first look, 3 s after the leave.
 Exit 1 with anything found, 2 when no game left while another went on for 12 s, or none of its drops was shown there.
 """
-import json
 import record
 import sys
 from pathlib import Path

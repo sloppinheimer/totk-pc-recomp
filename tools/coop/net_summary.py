@@ -18,7 +18,7 @@ B/totk.log, A/check.jsonl, B/check.jsonl and check.txt. Printed per folder, read
             longest first send to ACK); and the enemy sync's own queue in front of it ("coop: en: reliable: ... at most
             N waiting", which fills only once a stream's window and its waiting room are full)
 """
-import json, math, re, statistics, sys
+import math, re, statistics, sys
 import record
 from pathlib import Path
 

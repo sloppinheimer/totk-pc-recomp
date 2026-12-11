@@ -17,7 +17,6 @@ owner and brain lines, so it takes seconds on an hour's play. The judged things,
 The stand-in's place against its owner's Link is check.py's own (mount_riders_judged).
 """
 import bisect
-import json
 import record
 import math
 import re

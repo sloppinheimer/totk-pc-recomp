@@ -13,7 +13,6 @@ that made fewer than it was asked gives nothing to judge. --want N: the devices 
 that stood there and the other's (a run in which nothing is told has each game's own alone).
 Exit 1 with anything found, 2 with nothing to judge.
 """
-import json
 import record
 import re
 import sys

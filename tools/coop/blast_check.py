@@ -13,7 +13,6 @@ The run that asks it (one pair; its question: does game A's bomb, made 1.5 m abo
       -ExtraA "TOTK_COOP_TEST_BOMB=60,BombFruit,Enemy_Bokoblin"
 then this on both games' records; "coop: contact: e17:" in the log (TOTK_COOP_DEBUG=1, set by run_pair.ps1) says what the blast met.
 """
-import json
 import record
 import re
 import sys

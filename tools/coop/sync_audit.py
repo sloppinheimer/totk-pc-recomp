@@ -70,7 +70,6 @@ movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind wi
 what is not checked here, and exits 1 when there is any. --all prints every occurrence. Enemies are compared by
 tools/coop/check.py (the mismatch checker).
 """
-import json
 import record
 import math
 import os
@@ -79,10 +78,6 @@ import sys
 from collections import Counter, defaultdict
 
 
-def load(path):
-    out = []
-    out.extend(record.rows(path))
-    return out
 
 
 def dist(a, b):
@@ -495,7 +490,7 @@ def main():
     if len(args) != 2:
         print(__doc__)
         return 2
-    A, B = load(args[0]), load(args[1])
+    A, B = list(record.rows(args[0])), list(record.rows(args[1]))
     if not A or not B:
         print(f'no snapshots: {len(A)} in {args[0]}, {len(B)} in {args[1]}')
         return 2

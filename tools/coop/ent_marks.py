@@ -16,7 +16,6 @@ For each moment:
 A copy follows its owner's object by the network's delay, so a few centimetres apart while moving is the expected
 picture; a difference at rest, or one that grows, is the fault.
 """
-import json
 import record
 import math
 import os
@@ -76,17 +75,6 @@ def read_motion(path):
 def angle(ra, rb):
     tr = sum(ra[i] * rb[i] for i in range(9))
     return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
-
-
-def states_at(motion, upto):
-    """every entity's last written state at or before time upto: {eid: entry}"""
-    st = {}
-    for ln in motion:
-        if ln['t'] > upto:
-            break
-        for e in ln['e']:
-            st[e['id']] = e
-    return st
 
 
 def differences(MA, MB, t0, t1, tm):

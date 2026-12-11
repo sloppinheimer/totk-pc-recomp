@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../runtime/coop_ctr.c"
+#include SRC   // (runtime/coop_ctr.c, or the revision coop_units_check.py --rev names)
 
 // ---- stubs ---------------------------------------------------------------------------------------------------------
 static uint64_t t_ns = 1000000000ull;

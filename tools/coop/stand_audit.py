@@ -19,7 +19,6 @@ for m in re.finditer(r"@\{f = '([^']+)';(.*?)\}\s*$", txt, re.M):
 
 def v3(s): return [float(x) for x in s.split(',')]
 def d(p, q): return math.dist(p, q)
-def dl(p, q): return math.hypot(p[0] - q[0], p[2] - q[2])
 
 want = {f: ent[f] for f in fams if f in ent}
 for f in fams:

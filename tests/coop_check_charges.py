@@ -10,7 +10,6 @@ import check  # noqa: E402
 
 E = 'p00000000aaaaaaaa'
 NAMES = {E: 'Enemy_Archer'}
-check.logf = lambda d, n: os.path.join(d, n)
 
 
 def arrow(t, c, rec='669e0164/3', fruit='ElectricalFruit', evs=(('on', 1.0), ('full', 1.8), ('off', 1.8))):

@@ -23,7 +23,7 @@ TESTS = {
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
     'coop_moon_test': ('coop_enemy.c', ['=MOON_ASK_NS', 'moon_day', 'moon_ask', 'moon_watch', 'en_moon_local']),
     'coop_thrown_test': ('coop_enemy_loot.c', ['=HOLD_F', '=END_AGAIN_F', '=thrown', 'coop_enemy_loot_thrown_hold', 'coop_enemy_loot_thrown_spent', 'thrown_taken_up', 'thrown_end', 'thrown_watch', 'coop_enemy_loot_thrown_tick', 'coop_enemy_loot_thrown_word']),
-    # (these three include runtime/coop_ctr.c whole themselves)
+    # (these three include runtime/coop_ctr.c whole, as SRC)
     'coop_ctr_loss_test': ('coop_ctr.c', []),
     'coop_ctr_gen_test': ('coop_ctr.c', []),
     'coop_ctr_fair_test': ('coop_ctr.c', []),
@@ -62,6 +62,10 @@ def main():
     if not clang.exists():
         print('no clang at', clang)
         return 2
+    # (the generated headers of this checkout, a worktree's own when it has them, else the main checkout's)
+    gen = root / 'generated' / 'v143'
+    if not gen.is_dir():
+        gen = Path(subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=root, capture_output=True, text=True).stdout.strip()).parent / 'generated' / 'v143'
     bad = 0
     with tempfile.TemporaryDirectory() as d:
         for t, (name, parts) in TESTS.items():
@@ -73,7 +77,7 @@ def main():
             src = ''.join(subprocess.run(['git', 'show', f'{rev}:runtime/{n}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / n).read_text(encoding='utf-8')
                           for n in name.split('+'))
             src = src.replace('\r\n', '\n')
-            missing, whole = [], src
+            missing = []
             if parts:
                 src, missing = functions(src, parts)
             p = Path(d) / (t + '_src.c')
@@ -86,7 +90,7 @@ def main():
             if missing and not rev:
                 print('FAIL', t, 'reads names runtime/' + name + ' no longer has:', ', '.join(missing))
                 bad = 1
-            r = subprocess.run([str(clang), '-std=gnu11', '-O1', '-w', '-I', str(root / 'runtime'), '-I', 'C:/Dev/totkCoop/generated/v143', f'-DSRC="{p.as_posix()}"', *defs,
+            r = subprocess.run([str(clang), '-std=gnu11', '-O1', '-w', '-I', str(root / 'runtime'), '-I', str(gen), f'-DSRC="{p.as_posix()}"', *defs,
                                 str(root / 'tests' / (t + '.c')), '-o', str(exe)], capture_output=True, text=True, env={'PATH': str(clang.parent), 'TEMP': d, 'TMP': d, 'SYSTEMROOT': 'C:/Windows'})
             if r.returncode:
                 print('FAIL', t, 'does not build:', r.stderr[:1500])

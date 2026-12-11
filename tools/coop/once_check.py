@@ -16,7 +16,6 @@ Judged by what both games recorded, not by what the sync says of itself:
   trees no whole tree is sent as a Link's made object.
 Exit 1 with anything found, 2 when a record is missing or has no loot and no makes to judge.
 """
-import json
 import record
 import sys
 from pathlib import Path
@@ -28,16 +27,14 @@ def dist(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
 
-def lines(p, want):
-    yield from record.rows(p, keep=want)
 
 
 class Game:
     def __init__(s, d):
         d = Path(d)
-        s.audit = list(lines(d / 'audit.jsonl', lambda l: l.startswith('{"t"')))
-        s.mk = [m for m in lines(d / 'check.jsonl', lambda l: l.startswith('{"k":"mk"') and 'Obj_Tree' in l)]
-        s.pg = list(lines(d / 'check.jsonl', lambda l: l.startswith('{"k":"pg"')))
+        s.audit = list(record.rows(d / 'audit.jsonl', keep=lambda l: l.startswith('{"t"')))
+        s.mk = [m for m in record.rows(d / 'check.jsonl', keep=lambda l: l.startswith('{"k":"mk"') and 'Obj_Tree' in l)]
+        s.pg = list(record.rows(d / 'check.jsonl', keep=lambda l: l.startswith('{"k":"pg"')))
         s.end = max([a['t'] for a in s.audit], default=0)
         s.loot = {}
         for a in s.audit:

@@ -8,8 +8,6 @@
 //     it is in; never one that is held, taken over, or cut on (trunk_note, trunk_tick).
 //  4. a tree that grew back here is not felled by a catch-up whose sender's log has it as gone yet (glog_add_locked); a word told
 //     now is taken.
-// (That an OBJS packet of a kind not known is no listing is checked by coop_units_check.py in the text: objs_receive takes
-// the whole file.)
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +15,7 @@
 #include "coop_math.h"
 
 typedef struct { int x; } Cpu;
-#define COOP_MAX_PLAYERS 8   // (as coop_net.h)
+#include "coop_net.h"   // (the player count and the sender tests)
 #define SRC_NET 1
 #define FREE 0
 #define LET_GO 5
@@ -41,8 +39,6 @@ static int gone_calls;
 uint64_t plat_now_ns(void) { return t_ns; }
 void rt_log(const char *f, ...) { (void)f; }
 int coop_net_id(void) { return 1; }
-static inline int coop_net_valid_id(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS; }   // (as coop_net.h)
-static inline int coop_net_from_other(int from) { return coop_net_valid_id(from) && from != coop_net_id(); }   // (as coop_net.h)
 static uint64_t coop_left_world(void) { return 1000; }
 static Slot *slot_for(int src, int id) { (void)src; for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].net_id == id) return &slots[i]; return NULL; }
 static void away_claimed(int a, uint32_t b, uint32_t d) { (void)a, (void)b, (void)d; }
