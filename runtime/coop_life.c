@@ -50,9 +50,7 @@
 
 int64_t frame_step_world_us(void);
 
-#define DELETE_REQUEST 0x63baa8
 #define DELETE_DEFER 0x63b6b0
-#define DEATH_REQUEST 0x1953184
 #define BOND_MAKER 0x1916830
 #define ITEM_CHANGE 0x209b754
 #define AB_SINGLETON 0x3a62ef0         // the Autobuild ability (a game manager made at boot)
@@ -119,7 +117,7 @@ static void foe_end_log(Cpu *c, uint64_t off) {
     uint64_t lr[4];
     lr_chain(c, lr);
     rt_log("coop: test: foe end: %s main+%#llx x1 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
-           off == DELETE_REQUEST ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == DEATH_REQUEST ? "death" : "death (component)",
+           off == COOP_REQUEST_DELETE ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == COOP_REQUEST_DEATH ? "death" : "death (component)",
            (unsigned long long)off, (unsigned long long)c->x[1], frame_step_world_us() / 1e6, (unsigned long long)lr[0], (unsigned long long)lr[1],
            (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
@@ -137,17 +135,17 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
     lr_chain(c, lr);
     coop_actor_name(a, now, sizeof now);   // (the actor's name now: actor addresses are reused, a horn's by a field)
     rt_log("coop: arrow: the fused material of my arrow %d, %s (%llx, named %s now), ends here: %s main+%#llx x1 %llu x2 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
-           arrow, nm, (unsigned long long)a, now[0] ? now : "-", off == DELETE_REQUEST ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == DEATH_REQUEST ? "death" : "death (component)",
+           arrow, nm, (unsigned long long)a, now[0] ? now : "-", off == COOP_REQUEST_DELETE ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == COOP_REQUEST_DEATH ? "death" : "death (component)",
            (unsigned long long)off, (unsigned long long)c->x[1], (unsigned long long)c->x[2], frame_step_world_us() / 1e6, (unsigned long long)lr[0],
            (unsigned long long)lr[1], (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
 
 int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
-    if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
+    if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER || off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
     // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
     // material gives off")
-    if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
+    if ((off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
         uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
         if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
         if (coop_fuse_shown_att(a)) {
@@ -159,25 +157,25 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
             return 1;
         }
     }
-    if (off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
+    if (off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
         coop_players_death_seen(off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
     }
     if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == COOP_DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_destroys.c "A tree's cut")
-    if (off == DELETE_REQUEST) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
-    if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
-    if (off == DELETE_REQUEST && (uint32_t)c->x[1] == 8) {   // (the owned-horse manager's delete of a horse: coop_animal.c)
+    if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_destroys.c "A tree's cut")
+    if (off == COOP_REQUEST_DELETE) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
+    if (off == COOP_REQUEST_DELETE && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
+    if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
+    if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
+    if (off == COOP_REQUEST_DELETE && (uint32_t)c->x[1] == 8) {   // (the owned-horse manager's delete of a horse: coop_animal.c)
         uint64_t lr[4];
         lr_chain(c, lr);
         coop_an_horse_delete(c->x[0], lr[0], lr[1]);
     }   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
-    if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
+    if ((off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
     {   // A death asked by a copy's story event: refused, its owner's decides (coop_enemy_copy.c "A copy in a story event")
-        if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
+        if ((off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
     }
     // The enemy TOTK_COOP_TEST_SPAWN made is kept from its own AI's far delete: on the Great Sky Island platform its
     // brain finds no path home, takes verb 47 (ForceReturnHome) and its node OneShotGenericFarDeleteThisActor (the
@@ -185,7 +183,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // A test enemy only: an enemy of the game's own is left to it. In every game, not only the one that made it: the
     // spawn sync marks it to the others (coop_spawn_sync.c coop_spawn_is_test_foe), and kept in one game only it went
     // in the game that ran it and was taken back by the other (PLAN.md step 1's session run; step 3 part 5).
-    if ((off == DELETE_REQUEST || off == DELETE_DEFER) && c->x[1] == 3 && c->x[30] - MOD_MAIN_BASE == 0x2534d34) {
+    if ((off == COOP_REQUEST_DELETE || off == DELETE_DEFER) && c->x[1] == 3 && c->x[30] - MOD_MAIN_BASE == 0x2534d34) {
         uint64_t foe = coop_spawn_test_foe();
         static _Atomic int said;
         if ((foe && c->x[0] == foe) || coop_spawn_is_test_foe(c->x[0])) {
@@ -237,8 +235,8 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         c->x[0] = 0;
         return 1;   // (the confirm ignores the result)
     }
-    if (off == DEATH_REQUEST && g4_refuse(c, "death", c->x[0], c->x[1])) return 1;
-    if (off == DEATH_REQUEST) {   // a death of an entity this game owns: run here, and told to the others when the game accepted it
+    if (off == COOP_REQUEST_DEATH && g4_refuse(c, "death", c->x[0], c->x[1])) return 1;
+    if (off == COOP_REQUEST_DEATH) {   // a death of an entity this game owns: run here, and told to the others when the game accepted it
         static __thread int death_inner;
         if (death_inner) death_inner = 0;
         else if (coop_ctn_runs_part(c->x[0])) {
@@ -259,11 +257,11 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         if (g4_refuse(c, "death (component)", a, c->x[1])) return 1;
         coop_ent_death_seen(a, (uint32_t)c->x[1]);
     }
-    if (off == DELETE_DEFER || off == DELETE_REQUEST) {   // only the fallbacks of the green kill and the lapse
+    if (off == DELETE_DEFER || off == COOP_REQUEST_DELETE) {   // only the fallbacks of the green kill and the lapse
         uint64_t lr = c->x[30] - MOD_MAIN_BASE;
         if ((lr == 0x272178 || lr == 0x2f9264 || lr == 0x2f7528) && g4_refuse(c, "delete", c->x[0], c->x[1])) return 1;
         // an entity's delete request is run inside the entity sync's hook and posted when the game accepted it
-        if (off == DELETE_REQUEST && coop_ent_delete_hook(c, addr)) return 1;
+        if (off == COOP_REQUEST_DELETE && coop_ent_delete_hook(c, addr)) return 1;
     }
     return 0;
 }

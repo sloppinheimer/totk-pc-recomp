@@ -808,7 +808,7 @@ static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co
     uint32_t asked = atomic_load(&thrown[i].asked), frame = coop_sess_frame_no(), was = atomic_load(&thrown[i].done);
     if (!a || !is_still(a, atomic_load(&thrown[i].id)) || (was && frame - was < END_AGAIN_F) || !atomic_compare_exchange_strong(&thrown[i].done, &was, frame ? frame : 1)) return;
     if (!was) rt_log("coop: en: loot: the %s a copy threw is ended here %u frames after the throw: %s", thrown[i].name, frame - thrown[i].frame, why);
-    if (coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, a, asked ? thrown[i].kind : 16, 0, 0) & 1) return;
+    if (coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, asked ? thrown[i].kind : 16, 0, 0) & 1) return;
     if (!asked) thrown[i].kind = 16, atomic_store(&thrown[i].asked, frame ? frame : 1);   // (asked for again by thrown_watch)
     static uint32_t n;
     if (!was && n++ < 20) rt_log("coop: en: loot: the %s a copy threw: its end was not taken (%u such): asked for again until it is gone", thrown[i].name, n);

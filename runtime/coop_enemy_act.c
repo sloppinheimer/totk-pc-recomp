@@ -1031,7 +1031,7 @@ static const char *refuse_name(uint64_t off) {
     case 0x1bf8df4: return "the Shooter's prepare";
     case 0x1bfbaa4: case 0x1bf8f74: case 0x1bfbb28: return "a Shooter's shoot";
     case 0x1bfa698: case 0x1bfa4e0: case 0x1bfa87c: return "a Shooter's sleep";
-    case 0x1953184: return "the death request (by actor)";
+    case COOP_REQUEST_DEATH: return "the death request (by actor)";
     case 0x1b4b738: return "the death request";
     case 0x1b55b48: return "the drop now";
     case 0x1b55bb4: return "the drop reserve";
@@ -1084,7 +1084,7 @@ int en_act_refuse(Cpu *c, uint64_t off) {
         // and a copy's request is often about another actor (build/moves-sp2, a Guard Bokoblin copy's in verb 114 from
         // main+0x196305c, its actor not known))
         char dn[48] = "";
-        if (off == 0x1953184 && c->x[0] > 0x10000) snprintf(dn, sizeof dn, "%s", c->x[0] == me ? "itself" : coop_actor_name(c->x[0], an, sizeof an));
+        if (off == COOP_REQUEST_DEATH && c->x[0] > 0x10000) snprintf(dn, sizeof dn, "%s", c->x[0] == me ? "itself" : coop_actor_name(c->x[0], an, sizeof an));
         if (refuse) rt_log("coop: en: act: the copy %llx in verb %u: %s main+%#llx refused, from main+%#llx (last node ticked: class vtable main+%#llx)%s%s%s", (unsigned long long)me, tl_act_verb, what, (unsigned long long)off, (unsigned long long)lr, (unsigned long long)(tl_act_node_vt ? tl_act_node_vt - MOD_MAIN_BASE : 0),
                            dn[0] ? "; it names " : "", dn, dn[0] && c->x[0] != me ? " (another actor)" : "");
         else rt_log("coop: en: act: the copy %llx in verb %u: %s main+%#llx from main+%#llx is about another actor, %llx %s: let through", (unsigned long long)me, tl_act_verb, what, (unsigned long long)off, (unsigned long long)lr, (unsigned long long)about, about > 0x10000 ? coop_actor_name(about, an, sizeof an) : "-");
@@ -1104,7 +1104,7 @@ int en_act_refuse(Cpu *c, uint64_t off) {
     case 0x1bf8df4: c->x[0] = 0xffffffffull; break;       // no record (the 32-bit -1, zero-extended)
     case 0x1bfbaa4: case 0x1bf8f74: case 0x1bfbb28: c->x[0] = 0; break;   // no prepared record shot
     case 0x1bfa698: case 0x1bfa4e0: case 0x1bfa87c: c->x[0] = 0; break;   // nothing put to sleep
-    case 0x1953184: case 0x1b4b738: c->x[0] = 1; break;   // "started": the copy's death comes from its owner's
+    case COOP_REQUEST_DEATH: case 0x1b4b738: c->x[0] = 1; break;   // "started": the copy's death comes from its owner's
     case 0x1b55bb4: case 0x2ab6dcc: c->x[0] = 0; break;
     default: break;   // void: the drop and throw records, the remove, mode 0, the drop now, placementSetDead, the noises
     }

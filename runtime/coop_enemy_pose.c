@@ -2670,7 +2670,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             int acted = 0;
             if (carried && ok) {
                 atomic_fetch_add_explicit(&bb_n[1], 1, memory_order_relaxed);
-                coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)out, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)out, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0x40e490, body, zv, zv, 0);
                 atomic_fetch_add_explicit(&bb_n[2], 1, memory_order_relaxed), acted = 1;
             }

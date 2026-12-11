@@ -45,6 +45,12 @@ extern "C" {
 #define COOP_FORCE_MATRIX 0x45ce70     // (actor, const float m[12] rows rotation | position, 0): teleport
 #define COOP_ACTOR_CALC 0x41bb20       // per-actor update, x0 = actor
 #define COOP_REQUEST_DELETE 0x63baa8   // (actor, reason): ignored once the actor is going away (state 7..11)
+#define COOP_REQUEST_DEATH 0x1953184   // (actor, kind): the game's death request; kind 8 sets an object off, 16 a kill
+#define COOP_SET_ANGULAR_VELOCITY 0x25a1f0   // SetAngularVelocity (body, const float w[3])
+#define COOP_SET_TRANSFORM 0x25a450   // SetTransform (body, const float m[12], ...)
+#define COOP_SET_MOTION_TYPE 0xae4300   // a body's motion type set (body, type): 0 static, 1 keyframed, 2 dynamic (coop_body_type reads it)
+#define COOP_PLAYER_EQ_GLOBAL 0x39601e8   // [[main+]] the player's equipment object
+#define COOP_COMP_LIST_SLOT 0x395dc70   // [[main+]] the component list
 #define COOP_DELETE_REASON 3           // what OneShotGenericDeleteThisActor passes
 #define COOP_ACTOR_NAME 0x218
 #define COOP_ACTOR_POS 0x2b4

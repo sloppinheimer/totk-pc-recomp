@@ -233,7 +233,7 @@ uint32_t coop_sess_saves_loaded(void) { return atomic_load_explicit(&saves_loade
 static void saves_watch(void) {
     static int reading, said;
     static uint64_t from_ns;
-    uint64_t S = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc70)), list = S ? coop_rd_ptr(S + 0x1e8) : 0, arr = list ? coop_rd_ptr(list + 0x58) : 0;
+    uint64_t S = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_COMP_LIST_SLOT)), list = S ? coop_rd_ptr(S + 0x1e8) : 0, arr = list ? coop_rd_ptr(list + 0x58) : 0;
     int32_t n = 0, st = 0, type = -1;
     uint32_t w = 0;
     uint64_t M = arr && coop_rd(list + 0x50, &n, 4) && n >= 11 ? coop_rd_ptr(arr + 0x50) : 0, L = M ? coop_rd_ptr(M + 0x140) : 0;

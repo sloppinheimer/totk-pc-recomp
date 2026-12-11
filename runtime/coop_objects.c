@@ -801,11 +801,11 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     }
     memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), MIRS(s)[k].pos, 12);
     uint64_t body = coop_main_body(a);
-    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(MIRS(s)[k].actor);
     setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
     if (life >= 0) coop_set_life(MIRS(s)[k].actor, 0);
-    else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, MIRS(s)[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
+    else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, MIRS(s)[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
     static int said;
     if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
                             slot_index(s), frame_step_world_us() / 1e6, what, MIRS(s)[k].name, MIRS(s)[k].id, life,
@@ -1175,7 +1175,7 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
     }
     if (body) {
         coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
     }
 }
 static _Atomic uint32_t n_trail_made, n_trail_noobj, n_trail_ended;
@@ -1311,7 +1311,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         memcpy(mb, m, sizeof mb);
         mb[7] -= 300.0f;
         uint64_t body = coop_main_body(actor);
-        if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
+        if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)mb, 0, 0);
         static int said;
         float bt[12] = {0};
         if (body) coop_rd(body + 0x98, bt, sizeof bt);   // its last transform (3x4 rows)
@@ -1331,7 +1331,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
             _Alignas(16) float mb[12];
             memcpy(mb, m, sizeof mb);
             uint64_t bd = coop_main_body(actor);
-            if (bd) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, bd, (uint64_t)(uintptr_t)mb, 0, 0);
+            if (bd) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, bd, (uint64_t)(uintptr_t)mb, 0, 0);
             memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), MIRS(s)[k].pos, 12);
         }
         // ... and stopped there: with its speed kept, a rolling apple's copy rolled on 1.5 m past where the owner's
@@ -1340,7 +1340,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         if (body) {
             _Alignas(16) float z[4] = {0, 0, 0, 0};
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
-            coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
         }
         return;
     }
@@ -1373,7 +1373,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
                 w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
             }
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);
         }
         memcpy(l->pos, MIRS(s)[k].pos, 12), memcpy(l->rot, MIRS(s)[k].rot, 36), l->us = now;
     }
@@ -1959,7 +1959,7 @@ static void fix_held_release(Cpu *c) {
         int ok = fix_board_ok(fix_held[k].board, fix_held[k].name), ty = ok ? coop_body_type(fix_held[k].body) : -1;
         static int said;
         if (ok && ty == 1) {
-            coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, fix_held[k].body, (uint64_t)(fix_held[k].kf - 1), 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, fix_held[k].body, (uint64_t)(fix_held[k].kf - 1), 0, 0);
             if (said++ < 24) rt_log("coop: fixed: %s %llx not held: its body's type %d again", coop_actor_name(fix_held[k].board, nm, sizeof nm), (unsigned long long)fix_held[k].board, fix_held[k].kf - 1);
         } else if (said++ < 24)   // (its type changed by something else meanwhile, or the board gone: left as it is)
             rt_log("coop: fixed: %s %llx not held: its body's type was %d already (%s), left", ok ? coop_actor_name(fix_held[k].board, nm, sizeof nm) : "a board", (unsigned long long)fix_held[k].board, ty,
@@ -2032,7 +2032,7 @@ static void fix_receive(Cpu *c) {
                 uint64_t bd = coop_main_body(b);
                 int ty = coop_body_type(bd);
                 if (ty == 0 || ty == 2) {
-                    coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, bd, 1, 0, 0);
+                    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, bd, 1, 0, 0);
                     if (!fix_held[h].kf || fix_held[h].body != bd) fix_held[h].kf = ty + 1;   // (its own type, put back once it is not held: the first one found)
                     fix_held[h].body = bd;
                     static int said;
@@ -2329,7 +2329,7 @@ void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
             // (an object at rest runs no update, where ForceSetMatrix takes: its body and place set at once too; a
             // rock part held at another's report stayed 12 m off, the sync audit, 2026-11-06)
             if (body && dx * dx + dy * dy + dz * dz > 0.09f) {
-                coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)m, 0, 0);
                 memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12);
             }
         }
@@ -2340,7 +2340,7 @@ void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
                                    (pos[2] - last[k].pos[2]) / dt - dz * 5, 0};
         _Alignas(16) float w[4] = {wf[0] / dt + wc[0] * 5, wf[1] / dt + wc[1] * 5, wf[2] / dt + wc[2] * 5, 0};
         coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
     }
     memcpy(last[k].pos, pos, 12), memcpy(last[k].rot, r, 36), last[k].us = now;
 }
@@ -2409,7 +2409,7 @@ void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cle
     if (!body) return;
     _Alignas(16) float z[4] = {0, 0, 0, 0};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
-    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
 }
 // ---- A fused object (the lead, 2026-11-25; its trigger and its proof of 2026-11-29) ------------------------------------
 // A player's Fuse takes a world object onto its weapon or shield. The source is read itself (fuse_busy, coop_fuse_mine,
@@ -2633,9 +2633,9 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
         int life = coop_life_of(d);
         atomic_store(&fuse_set_off[fuse_set_off_n % 8].gen, coop_actor_id(d)), atomic_store(&fuse_set_off[fuse_set_off_n++ % 8].actor, d);
         dkilled_put(d);   // (not told back, and its blast is the other game's)
-        if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 8, 0, 0);
+        if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, d, 8, 0, 0);
         else if (life >= 0) coop_set_life(d, 0);
-        else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 16, 0, 0);
+        else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, d, 16, 0, 0);
     } else if (ball || strstr(o->name, "Bomb")) {
         uint64_t me = coop_player_actor();
         float mp[3];

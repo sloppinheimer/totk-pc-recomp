@@ -65,7 +65,6 @@
 #include "coop_switch.h"
 #include "coop_world.h"
 
-#define FN_MOTION_TYPE 0xae4300     // (body, 0 static | 1 keyframed | 2 dynamic)
 #define FN_PICK 0x1068608           // (an animation's random selector's pick: "A random pick")
 static int pick_hook(Cpu *c);
 #define FN_PLAY 0x4dc628            // (request, mode)
@@ -4244,13 +4243,13 @@ static int ev_runner_pass(Cpu *c, uint64_t off, uint64_t actor, EnCell *m) {
 int en_event_refuse(Cpu *c, uint64_t off) {
     uint64_t me = tl_ev_actor;
     if (!me) return 0;
-    const char *what = off == 0x1953184 ? "the death request (by actor)" : off == 0x1b4b738 ? "the death request" : off == 0x1b55b48 ? "the drop now" :
+    const char *what = off == COOP_REQUEST_DEATH ? "the death request (by actor)" : off == 0x1b4b738 ? "the death request" : off == 0x1b55b48 ? "the drop now" :
                        off == 0x1b55bb4 ? "the drop reserve" : off == 0x195321c ? "placementSetDead" : NULL;
     if (!what) return 0;
     // (the actor the call is about: the death request and placementSetDead take it in x0, the death component and the
     // two drops their component, whose +0x18 is it [read: main+0x1b55b48 and 0x1b55bb4 read the actor at +0x18]; one
     // about another actor, a cutscene's own kill or drop of something else, goes on)
-    uint64_t about = off == 0x1953184 || off == 0x195321c ? c->x[0] : coop_rd_ptr(c->x[0] + 0x18);
+    uint64_t about = off == COOP_REQUEST_DEATH || off == 0x195321c ? c->x[0] : coop_rd_ptr(c->x[0] + 0x18);
     if (about != me) {
         uint32_t kl = atomic_fetch_add(&n_ev_let, 1);
         char an[48], bn[48];
@@ -4263,7 +4262,7 @@ int en_event_refuse(Cpu *c, uint64_t off) {
     if (k < 40 || !((k + 1) % 100))
         rt_log("coop: en: event: the copy %s %llx's event asked %s (main+%#llx, from main+%#llx): refused, its owner's decides (%u so far)", coop_actor_name(me, nm, sizeof nm), (unsigned long long)me, what,
                (unsigned long long)off, (unsigned long long)(c->x[30] - MOD_MAIN_BASE), k + 1);
-    if (off == 0x1953184 || off == 0x1b4b738) c->x[0] = 1;   // ("started", as en_act_refuse answers)
+    if (off == COOP_REQUEST_DEATH || off == 0x1b4b738) c->x[0] = 1;   // ("started", as en_act_refuse answers)
     else if (off == 0x1b55bb4) c->x[0] = 0;
     return 1;
 }
@@ -6221,7 +6220,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         // 4 m at their release from the load hold, nothing else written, PLAN.md "A clinging enemy at its first claim")
         if (body && m->body_static) {
             int to = body_own(m);
-            coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)to, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, (uint64_t)to, 0, 0);
             static _Atomic int said_bt;
             char bn[48];
             if (to != 2 && atomic_fetch_add(&said_bt, 1) < 40) rt_log("coop: en: switch: %s %llx: its body back to its own motion type %d (not dynamic)", coop_actor_name(actor, bn, sizeof bn), (unsigned long long)actor, to);
@@ -6367,7 +6366,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (perf_now && m->ev_perf != 2) {   // its game's event drives it: not its owner's place, clips or brain ("A copy in a story event")
         if (!m->ev_perf) {
             m->ev_perf = 1, m->ev_since = coop_sess_frame_no();
-            if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)body_own(m), 0, 0), m->body_static = 0;
+            if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, (uint64_t)body_own(m), 0, 0), m->body_static = 0;
             ev_counts_say("plays its part in this game's event: its owner's state waits", actor);
         }
         atomic_fetch_add(&n_ev_frames, 1);
@@ -6381,7 +6380,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change.
     if (m->show_verb) m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, brain_hold(c, actor, m, "a copy");
     noticed_hold(c, actor, m);
-    if (body && !m->body_static) m->body_type0 = (uint8_t)(coop_body_type(body) + 1), coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
+    if (body && !m->body_static) m->body_type0 = (uint8_t)(coop_body_type(body) + 1), coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
     // What to show: phase 0 wrote it whole under the sequence.
     float pos[3], quat[4];
     static __thread EnSlot slot[EN_SLOT_N];
@@ -6406,7 +6405,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f) {
                     atomic_fetch_add_explicit(&m->n_off, 1, memory_order_relaxed);
                     // (something made it move again)
-                    if (body && coop_body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);
+                    if (body && coop_body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, 0, 0, 0);
                 }
             }
         }

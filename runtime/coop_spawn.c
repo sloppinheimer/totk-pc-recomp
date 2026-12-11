@@ -57,7 +57,6 @@
 #include "coop_enemy.h"
 #include "coop_ent.h"
 
-#define INPUT_MGR_SLOT 0x3960150      // [[main+]] = the game's controller manager; getController main+0x37ccc0
 
 static uint64_t player_actor_cached;    // this PC's Link, refreshed by coop_tick for the calc wrapper
 static _Atomic uint64_t copy_dst[16];   // input objects the input copy (coop_hook) has written to
@@ -467,16 +466,16 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
     }
     if (addr == MOD_MAIN_BASE + 0x916860) return beam_hook(c, addr);
-    if (addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x40e490 ||
+    if (addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY || addr == MOD_MAIN_BASE + 0x40e490 ||
         addr == MOD_MAIN_BASE + 0x44be18 || addr == MOD_MAIN_BASE + 0x29ae114 || addr == MOD_MAIN_BASE + 0x29ae7a8 ||
-        addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc || addr == MOD_MAIN_BASE + 0x25a450) {
+        addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc || addr == MOD_MAIN_BASE + COOP_SET_TRANSFORM) {
         if (coop_g1(c, addr - MOD_MAIN_BASE)) return 1;
     }
     if (COOP_HOOKED_V3(addr)) {   // contraption sync v3 (coop_life.c)
         return coop_life_v3(c, addr - MOD_MAIN_BASE);
     }
     // actor lifetime (coop_life.c): the delete and death requests, BondMaker, and the confirm's Zonaite charge
-    if (addr == MOD_MAIN_BASE + 0x63baa8 || addr == MOD_MAIN_BASE + 0x63b6b0 || addr == MOD_MAIN_BASE + 0x1953184 ||
+    if (addr == MOD_MAIN_BASE + 0x63baa8 || addr == MOD_MAIN_BASE + 0x63b6b0 || addr == MOD_MAIN_BASE + COOP_REQUEST_DEATH ||
         addr == MOD_MAIN_BASE + 0x1b4b738 || addr == MOD_MAIN_BASE + 0x1916830 || addr == MOD_MAIN_BASE + 0x209b754 ||
         addr == MOD_MAIN_BASE + 0x2995024 || addr == MOD_MAIN_BASE + 0x2999fe8 ||
         addr == MOD_MAIN_BASE + 0x1c042bc ||
@@ -487,7 +486,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // writes it makes, the on/off node's calc and setter and the two gauge charges
     // contraption copies (coop_autobuild.c): the device switch update, the device force nodes and
     // the body setters they use
-    if (addr == MOD_MAIN_BASE + 0x4a3500 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x24343f4 || addr == MOD_MAIN_BASE + 0x22fc5f8 || addr == MOD_MAIN_BASE + 0x2458320 || addr == MOD_MAIN_BASE + 0x222d694 || addr == MOD_MAIN_BASE + 0x221cd04 || addr == MOD_MAIN_BASE + 0x230a3fc || addr == MOD_MAIN_BASE + 0x24730dc || addr == MOD_MAIN_BASE + 0x221a7dc || addr == MOD_MAIN_BASE + 0x221420c || addr == MOD_MAIN_BASE + 0x2251440 || addr == MOD_MAIN_BASE + 0x225c52c || addr == MOD_MAIN_BASE + 0x226abd4 || addr == MOD_MAIN_BASE + 0x29ae7a8 || addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc) {
+    if (addr == MOD_MAIN_BASE + 0x4a3500 || addr == MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY || addr == MOD_MAIN_BASE + 0x24343f4 || addr == MOD_MAIN_BASE + 0x22fc5f8 || addr == MOD_MAIN_BASE + 0x2458320 || addr == MOD_MAIN_BASE + 0x222d694 || addr == MOD_MAIN_BASE + 0x221cd04 || addr == MOD_MAIN_BASE + 0x230a3fc || addr == MOD_MAIN_BASE + 0x24730dc || addr == MOD_MAIN_BASE + 0x221a7dc || addr == MOD_MAIN_BASE + 0x221420c || addr == MOD_MAIN_BASE + 0x2251440 || addr == MOD_MAIN_BASE + 0x225c52c || addr == MOD_MAIN_BASE + 0x226abd4 || addr == MOD_MAIN_BASE + 0x29ae7a8 || addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc) {
         return coop_phase0_hook(c, addr);
     }
     if (addr == MOD_MAIN_BASE + 0x2487104 || addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + 0x29ae114 ||
@@ -832,7 +831,7 @@ void coop_tick(struct Cpu *c) {
     if (watch_phase > 0 && frame_step_world_us() > 3000000) {
         if (watch_left && !--watch_left) { coop_watch_disarm(); watch_phase++; }
         if (!watch_left && watch_phase <= 2) {
-            uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT));
+            uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_INPUT_MGR_SLOT));
             // TOTK_COOP_WATCH=1: the input object, then controller 0; =2: controller 1, then controller 0 (vtables logged)
             const char *mode = cfg_get("TOTK_COOP_WATCH");
             int first = mode && *mode == '2';

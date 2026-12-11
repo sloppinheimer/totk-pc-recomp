@@ -127,7 +127,7 @@ void coop_disguise_tick(Cpu *c) {
             continue;
         }
         uint64_t b = coop_main_body(a);
-        if (b) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, b, 0, 0, 0);
+        if (b) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, b, 0, 0, 0);
         if (talk_is_on(a)) {
             talk_off(a);
             hid[i].att = 1;
@@ -180,7 +180,7 @@ void coop_disguise_tick(Cpu *c) {
         if (keep) continue;
         drop(i);
         uint64_t b = coop_main_body(a);
-        if (b) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, b, hid[i].body_type, 0, 0);
+        if (b) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, b, hid[i].body_type, 0, 0);
         if (hid[i].att) talk_on(c, a);
         set_drawn(a, hid[i].hm);
         n_shown++;

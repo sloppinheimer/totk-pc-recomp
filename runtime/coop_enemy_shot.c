@@ -1325,7 +1325,7 @@ static void start_give(Cpu *c, uint64_t r, const float at[3]) {   // (the copy, 
     m[3] = at[0], m[7] = at[1], m[11] = at[2];
     static __thread _Alignas(16) float v0[4], v1[4];   // (the shoot's velocity, asked again should the transform take it away)
     int have = body_vel(b, v0);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, b, (uint64_t)(uintptr_t)m, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, b, (uint64_t)(uintptr_t)m, 0, 0);
     if (have && body_vel(b, v1) && (fabsf(v0[0] - v1[0]) > 0.01f || fabsf(v0[1] - v1[1]) > 0.01f || fabsf(v0[2] - v1[2]) > 0.01f)) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)v0, 0, 0);
     uint32_t n = atomic_fetch_add(&n_start_given, 1) + 1;
     if (n <= 40 || !(n % 200)) rt_log("coop: en: shot: a copy's held projectile %llx started where its owner's body stood, %.2f m from where its own was (%u given, %u more than %.0f m off and not)", (unsigned long long)p, d, n, atomic_load(&n_start_far), START_MAX_M);

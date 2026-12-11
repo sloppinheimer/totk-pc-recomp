@@ -97,7 +97,7 @@ static int wheel_slot_locked(uint64_t node, uint64_t actor, int add) {
 static const uint32_t force_nodes[] = {0x24343f4, 0x2458320, 0x222d694, 0x221cd04, 0x230a3fc, 0x24730dc, 0x221a7dc, 0x221420c,
                                        0x225c52c, 0x226abd4};
 static const uint32_t motor_nodes[] = {0x22fc5f8, 0x2251440};
-static const uint32_t body_setters[] = {COOP_SET_LINEAR_VELOCITY, 0x25a1f0, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc};
+static const uint32_t body_setters[] = {COOP_SET_LINEAR_VELOCITY, COOP_SET_ANGULAR_VELOCITY, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc};
 static int in_list(const uint32_t *l, int n, uint64_t off) {
     for (int i = 0; i < n; i++) if (l[i] == off) return 1;
     return 0;

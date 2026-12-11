@@ -296,7 +296,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
             if (!b) continue;
             sync_writing = 1;
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
-            coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetAngularVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetAngularVelocity
             sync_writing = 0;
         }
         fs->last_us = now, fs->have_written = 0;
@@ -477,7 +477,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         _Alignas(16) float vj[4] = {V[0] + W[1] * d[2] - W[2] * d[1] + dz, V[1] + W[2] * d[0] - W[0] * d[2] + dz, V[2] + W[0] * d[1] - W[1] * d[0] + dz, 0};
         sync_writing = 1;
         coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)vj, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, b, (uint64_t)(uintptr_t)W, 0, 0);    // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)W, 0, 0);    // SetAngularVelocity
         sync_writing = 0;
         fs->v_written[j][0] = vj[0], fs->v_written[j][1] = vj[1], fs->v_written[j][2] = vj[2];
     }
@@ -538,7 +538,7 @@ int coop_contraption_made(uint64_t a) { return ent_set_has(ENT_SET_COPY, a) || m
 // words, so a grab on another player's contraption moves it here while the hand-over is under way).
 // Counted per function for the clean line and X5.
 static _Atomic uint32_t g1_dropped[10];
-static const uint64_t g1_fns[10] = {COOP_SET_LINEAR_VELOCITY, 0x25a1f0, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
+static const uint64_t g1_fns[10] = {COOP_SET_LINEAR_VELOCITY, COOP_SET_ANGULAR_VELOCITY, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
 int coop_g1(Cpu *c, uint64_t off) {
     if (sync_writing) return 0;
     uint64_t body = c->x[0];
@@ -943,7 +943,7 @@ static void deaths_put(Cpu *c) {   // actor phase 0
     for (int i = 0; i < n; i++) {
         if (!ctn_alive_as(actor[i], gen[i])) continue;   // (the same actor still, not another at its address: finding 28)
         coop_life_death_allow(1);
-        coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, actor[i], kind[i], 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, actor[i], kind[i], 0, 0);
         coop_life_death_allow(0);
         // (logged, the first 40: a device's blast on its copy is a blast in this game, check.py blasts_judged)
         static int said;
@@ -1132,7 +1132,7 @@ static void spring_apply(Cpu *c, uint64_t actor, const SprSt *want) {
         if (!coop_rd(j.D + 0x64, fa, 48) || !coop_rd(j.D + 0x94, fb, 48) || !coop_rd(j.base + 0x98, base, 48) || !coop_m34_inv(fai, fa)) return;
         tx[3] = want->ext;
         coop_m34_mul(t, base, fb), coop_m34_mul(t, t, tx), coop_m34_mul(m, t, fai);
-        coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, j.head, (uint64_t)(uintptr_t)m, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, j.head, (uint64_t)(uintptr_t)m, 0, 0);
     }
 }
 static int spr_find(uint64_t actor, SprSt *out) {   // what this game last read of its own spring

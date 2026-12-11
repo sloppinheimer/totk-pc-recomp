@@ -537,7 +537,7 @@ static uint64_t horse_uid(uint64_t a) {
 // rider's mount link [inferred: the same link class; the link is set by main+0x14f334(mgr+0x68, actor, 0xc)]. Before
 // (b0704a548) the last horse this game's Link rode counted, a wild or borrowed one too (the lead's review).
 static uint64_t mgr_horse(void) {
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc70)), list = g ? coop_rd_ptr(g + 0x1e8) : 0, tab = list ? coop_rd_ptr(list + 0x58) : 0;
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_COMP_LIST_SLOT)), list = g ? coop_rd_ptr(g + 0x1e8) : 0, tab = list ? coop_rd_ptr(list + 0x58) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(list + 0x50, &n, 4) || n <= 21) return 0;
     uint64_t mgr = coop_rd_ptr(tab + 0xa8), ref = mgr ? coop_rd_ptr(mgr + 0x68 + 8) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;

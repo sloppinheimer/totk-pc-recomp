@@ -1047,9 +1047,8 @@ void snap(Cpu *c, Slot *s) {
 // main+0xd97d90; alone they land on this Link's, 2026-11-05). So whenever the global holds a co-op Link's
 // EquipmentUser it is given this Link's back: every tick, and right before each co-op Link's calc and update phase
 // (from the tick alone it came too late in one of two games: the rebuild had run on the new co-op Link already).
-#define PLAYER_EQ_GLOBAL 0x39601e8
 static void keep_player_eq(uint64_t me, uint64_t my_eq) {
-    uint64_t obj = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + PLAYER_EQ_GLOBAL)), var = obj ? obj + 0x480 : 0, g = var ? coop_rd_ptr(var) : 0;
+    uint64_t obj = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_PLAYER_EQ_GLOBAL)), var = obj ? obj + 0x480 : 0, g = var ? coop_rd_ptr(var) : 0;
     static uint64_t last = 1;
     static unsigned fixes;
     if (g != last) {
@@ -3027,7 +3026,7 @@ void coop_players_tick(Cpu *c) {
             // the physics does not push it about.
             if (s->state == LIVE && s->actor) {
                 uint64_t body = coop_main_body(s->actor);
-                if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_holds_standin(s->actor) ? 2 : 0), 0, 0);
+                if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, (uint64_t)(coop_swarm_holds_standin(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
                 ew_standin_tick(c, i);   // its owner's Earthwake (coop_standin_fx.c, "The Earthwake")
@@ -3150,7 +3149,7 @@ int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3
     _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
     set_driven(a);
     coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
-    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
     return 1;
 }
 // The whole build is put in one physics flush (research enemy/gaps/R79 8): each part's one body set at once with
@@ -3167,7 +3166,7 @@ uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const fl
     }
     set_driven(a);
     uint64_t body = coop_main_body(a);
-    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)m, 0, 0);
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 1, 0);
     memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12), memcpy((void *)(uintptr_t)(a + COOP_ACTOR_ROT), rot, 36);
     return body;
