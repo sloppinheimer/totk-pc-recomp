@@ -1230,7 +1230,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // A Gloom Hands' actor (MiasmaSwarm, MiasmaTentacle) is never made by name: a hand lives only beside its swarm, which
     // links it at its first update by its own AI, and one made by name crashed the other game (main+0x4f2894: research
     // enemy/gaps/R74). Each game's swarm holds its own hands, which take their keys above.
-    if (!strncmp(name, "Miasma", 6)) {
+    if (en_is_miasma(name)) {
         static int said;
         if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name (a Gloom hand comes only from its own swarm)", name, key, why);
         return;

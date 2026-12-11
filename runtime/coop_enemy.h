@@ -514,3 +514,6 @@ void en_moon_local(void);
 static inline int en_is_swarm(const char *nm) { return !strncmp(nm, "MiasmaSwarm", 11); }
 static inline int en_is_gloom_hand(const char *nm) { return !strncmp(nm, "MiasmaTentacle", 14); }
 static inline int en_is_treant(const char *nm) { return !strncmp(nm, "Enemy_Treant", 12); }
+// Molduga, and anything of the Gloom (a swarm, its hands, other "Miasma" actors)
+static inline int en_is_sandworm(const char *nm) { return !strncmp(nm, "Enemy_Sandworm", 14); }
+static inline int en_is_miasma(const char *nm) { return !strncmp(nm, "Miasma", 6); }

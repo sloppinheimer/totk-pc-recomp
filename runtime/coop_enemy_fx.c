@@ -2101,7 +2101,7 @@ void en_speed_give(uint64_t x, uint64_t actor) {
         char nm[48] = "";
         coop_actor_name(actor, nm, sizeof nm);
         memset(&sg[cell], 0, sizeof sg[cell]);
-        sg[cell].actor = actor, sg[cell].gen = gen, sg[cell].kind = !strncmp(nm, "Enemy_Sandworm", 14) || en_is_treant(nm);
+        sg[cell].actor = actor, sg[cell].gen = gen, sg[cell].kind = en_is_sandworm(nm) || en_is_treant(nm);
     }
     if (!sg[cell].kind) return;
     if (sg[cell].frame != f) {   // (once a frame)

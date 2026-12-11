@@ -823,7 +823,7 @@ int coop_swarm_holds_standin(uint64_t actor) {
 // began. coop_enemy.c's paused take-over asks the second: a copy hand here whose owner's word names someone held,
 // heard in the last 6 frames (the word is kept through the owner's pause, held_answer).
 int coop_swarm_keep_through_stand(const char *name) {
-    if (!name || strncmp(name, "Miasma", 6)) return 0;
+    if (!name || !en_is_miasma(name)) return 0;
     int ms = coop_stood_for_ms();
     uint32_t fr = coop_sess_frame_no(), stand = ms >= 0 ? (uint32_t)(ms * 60 / 1000) + 1 : 0;
     int any = 0;
@@ -836,7 +836,7 @@ int coop_swarm_keep_through_stand(const char *name) {
     return any;
 }
 int coop_swarm_word_held(const char *name) {
-    if (!name || strncmp(name, "Miasma", 6)) return 0;
+    if (!name || !en_is_miasma(name)) return 0;
     uint32_t fr = coop_sess_frame_no();
     int any = 0;
     hl_lock();
