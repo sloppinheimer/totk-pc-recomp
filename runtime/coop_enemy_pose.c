@@ -627,9 +627,9 @@ int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w
     *dist = best >= 0 ? bd : -1;
     return best;
 }
-// (test, the weapon's check) a bone's final in unit unit_ix of actor a's model as three rows of four (each column of the
+// A bone's final in unit unit_ix of actor a's model as three rows of four (each column of the
 // final an axis, the place in the fourth), the unit's grid origin added; 0: none
-static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]) {
+int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]) {
     uint64_t model = enemy_model(a), tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab + (uint64_t)unit_ix * 8) : 0, unit = up ? coop_rd_ptr(up) : 0;
     uint64_t sk = unit ? coop_rd_ptr(unit + 0x110) : 0, fins = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -643,7 +643,6 @@ static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12])
 // A bone's world matrix as its model draws it now (the final, with the finals' grid origin), by unit and bone index:
 // the read the game's ModelBind makes of a mount's seat bone (main+0x25cf88, research animals/D-rider-attach 1.2).
 // out: three rows of rotation and place. 0: none.
-int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]) { return coop_enemy_frame_of(a, bone, unit_ix, out); }
 // (test, coop_enemy_act.c's eat probe) a bone's world place and its own x axis: the final's place, the finals' grid
 // origin added as coop_enemy_nearest_bone does, and its first column (the finals hold the place in floats 12 to 14, so
 // each column is an axis). 0: no such bone.
@@ -2203,7 +2202,6 @@ int en_pose_push(Cpu *c) {
 // writes the weapon's actor matrix and model matrix from it [read: R71]. Measured here: which ran first in a frame, the
 // holder's streamed put or the weapon's placement; the weapon's place after it against the holder's final as drawn times
 // the local matrix; and the weapon's blow sensor's target against the same. Pass: within 0.05 m, the same frame.
-static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]);
 // (the holder's streamed put done: its weapon noted with the put's frame and order)
 static void wp_note(uint64_t holder) {
     uint64_t w = coop_eq_weapon(holder);

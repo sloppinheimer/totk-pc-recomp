@@ -75,7 +75,6 @@ typedef struct { _Atomic uint32_t hash; char name[40]; } Name;
 static Name names[NAME_N];            // strings live for the session: the game keeps the pointer a play request gives
 typedef struct { uint32_t hash; char name[40]; } MName;
 
-uint32_t en_cmd_hash(const char *s) { return coop_fnv_name(s); }   // (an AS command's name as EnSlot.cmd hashes it: coop_enemy_fx.c copy_as_make)
 static const char *name_of(uint32_t hash) {
     for (uint32_t i = hash % NAME_N, k = 0; k < NAME_N; k++, i = (i + 1) % NAME_N) {
         uint32_t h = atomic_load_explicit(&names[i].hash, memory_order_acquire);

@@ -1410,7 +1410,7 @@ static int key_missing(uint32_t id) {
     for (int i = 0; i < missing_n; i++) if (missing_key[i] == (id & ~COOP_OBJ_KEYED)) return 1;
     return 0;
 }
-int is_driven(uint64_t a) {
+static int is_driven(uint64_t a) {
     for (int i = 0; i < 64; i++) if (a && driven[i].actor == a && driven[i].until >= prop_tick && driven[i].gen == coop_actor_id(a)) return 1;
     return 0;
 }
@@ -1472,7 +1472,7 @@ int prop_skip_fixed(const char *nm) {
     }
     return 0;
 }
-int prop_skip_base(const char *nm) { return prop_skip_fixed(nm) || gear_name(nm); }
+static int prop_skip_base(const char *nm) { return prop_skip_fixed(nm) || gear_name(nm); }
 int prop_skip(const char *nm) { return prop_skip_base(nm) || fused_name(nm); }
 // A weapon of such a name that is no gear for sure, by the actor itself: a second one, lying in the world. By the name alone
 // a Bokoblin's dropped sword was never sent while a Link held one of its kind, and one lying there already went away in

@@ -1127,7 +1127,6 @@ int en_act_refuse(Cpu *c, uint64_t off) {
 // index -1) and the calc is not run. Only this node: the enemies' targeting otherwise is left as it is. What the
 // ambusher does with no place is its own graph's (it waits and asks again; ExecuteSpringOutEnemyDelete may delete it)
 // [guess: not run yet].
-#define APPEAR_CALC 0x25f0c1c
 int en_appear_hook(Cpu *c) {
     uint64_t node = c->x[0], bp = coop_rd_ptr(node + 0x68) & ~3ull;
     {   // (an ambush made at run time only, the director's: a placed hidden enemy, an Octorok, a buried Chuchu or Stal,

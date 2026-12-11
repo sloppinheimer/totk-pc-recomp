@@ -41,7 +41,6 @@
 
 
 #define SEC 1000000000ull
-#define FN_HERD 0xd7ff68    // ExecuteWildHorseCreate's update: makes a tag's whole herd in one call (H2 section 3.2)
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11
 
 
@@ -402,7 +401,7 @@ static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16
     uint16_t u = 0xffff, b = 0xffff;
     float F[12], p[3], R[9];
     if (!mb || !coop_rd(mb + 0x38, &u, 2) || !coop_rd(mb + 0x3a, &b, 2) || u == 0xffff || b == 0xffff) return 0;
-    if (!coop_enemy_bone_matrix(mount, u, b, F) || !coop_rd(rider_actor + COOP_ACTOR_POS, p, 12) || !coop_rd(rider_actor + COOP_ACTOR_ROT, R, 36)) return 0;
+    if (!coop_enemy_frame_of(mount, b, u, F) || !coop_rd(rider_actor + COOP_ACTOR_POS, p, 12) || !coop_rd(rider_actor + COOP_ACTOR_ROT, R, 36)) return 0;
     orthonorm(F);
     float d[3] = {p[0] - F[3], p[1] - F[7], p[2] - F[11]}, Rr[9];
     for (int r = 0; r < 3; r++) rel_t[r] = F[0 * 4 + r] * d[0] + F[1 * 4 + r] * d[1] + F[2 * 4 + r] * d[2];   // F^T d
@@ -747,7 +746,7 @@ static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint6
 // A bone against its actor as both stand now (1 read), and that bone's matrix from it and where the actor is now.
 static int bone_rel(uint64_t actor, uint16_t unit, uint16_t bone, float rel[12]) {
     float F[12], p[3], R[9];
-    if (!coop_enemy_bone_matrix(actor, unit, bone, F) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
+    if (!coop_enemy_frame_of(actor, bone, unit, F) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
     orthonorm(F);
     float d[3] = {F[3] - p[0], F[7] - p[1], F[11] - p[2]};
     for (int r = 0; r < 3; r++) {   // A^T F
@@ -878,7 +877,7 @@ static void mount_take_in(En *e, int from) {
     if (m.ride.a && (m.ride_type > 15 || m.ride_seat > 31)) return;
     if (m.rider > COOP_MAX_PLAYERS + 1 && m.rider != 0xff) return;   // (1 + a player id, ids 1 to COOP_MAX_PLAYERS)
     // (the seat bone: both stated or neither; a model unit under 16, every mount's 0; its turn a quaternion over
-    // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_bone_matrix)
+    // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_frame_of)
     if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
     if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
     if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride))
@@ -1177,7 +1176,7 @@ int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
     float F[12], L[12];
     if (!bind_of(rider_actor, &mount, &u, &b, L)) return 0;
     if (!held_bone_now(rider_actor, mount, u, b, F)) {
-        if (!coop_enemy_bone_matrix(mount, u, b, F)) return 0;
+        if (!coop_enemy_frame_of(mount, b, u, F)) return 0;
         orthonorm(F);
     }
     for (int k = 0; k < 12; k++) if (!isfinite(L[k])) return 0;
@@ -1222,7 +1221,7 @@ int coop_mount_seat(int net_id, float out[12]) {
         for (int k = 0; k < 3; k++) if (!isfinite(mm->roff[k]) || fabsf(mm->roff[k]) > 10.f) return 0;   // (a seat offset is under a metre or two)
         float F[12], q[4], R[9];
         if (!seat_bone_now(i, en_tab[i].actor, mm->sunit, mm->sbone, F)) {
-            if (!coop_enemy_bone_matrix(en_tab[i].actor, mm->sunit, mm->sbone, F)) return 0;
+            if (!coop_enemy_frame_of(en_tab[i].actor, mm->sbone, mm->sunit, F)) return 0;
             orthonorm(F);
         }
         float n = 0;

@@ -17,7 +17,7 @@ int coop_actor_bones3(uint64_t a, float out[9], int *nb);
 int en_pose_phase(Cpu *c, uint64_t addr);
 int coop_enemy_pose_probe(uint64_t a, float out[24]);
 int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]);
-int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
+int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]);   // a bone's final in a model unit, three rows of four (coop_enemy_pose.c)
 int coop_enemy_bone_frame(uint64_t a, int bone, float pos[3], float xaxis[3]);
 int coop_enemy_front_point(uint64_t a, float out[3]);
 int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);

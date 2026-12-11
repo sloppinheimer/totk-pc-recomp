@@ -15,7 +15,6 @@ extern "C" {
 int en_copy_hook(Cpu *c, uint64_t off);
 // states read and sent, states taken, what copies show
 void en_copy_phase0(Cpu *c);
-uint32_t en_cmd_hash(const char *s);
 // the command names, to a peer that came
 void en_copy_burst(int id);
 void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x30], uint64_t x3, uint64_t x4);

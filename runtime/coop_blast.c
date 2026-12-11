@@ -237,7 +237,7 @@ static void carrybox_state(Cpu *c, int32_t *st, uint32_t *why) {
     if (box) coop_rd(box + COOP_ACTOR_STATE, st, 4), coop_rd(box + 0x28, why, 4);
     *why &= 0x7ff;
 }
-// The lift step of TOTK_COOP_TEST_HOLD, at the entry of this Link's own calc (coop_spawn.c coop_hook, ACTOR_CALC): the
+// The lift step of TOTK_COOP_TEST_HOLD, at the entry of this Link's own calc (coop_spawn.c coop_hook, COOP_ACTOR_CALC): the
 // thread and phase where the Player's node main+0x23ddbb0 asks it. main+0x459460 says 0 off the thread at
 // [main+0x3add238]+0x428 while that object's +0x468 bit 5 is set [read], and asked from the input poll (coop_tick) it
 // said 0 on all 90 frames of build/throw-test3: the poll runs while the actors' calc does, on another thread

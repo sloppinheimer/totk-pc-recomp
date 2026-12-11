@@ -66,7 +66,6 @@ enum { HP_GRAB_START = 14, HP_CATCH_WINDOW, HP_START_CATCH, HP_GRAB_LOOP, HP_GRA
 #define HOLD_KEY 0x484f4c4400000000ull   // (ENM_HOLD's latest-only keys: the hand's state key with these)
 #define MASH_KEY 0x4d41534800000000ull
 #define FN_REACT_PICK 0xd3c800        // (selector, child index): the Player's reaction selector picks that child
-#define FN_EATEN_PICK 0x2785b7c       // (selector, &already): the Eaten decision, from a fresh Eat contact (research R75)
 #define RET_EATEN_PICK 0x2785278      // (its one call, in main+0x27851f8)
 // ENM_HOLD (coop_enm.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
 // hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)

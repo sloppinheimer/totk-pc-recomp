@@ -227,7 +227,7 @@ static void p7_refresh(void) {
 // the Player starts animations (AS) by name, for a proxy that replays them (docs/coop/facts/engine.md, section 7.4).
 static int prof8;
 static struct { _Atomic uint64_t fn; uint32_t hash, hits; char s[40]; } p8[8192];
-static __thread uint64_t calc_actor;   // the Player whose ACTOR_CALC this thread runs (TOTK_COOP_TRACE set)
+static __thread uint64_t calc_actor;   // the Player whose COOP_ACTOR_CALC this thread runs (TOTK_COOP_TRACE set)
 static int name_like(uint64_t p, char out[40]) {
     if (p < 0x100000000ull || p >= 0x8000000000ull) return 0;
     char b[40];
@@ -322,7 +322,6 @@ void coop_fn_hit(uint64_t addr, uint64_t lr, uint64_t x0) {
 // ---- entry hooks (cpu.h COOP_HOOKED)
 #define INPUT_COPY 0x37d330   // (input object, controller): the per-frame update (main+0x37c944) fills its consumers
 
-#define ACTOR_CALC 0x41bb20   // per-actor update from the actor job (main+0x2f175c), x0 = actor (profiler, 2026-11-03)
 
 
 
@@ -345,7 +344,7 @@ static int calc_wrap(Cpu *c, uint64_t addr) {
 }
 
 // requestCreateActor calls (TOTK_COOP_TRACE=create): the actor name and whose calc it ran in (calc_actor: the actor
-// whose ACTOR_CALC encloses the call on this thread, tracked for Players only).
+// whose COOP_ACTOR_CALC encloses the call on this thread, tracked for Players only).
 static int create_trace(Cpu *c) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); on = e && strstr(e, "create"); }
@@ -640,7 +639,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // HUD control guide (bottom-right prompts such as "Dive R"): main+0x2192c50 (type) shows one, main+0x4cb540 (type)
     // hides one, on the one CtrlGuide screen. Every Player's calc calls them; a co-op Link's must not change this
     // PC's HUD, so they do nothing inside one (2026-11-04).
-    // An actor's other per-frame update phases besides ACTOR_CALC (its vtable holds main+0x41bb20, main+0x245030,
+    // An actor's other per-frame update phases besides COOP_ACTOR_CALC (its vtable holds main+0x41bb20, main+0x245030,
     // main+0x194fd7c; the actor job also runs main+0x2f9910): a co-op Link's run as its calc (TOTK_COOP_PROF=7 found
     // them: its ragdoll and tips ran there, outside the calc flag) (2026-11-04).
     if (addr == MOD_MAIN_BASE + 0x245030 || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
@@ -747,7 +746,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         if (tl_act_actor && en_act_refuse(c, addr - MOD_MAIN_BASE)) return 1;
         return coop_players_gear(c, addr);
     }
-    if (addr == MOD_MAIN_BASE + ACTOR_CALC) {
+    if (addr == MOD_MAIN_BASE + COOP_ACTOR_CALC) {
         coop_actor_seen(c->x[0]);   // every live actor passes here each frame (coop_world.c)
         coop_players_hold_calc(c, c->x[0]);   // (test: TOTK_COOP_TEST_HOLD's lift, coop_players.c)
     if (prof4 && !enemy_calc && c->x[0]) {   // an enemy's calc, bracketed for the profiler

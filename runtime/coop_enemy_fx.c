@@ -1397,7 +1397,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         // 929126e4b6467c12 in B, 38044.647); a Moriblin's the same way, PLAN.md D85)
         {
             float over = ctx && ecmd[k] && ec[k] >= 0 && ecur[k] == ci && fno - efr[k] <= 2 ? clk - ec[k] : 0.f;
-            if (over > 0 && over <= AS_TAIL_MAX && !strcmp(nt, asp[cell].last[k]) && en_cmd_hash(nt) == ecmd[k]) {
+            if (over > 0 && over <= AS_TAIL_MAX && !strcmp(nt, asp[cell].last[k]) && coop_fnv_name(nt) == ecmd[k]) {
                 float to = fr - over + 1e-3f;
                 uint32_t uc = to > 0 ? (uint32_t)to : 0u;
                 if (uc < u && (int32_t)uc >= asp[cell].lastu[k]) {
@@ -1437,7 +1437,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 }
             }
             {   // (the old name's last frames first, up to its owner's: "A command's last frames")
-                int mine = asp[cell].last[k][0] && ecmd[k] && ec[k] >= 0 && asp[cell].lastclk[k] >= 0 && fno - efr[k] < 30 && en_cmd_hash(asp[cell].last[k]) == ecmd[k];
+                int mine = asp[cell].last[k][0] && ecmd[k] && ec[k] >= 0 && asp[cell].lastclk[k] >= 0 && fno - efr[k] < 30 && coop_fnv_name(asp[cell].last[k]) == ecmd[k];
                 // (one clock, a unit a frame: the same controller and play at the last frame given, rate 1, no hold since)
                 int same = mine && ecur[k] < 8 && asp[cell].lastci[k] == ecur[k] && asp[cell].lastocur[k] == ecur[k] && asp[cell].lastplay[k] == eplay[k] && asp[cell].lastok[k] && !asp[cell].held[k];
                 float d = same ? ec[k] - asp[cell].lastclk[k] : 0.f, to_f = asp[cell].lastf[k] + d + 1e-3f, len = asp[cell].lastlen[k];
