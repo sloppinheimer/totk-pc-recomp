@@ -910,7 +910,7 @@ static void zs_unmake(Cpu *c, uint64_t H) {
 
 // ---- The node's tick (coop_enemy_copy.c en_copy_hook, main+0x1920, x0 the node): its node noted, and at a take-over
 // the items this game held as a copy moved into it before its update runs, once its enter has rolled ----
-void en_zstuck_tick(Cpu *c, uint64_t node) {
+static void en_zstuck_tick(Cpu *c, uint64_t node) {
     uint64_t actor = node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return;
@@ -1019,4 +1019,13 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: zstuck: %llx taken over: its owner had nothing in slots %x: %d of the roll's given up, its count %d -> %d", (unsigned long long)actor, none, cut, n, cut ? left : n);
     }
+}
+// (en_zstuck_node's: v0 and v1 put back around it, as the node tick's own caller needs them)
+void en_zstuck_node_tick(Cpu *c) {
+    uint64_t node = c->x[0];
+    if (node <= 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + ZS_VT) return;
+    __uint128_t v[2];
+    memcpy(v, c->v, sizeof v);
+    en_zstuck_tick(c, node);
+    memcpy(c->v, v, sizeof v);
 }

@@ -4409,7 +4409,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t nvt = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0]) : 0;
         if (nvt == MOD_MAIN_BASE + 0x38ef118 && two_front_tick(c)) return 1;   // (SelectorMoveToCameraFrontXZ: a Lynel's, above)
         if (nvt == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
-        if (atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed) && c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37ba848) { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_tick(c, c->x[0]); memcpy(c->v, v, sizeof v); }   // (ExecuteZombieStuckWeapon: a Gibdo's stuck items, coop_enemy_zstuck.c)
+        en_zstuck_node(c);   // (a Gibdo's stuck items: coop_enemy_zstuck.c)
         if (coop_sage_node_tick(c->x[0])) return 1;   // (a node of a Sage copy: refused, coop_sage.c; nothing read while none is made)
         if (!tl_off_actor) return 0;
         uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
