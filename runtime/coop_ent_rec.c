@@ -319,17 +319,18 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         int refused = 0;   // (a member no statement makes here: the maker would refuse the whole record; one by one below)
         for (int k = 0; k < n; k++) refused |= coop_create_refused(m[k]->name);
         if (missing == live && st->rec_n && live >= 2 && !paired && !refused) {   // nothing of it is here: made whole by the maker (S 9.2)
-            float reach = max_rel + 1.5f;
-            if (ctn_make_busy() || ctn_make_waits(st->root_m, reach)) {
+            float reach = max_rel + 1.5f, lift = 0;
+            const char *why = NULL;
+            if (ctn_make_busy() || (why = ctn_make_wait(st->root_m, reach, &lift))) {
                 static int64_t said;   // (an island that waits for the maker is not shown: why, every 5 s)
                 if (st->state == ST_WAIT_MAKER && now - said > 5000) {
                     char wb[24];
-                    said = now, rt_log("coop: ent: %lld the island %s waits for the copy maker: %s", (long long)now, ent_eid_str(st->root, wb), ctn_make_busy() ? "it is making another" : ctn_make_wait_why);
+                    said = now, rt_log("coop: ent: %lld the island %s waits for the copy maker: %s", (long long)now, ent_eid_str(st->root, wb), ctn_make_busy() ? "it is making another" : why);
                 }
                 st->state = ST_WAIT_MAKER;
                 return;
             }
-            if (ctn_make_start(c, st_i)) { st->state = ST_MAKING, st->pass_ms = now; return; }
+            if (ctn_make_start(c, st_i, lift)) { st->state = ST_MAKING, st->pass_ms = now; return; }
             if (st->mk_fail < 255) st->mk_fail++;
             backoff(st, WHY_MAKER_FAILED);
             return;

@@ -78,12 +78,11 @@ void ctn_place(Cpu *c, uint64_t actor, const float m[12]);
 // the recipe (S 9.1) and the maker (S 9.2)
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member);
 int ctn_make_busy(void);
-extern const char *ctn_make_wait_why;
 // a design selected, a preview open, the Link in the way
-int ctn_make_waits(const float root_m[12], float reach);
+const char *ctn_make_wait(const float root_m[12], float reach, float *lift);
 int ctn_make_is(Eid root);
 // 0: the maker is busy or waits
-int ctn_make_start(Cpu *c, int st_i);
+int ctn_make_start(Cpu *c, int st_i, float lift);
 void ctn_make_pass(Cpu *c);
 void ctn_toggle_put(Cpu *c, uint64_t actor, int want, uint64_t payer);
 // at the owner: sw, on, fw, fk, fb, fp, burn, pf, payer of an owned island

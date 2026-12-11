@@ -1450,26 +1450,25 @@ static uint64_t mk_object(uint64_t *ab_out) {
     if (ab_out) *ab_out = ab;
     return o;
 }
-const char *ctn_make_wait_why = "";   // why the last ctn_make_waits said to wait (for the log of an island that waits long)
-static float ctn_make_lift;           // how far above its place the next make is to be (set by ctn_make_waits)
-int ctn_make_waits(const float root_m[12], float reach) {
+// Whether the copy maker must wait before it makes an island whose root is at root_m: why (for the log of an island
+// that waits long), NULL when it may go; *lift: how far above its place the make is to be (this Link stands there).
+const char *ctn_make_wait(const float root_m[12], float reach, float *lift) {
     uint64_t ab, o = mk_object(&ab), me = coop_player_actor();
     uint32_t selected = 0;
     float lp[3];
-    ctn_make_wait_why = "";
-    if (!o) { ctn_make_wait_why = "this player has no Autobuild build object"; return 1; }
+    if (!o) return "this player has no Autobuild build object";
     coop_rd(ab + 0x51e8, &selected, 4);
-    if (selected & 0xff) { ctn_make_wait_why = "this player has an Autobuild design selected"; return 1; }   // (the build object is theirs)
-    for (int i = 0; i < ENT_N; i++) if (ents[i].used && (ents[i].flags & ENT_PREVIEW)) { ctn_make_wait_why = "a part maker's run of this game is not confirmed yet"; return 1; }   // (their own Autobuild is under way)
+    if (selected & 0xff) return "this player has an Autobuild design selected";   // (the build object is theirs)
+    for (int i = 0; i < ENT_N; i++) if (ents[i].used && (ents[i].flags & ENT_PREVIEW)) return "a part maker's run of this game is not confirmed yet";   // (their own Autobuild is under way)
     // Parts made inside the Link are pushed apart before they bond. The make does not wait for the Link to go (a build
     // that came to rest by this player stayed unseen for as long as they stood there, a bench run): it is made that
     // far above its place, and the drive brings it down.
-    ctn_make_lift = 0;
+    *lift = 0;
     if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12)) {
         float dx = lp[0] - root_m[3], dy = lp[1] - root_m[7], dz = lp[2] - root_m[11];
-        if (sqrtf(dx * dx + dy * dy + dz * dz) < reach) ctn_make_lift = reach + 1.0f;
+        if (sqrtf(dx * dx + dy * dy + dz * dz) < reach) *lift = reach + 1.0f;
     }
-    return 0;
+    return NULL;
 }
 static void mk_restore(uint64_t o) {
     if (!mk.saved || !o) return;
@@ -1504,7 +1503,7 @@ static void mk_end(int failed) {
     }
     mk.st = 0, mk.n = 0;
 }
-int ctn_make_start(Cpu *c, int st_i) {
+int ctn_make_start(Cpu *c, int st_i, float lift) {   // lift: from ctn_make_wait
     uint64_t o = mk_object(NULL);
     if (mk.st || !o || st_i < 0 || st_i >= STATED_N || !stated[st_i].used) return 0;
     Stated *st = &stated[st_i];
@@ -1532,10 +1531,9 @@ int ctn_make_start(Cpu *c, int st_i) {
     memcpy(f, r + 0xc + root_i * 0x118, sizeof f);
     if (!m34_inv(inv, f)) return 0;
     float at[12];
-    memcpy(at, st->root_m, sizeof at), at[7] += ctn_make_lift;
+    memcpy(at, st->root_m, sizeof at), at[7] += lift;
     m34_mul(base, at, inv);
-    if (ctn_make_lift > 0) rt_log("coop: ent: this Link stands where %s is to be made: it is made %.1f m above", ent_eid_str(st->root, b), ctn_make_lift);
-    ctn_make_lift = 0;
+    if (lift > 0) rt_log("coop: ent: this Link stands where %s is to be made: it is made %.1f m above", ent_eid_str(st->root, b), lift);
     memset(&mk, 0, sizeof mk);
     mk.st = 1, mk.st_i = st_i, mk.t = frame_step_world_us(), mk.from = st->from, mk.root = st->root;
     memcpy(mk.rec, r, BP_SIZE), memcpy(mk.member, st->rec_member, sizeof(Eid) * (size_t)n);
