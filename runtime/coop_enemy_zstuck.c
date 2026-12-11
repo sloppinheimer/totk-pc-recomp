@@ -860,7 +860,7 @@ void en_zstuck_sweep(Cpu *c) {
         ZIn w;
         if (!zs_take(j, (Enid){0}, 1, &w)) continue;
         int known = 0, mine_now = 0;
-        for (int i = 0; i < EN_N && !known; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, w.id)) known = 1, mine_now = en_tab[i].owner == me;
+        { En *e = en_find(w.id); if (e) known = 1, mine_now = e->owner == me; }
         int stale = !known || (w.gibdo && !coop_actor_live(w.gibdo)) || (mine_now && f - w.at > 600);
         if (stale && w.st == ZS_REL && !w.let_go && f - w.at < 300) stale = 0;   // (its let-go to be made: en_zstuck_frame)
         // (held for a copy Gibdo still alive in a cause-16 death, its entry freed at its owner's end: kept for its drop,

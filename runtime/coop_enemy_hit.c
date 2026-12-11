@@ -502,8 +502,7 @@ static void blow_flush(void) {   // (phase 0)
     plat_mutex_unlock(&blow_lk);
     // (a blow whose verdict was not made, its hit update having gone on without the call, goes as none: the owner adds it as before)
     for (int k = 0; k < n; k++) {
-        En *e = NULL;
-        for (int i = 0; i < EN_N && !e; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, q[k].id)) e = &en_tab[i];
+        En *e = en_find(q[k].id);
         if (!e || e->epoch != q[k].epoch) continue;
         en_send(en_peer_id(e->owner), ENM_BLOW, &q[k], sizeof q[k]);
         uint32_t attr = 0;
@@ -664,8 +663,7 @@ static void en_hit_take_life(En *e) {
 static void blow_take(const MBlow *b, int from) {   // (the net tick)
     for (int j = 0; j < 7; j++)   // (a pose that is none: README rule 7)
         if (!isfinite(b->pose[j]) || fabsf(b->pose[j]) > 1e5f) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: en: hit: player %d's blow with a pose that is none is not taken (%u so far)", from, k_); } return; }
-    En *e = NULL;
-    for (int i = 0; i < EN_N && !e; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, b->id)) e = &en_tab[i];
+    En *e = en_find(b->id);
     uint64_t me = coop_ctr_me();
     if (!e || e->owner != me || e->epoch != b->epoch || e->cell < 0 || e->life != EN_LIVE) {
         static int said;
@@ -1335,8 +1333,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
     case ENM_HIT: {
         const MHit *h = (const MHit *)m->d;
         if (m->len != (int)sizeof *h) break;
-        En *e = NULL;
-        for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, h->id)) e = &en_tab[i];
+        En *e = en_find(h->id);
         int by = h->by > 0 && h->by <= COOP_MAX_PLAYERS ? h->by : from;   // (the striking player, whoever passed it on)
         if (h->last < 0 && (h->pad >> 8) && e && e->owner != me && blow_state(by, h->pad >> 8, 0) == 1) {   // (its blow was added here while this game ran it: its life is in the life given up)
             rt_log("coop: en: hit: player %d's %d life on %s %016llx is its blow %u's, added here before the change of owner: not passed on", by, h->dmg, e->name, (unsigned long long)e->id.a, h->pad >> 8);

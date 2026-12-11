@@ -455,7 +455,7 @@ static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
 static uint32_t n_full, n_dropped, n_changes, n_full_ent, n_part_back;   // (n_full_ent: the entry table alone, of n_full's three tables; n_part_back: parts lost within 2 s of their claim, en_apply_owner)
 
-static En *en_find(Enid id) {
+En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
     return NULL;
 }

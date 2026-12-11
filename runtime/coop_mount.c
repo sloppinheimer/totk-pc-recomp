@@ -886,9 +886,8 @@ static void mount_take_in(En *e, int from) {
     else atomic_store_explicit(&mring_n[i], 0, memory_order_release);   // (dismounted: a ride's places are not a later ride's)
     MCell *x = &mc[e->cell];
     uint64_t ra = 0;
-    if (m.ride.a)
-        for (int k = 0; k < EN_N; k++)
-            if (en_tab[k].used && enid_eq(en_tab[k].id, m.ride) && en_tab[k].cell >= 0) { ra = en_tab[k].actor; break; }
+    En *r = m.ride.a ? en_find(m.ride) : NULL;
+    if (r && r->cell >= 0) ra = r->actor;
     uint32_t s0 = atomic_load_explicit(&x->seq, memory_order_relaxed);
     atomic_store_explicit(&x->seq, s0 + 1, memory_order_release);
     x->m = m, x->ride_actor = ra, x->on = 1;

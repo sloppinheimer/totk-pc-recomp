@@ -900,9 +900,9 @@ static struct { Enid id; uint64_t owner; uint16_t taken; } cseq[EN_N];   // (own
 static PlatMutex cseq_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_shs_seq_waited, n_shs_seq_none, n_shs_passed;
 static void cseq_taken(Enid id, uint64_t owner, uint16_t seq) {   // (the net tick, under en_lock)
-    int i = -1;
-    for (int k = 0; k < EN_N && i < 0; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, id)) i = k;
-    if (i < 0) return;
+    En *f = en_find(id);
+    if (!f) return;
+    int i = (int)(f - en_tab);
     plat_mutex_lock(&cseq_lk);
     if (cseq[i].owner != owner || !enid_eq(cseq[i].id, id)) cseq[i].id = id, cseq[i].owner = owner, cseq[i].taken = seq;
     else if ((int16_t)(seq - cseq[i].taken) > 0) cseq[i].taken = seq;
@@ -1715,8 +1715,7 @@ void en_shot_phase0(void) {
             // never ran it, and after 16 such shots no shot was captured or taken in any game for the session, while a
             // stale one could fire on another copy that came to the same cell (code review, 2026-11-17). Freed here
             // (phase 0, outside the actor update the pre-calcs run in) once over 3 s old or no longer its copy's.
-            En *e = NULL;
-            for (int k = 0; k < EN_N && !e; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
+            En *e = en_find(h->id);
             // ("A shot due while the world stands", en_shot_precalc: its copy holds it while the world stands. Dropped here,
             // and named, only while the world stands now and stood for most of the shot's wait: a shoot over a second old,
             // a prepare past the 3 s any due shot is kept. A shot that waited for anything else, in a world that ran, is a
@@ -1759,8 +1758,7 @@ void en_shot_phase0(void) {
             continue;
         }
         // taken from the owner: due when this game shows that owner at the shot's time (or a second late at most)
-        En *e = NULL;
-        for (int k = 0; k < EN_N; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
+        En *e = en_find(h->id);
         int id = e ? en_peer_id(e->owner) : 0;
         // (one of an enemy this game runs waits only for the word of its new owner, which may be a few frames behind it: an
         // archer given to this game as it shot and back 1.3 s on had its old arrow shot by its copy then, from where it
