@@ -6,7 +6,7 @@
 #include <string.h>
 #define SEC 1000000000ull
 #define MOD_MAIN_BASE 0x7000000000ull
-#define ENM_MOON 83
+#include "coop_enm.h"   // (the message numbers: ENM_MOON)
 typedef struct { uint32_t life_no, count; } MSyncEnd;
 typedef int PlatMutex;
 static PlatMutex en_lock;

@@ -4,7 +4,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#define CARRY_KID_F 120
 static struct { struct { int n; } m; uint64_t kid; uint32_t kid_at; } cs[2];
 static uint64_t in_hand;
 static const char *name = "Item_Meat_01";

@@ -17,7 +17,7 @@
 #include "coop_math.h"
 
 typedef struct { int x; } Cpu;
-#define COOP_MAX_PLAYERS 4
+#define COOP_MAX_PLAYERS 8   // (as coop_net.h)
 #define SRC_NET 1
 #define FREE 0
 #define LET_GO 5
@@ -69,10 +69,10 @@ static uint32_t coop_actor_id(uint64_t a) { uint32_t g = 0; return a && coop_rd(
 static int coop_actor_live(uint64_t a) { int32_t st = 0; return a && coop_rd(a + 0x24, &st, 4) && st >= 2 && st <= 6; }
 #define COOP_OBJ_KEYED 0x80000000u
 #define COOP_OBJ_CUT 64
-#define COOP_OBJ_FUSED 32
+#define COOP_OBJ_FUSED 4   // (as coop_state.h)
 #define GLOG_N 8
-#define GLOG_PER_SENDER 100
-#define GLOG_BACK_NS 10000000000ull
+#define GLOG_PER_SENDER 600   // (as coop_destroys.c)
+#define GLOG_BACK_NS 30000000000ull   // (as coop_destroys.c)
 #ifdef OLD
 typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here; uint32_t life, seq; uint64_t done_ns; } GLog;
 #else

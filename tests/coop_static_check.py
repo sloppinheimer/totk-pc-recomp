@@ -479,4 +479,36 @@ for x in inside:
     print(f'FAIL include: {x} is inside an #if block, so one platform\'s build goes without it')
     fail = True
 print(f'includes: no co-op header inside an #if block' if not inside else 'includes: see above')
+# ---- A host test's copy of a runtime constant has the runtime's value -----------------------------------------------
+# A test that #defines a name the runtime #defines with another value checks other numbers than the game runs (the notices
+# test's travel radii were 12 and 1000 m, the game's 40 and 600). A test takes the runtime's by '=NAME' in
+# coop_units_check.py, or names it alike; a stub's own layout (an offset into its fake actor) is its own and allowed
+# when the runtime's value is not a plain number either file can compare. A table's size (a name ending _N) is the
+# stub's own table, and a name under #ifndef stands in only for an older revision.
+def num(v):
+    v = v.strip().rstrip('fFuUlL')
+    try:
+        return float(int(v, 0)) if re.fullmatch(r'0[xX][0-9a-fA-F]+|\d+', v) else float(v)
+    except ValueError:
+        return None
+rt_def = {}
+for p in list(rt.glob('coop_*.c')) + list(rt.glob('coop_*.h')):
+    for m in re.finditer(r'^#define (\w+) +([^\s/]+)', p.read_text(encoding='utf-8'), re.M):
+        rt_def.setdefault(m.group(1), set()).add((p.name, m.group(2)))
+LAYOUT = {'COOP_ACTOR_POS', 'COOP_ACTOR_NAME', 'MOD_MAIN_BASE'}   # (a stub's fake actor and image base: the test's own memory)
+drift = []
+for p in sorted((root / 'tests').glob('coop_*_test.c')):
+    txt = p.read_text(encoding='utf-8')
+    for m in re.finditer(r'^#define (\w+) +([^\s/]+)', txt, re.M):
+        n, v = m.group(1), num(m.group(2))
+        guarded = re.search(r'^#ifndef ' + n + r'\b', txt, re.M)   # (a stand-in for an older revision: '=NAME' gives today's)
+        if n in LAYOUT or n.endswith('_N') or guarded or n not in rt_def or v is None:   # (_N: the size of the stub's own table)
+            continue
+        vals = {(f, num(x)) for f, x in rt_def[n]}
+        if all(x is not None and x != v for f, x in vals):
+            drift.append(f'{p.name}: {n} {m.group(2)}, the runtime\'s ' + ', '.join(f'{f} {x:g}' for f, x in sorted(vals)))
+for x in drift:
+    print(f'FAIL test constant: {x}')
+    fail = True
+print('test constants: every copy has the runtime\'s value' if not drift else 'test constants: see above')
 sys.exit(fail)

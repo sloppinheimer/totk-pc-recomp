@@ -12,10 +12,7 @@ typedef struct { float p[3]; char label[40]; char name[64]; uint8_t travel; } Pl
 #define MOD_MAIN_BASE 0ull
 #define COOP_SCENE_SLOT 0x3add238
 #define COOP_ACTOR_POS 0x100
-#define TRAVEL_POINT_M 12.f
-#define TRAVEL_NEAR_M 1000.f
-#define SHRINE_ENTRY_M 60.f
-#define COOP_TRAVEL_KIND 1
+#define COOP_TRAVEL_KIND 0x5254   // (as coop_notices.h)
 static struct { struct { uint32_t kind, seq; uint8_t near; float pos[3]; char label[40]; } p; int left; int64_t next_us; } out;
 static int64_t now_us = 1000000;
 static int on, in_shrine, sent;
@@ -25,11 +22,6 @@ static uint8_t me_[0x200], scene[0x100], list[0x100], comp6[0x100], module[0x300
 #define P(x) ((uint64_t)(uintptr_t)(x))
 static _Atomic uint16_t my_map;
 static _Atomic uint32_t n_temple_in, n_temple_lost, n_map_changes;
-#define TEMPLE_LOST_US 2000000
-#define IN_SHRINE_STAND_US 500000
-#define SHRINE_WAIT_US 3000000
-#define TRAVEL_JUMP_M 250.0f
-#define TRAVEL_SETTLE_US 1500000
 uint32_t coop_sess_saves_loaded(void) { return saves_n; }
 int coop_sess_loading(void) { return 0; }
 int coop_notices_on(void) { return on; }
