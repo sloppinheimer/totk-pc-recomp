@@ -311,7 +311,7 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
         // (a new actor, a save loaded or the dragon come back: its timer is its save's own, so what it shows is no drop, and the
         // hold is put on it again for what is left of it, never for longer than it was: the loaded clock may be an earlier one)
         uint32_t aid = 0;
-        coop_rd(a + 0x10, &aid, 4);
+        aid = coop_actor_id(a);
         if (d->tm_actor != (a ^ (uint64_t)aid << 40)) {
             d->tm_actor = a ^ (uint64_t)aid << 40, d->tm_have = 0;
             uint32_t left = dr_hold_left(d->hold_to, d->hold_len, now);

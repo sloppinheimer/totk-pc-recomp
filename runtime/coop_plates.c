@@ -166,7 +166,7 @@ void coop_plates_tick(Cpu *c) {
         if (pi < 0) continue;
         {
             uint32_t g = 0;
-            coop_rd(a + 0x10, &g, 4);
+            g = coop_actor_id(a);
             if (!more[pi].hash || more[pi].gen != g || more[pi].actor != a) memset(&more[pi], 0, sizeof more[pi]), more[pi].hash = coop_actor_hash(a), more[pi].gen = g, more[pi].actor = a;
         }
         int near = 0, on_by = -2;

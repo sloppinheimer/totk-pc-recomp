@@ -953,7 +953,7 @@ static void ride_test(Cpu *c) {
     tries++;
     if (!best) { rt_log("coop: mount: test: no %s within 60 m of this Link to ride (try %d)", pre, tries); return; }
     uint32_t id = 0;
-    coop_rd(best + 0x10, &id, 4);
+    id = coop_actor_id(best);
     uint64_t ref = coop_actor_ref(best);   // (the enemy's link reference)
     if (!ref) { rt_log("coop: mount: test: %llx has no link reference found", (unsigned long long)best); return; }
     static __thread _Alignas(16) uint64_t lk[4];
@@ -1006,7 +1006,7 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     if (!on && want && r && x->ride_tries < 5 && fr - x->ride_try_frame >= 30) {
         x->ride_try_frame = fr;
         uint32_t id = 0;
-        coop_rd(want + 0x10, &id, 4);
+        id = coop_actor_id(want);
         uint64_t brain_ref = coop_actor_ref(want);   // (the mount's link reference)
         if (brain_ref) {
             static __thread _Alignas(16) uint64_t link[4];

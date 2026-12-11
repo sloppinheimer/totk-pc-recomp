@@ -172,7 +172,7 @@ static int wave_slot(uint64_t node, uint64_t actor, uint64_t helper, int logic, 
     atomic_store_explicit(&wnodes[f].helper, helper, memory_order_relaxed);
     atomic_store_explicit(&wnodes[f].logic, (uint8_t)logic, memory_order_relaxed);
     uint32_t g = 0, fb;
-    coop_rd(actor + 0x10, &g, 4), memcpy(&fb, &factor, 4);
+    g = coop_actor_id(actor), memcpy(&fb, &factor, 4);
     atomic_store_explicit(&wnodes[f].gen, g, memory_order_relaxed), atomic_store_explicit(&wnodes[f].factor, fb, memory_order_relaxed);
     atomic_store_explicit(&wnodes[f].seen_us, frame_step_world_us(), memory_order_release);
     return f;
@@ -253,7 +253,7 @@ static void rail_read(Cpu *c, uint64_t node) {   // the node's update, before it
     }
     if (f < 0) return;
     uint32_t g = 0, key = atomic_load_explicit(&rnodes[f].key, memory_order_acquire), n;
-    coop_rd(a + 0x10, &g, 4);
+    g = coop_actor_id(a);
     if (atomic_load(&rnodes[f].actor) != a || atomic_load(&rnodes[f].gen) != g) key = 0, atomic_store(&rnodes[f].key, 0);   // (another actor's node at this address)
     atomic_store(&rnodes[f].actor, a), atomic_store(&rnodes[f].gen, g);
     atomic_store_explicit(&rnodes[f].seen_us, frame_step_world_us(), memory_order_release);
@@ -351,7 +351,7 @@ void coop_ground_tap(uint64_t node, uint64_t actor) {   // (an AI node of a tap'
     }
     if (f < 0) return;
     uint32_t g = 0, key = atomic_load_explicit(&taps[f].key, memory_order_acquire);
-    coop_rd(actor + 0x10, &g, 4);
+    g = coop_actor_id(actor);
     if (atomic_load(&taps[f].actor) != actor || atomic_load(&taps[f].gen) != g) key = 0, atomic_store(&taps[f].key, 0);
     atomic_store(&taps[f].actor, actor), atomic_store(&taps[f].gen, g);
     atomic_store_explicit(&taps[f].seen_us, frame_step_world_us(), memory_order_release);
