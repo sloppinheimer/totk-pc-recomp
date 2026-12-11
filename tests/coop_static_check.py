@@ -452,4 +452,20 @@ for n in priv:
     print(f'FAIL private: {n} includes coop_players_int.h, which only coop_players.c, coop_objects.c and coop_destroys.c may')
     fail = True
 print(f'private header: coop_players_int.h included by the three player files only' if not priv else 'private header: see above')
+# 14: no co-op header is included inside an #if block: one inside "#ifdef _WIN32" was left out of the Linux build
+# (coop_net.c, coop_relay.c, coop_upnp.c on 2026-12-10, from the header pass; a gcc check of the Linux side found it)
+inside = []
+for p in sorted(list(rt.glob('coop_*.c')) + list((rt / 'ui').glob('coop_*.cpp'))):
+    depth = 0
+    for n, ln in enumerate(p.read_text(encoding='utf-8').splitlines(), 1):
+        if re.match(r'\s*#\s*if', ln):
+            depth += 1
+        elif re.match(r'\s*#\s*endif', ln):
+            depth = max(0, depth - 1)
+        elif depth and re.match(r'\s*#\s*include\s+"', ln):
+            inside.append(f'{p.name}:{n}: {ln.strip()}')
+for x in inside:
+    print(f'FAIL include: {x} is inside an #if block, so one platform\'s build goes without it')
+    fail = True
+print(f'includes: no co-op header inside an #if block' if not inside else 'includes: see above')
 sys.exit(fail)

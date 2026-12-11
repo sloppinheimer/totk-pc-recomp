@@ -11,23 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "coop_sock.h"
 #include "coop_relay.h"
 #include "coop_upnp.h"
-typedef SOCKET Sock;
-#define SOCK_BAD INVALID_SOCKET
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-typedef int Sock;
-#define SOCK_BAD (-1)
-#define closesocket close
-#endif
 
 #include "cfg.h"
 #include "coop_game.h"
