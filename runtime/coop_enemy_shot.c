@@ -155,7 +155,7 @@ static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
     if (!r) return 0;
     if (!who) {   // (none stated: a target left from the record's last use is let go)
         int32_t id = -1;
-        if (coop_rd(r + 0x48, &id, 4) && id != -1) coop_guest_call(c, MOD_MAIN_BASE + 0x1aff9c, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
+        if (coop_rd(r + 0x48, &id, 4) && id != -1) coop_guest_call(c, MOD_MAIN_BASE + COOP_LINK_FREE, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
         return 0;
     }
     if (who == 0xff) { atomic_fetch_add(&n_tgt_other, 1); return 0; }

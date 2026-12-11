@@ -453,7 +453,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return coop_enemy_hook(c, addr - MOD_MAIN_BASE);
     }
     if (COOP_HOOKED_EL(addr)) { return coop_elem_hook(c, addr - MOD_MAIN_BASE); }   // the element sync (coop_elem.c)
-    if (addr == MOD_MAIN_BASE + 0x41bb20 || addr == MOD_MAIN_BASE + 0x50ad74) {   // the actor's calc and the action request: seen by the enemy sync first (coop_enemy_hooks.c)
+    if (addr == MOD_MAIN_BASE + COOP_ACTOR_CALC || addr == MOD_MAIN_BASE + 0x50ad74) {   // the actor's calc and the action request: seen by the enemy sync first (coop_enemy_hooks.c)
         if (coop_enemy_shared(c, addr - MOD_MAIN_BASE)) return 1;
     }
     {   // the entity sync (coop_ent_id.c): where the game marks an actor created (hot: first), the synchronous create, the
@@ -472,7 +472,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return coop_life_v3(c, addr - MOD_MAIN_BASE);
     }
     // actor lifetime (coop_life.c): the delete and death requests, BondMaker, and the confirm's Zonaite charge
-    if (addr == MOD_MAIN_BASE + 0x63baa8 || addr == MOD_MAIN_BASE + 0x63b6b0 || addr == MOD_MAIN_BASE + COOP_REQUEST_DEATH ||
+    if (addr == MOD_MAIN_BASE + COOP_REQUEST_DELETE || addr == MOD_MAIN_BASE + 0x63b6b0 || addr == MOD_MAIN_BASE + COOP_REQUEST_DEATH ||
         addr == MOD_MAIN_BASE + 0x1b4b738 || addr == MOD_MAIN_BASE + 0x1916830 || addr == MOD_MAIN_BASE + 0x209b754 ||
         addr == MOD_MAIN_BASE + 0x2995024 || addr == MOD_MAIN_BASE + 0x2999fe8 ||
         addr == MOD_MAIN_BASE + 0x1c042bc ||
@@ -619,8 +619,8 @@ int coop_hook(Cpu *c, uint64_t addr) {
         coop_actor_created(c->x[0]);
         return 1;
     }
-    if (addr == MOD_MAIN_BASE + 0x599670) {   // the create request: the entity sync runs it inside its hook (its inner entry first)
-        if (tl_act_actor && en_act_refuse(c, 0x599670)) return 1;   // (under a copy's action: no actor made, coop_enemy_act.c)
+    if (addr == MOD_MAIN_BASE + COOP_REQUEST_CREATE) {   // the create request: the entity sync runs it inside its hook (its inner entry first)
+        if (tl_act_actor && en_act_refuse(c, COOP_REQUEST_CREATE)) return 1;   // (under a copy's action: no actor made, coop_enemy_act.c)
         // (the loot note on the outer entry only: the entity hook runs the request again through rt_dispatch, whose
         // entry comes back here, and each drop item was noted twice; code review, 2026-11-17)
         static __thread int depth;
@@ -640,7 +640,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // An actor's other per-frame update phases besides COOP_ACTOR_CALC (its vtable holds main+0x41bb20, main+0x245030,
     // main+0x194fd7c; the actor job also runs main+0x2f9910): a co-op Link's run as its calc (TOTK_COOP_PROF=7 found
     // them: its ragdoll and tips ran there, outside the calc flag) (2026-11-04).
-    if (addr == MOD_MAIN_BASE + 0x245030 || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
+    if (addr == MOD_MAIN_BASE + COOP_MODEL_PHASE || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
         if (addr == MOD_MAIN_BASE + 0x2f9910 && c->x[0] > 0x10000) {   // coop_enemy_act.c: a copy's components (its foot steps) see its owner's move state
             uint64_t a20 = coop_rd_ptr(c->x[0] + 0x20);   // (the job's actor: f_70002f9910 loads it from x0 + 0x20)
             en_act_cct_phase_seen(), en_act_cct_phase(c->x[0]);

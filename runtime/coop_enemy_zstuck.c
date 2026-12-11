@@ -82,7 +82,6 @@
 #define FN_C_RESET 0x954074        // (C)
 #define FN_WEAK_LINK 0x155ec       // (link, actor, 0)
 #define FN_LINK_LIVE 0x1b2f20      // (link)
-#define FN_LINK_FREE 0x1aff9c      // (link)
 #define FN_LINK_OWN 0x61aa24       // (link, actor, flag)
 #define FN_MASK 0x4e603c           // (X, bit, index, clear)
 #define FN_USE_FLAG 0x954f30       // (X, 0, &name, on, 0)
@@ -540,7 +539,7 @@ static int zs_release(Cpu *c, uint64_t item, uint64_t ref, uint32_t rid, uint64_
     static __thread _Alignas(16) float one[4];
     one[0] = one[1] = one[2] = 1, one[3] = 0;
     if (ZS_LIVE()) coop_guest_call(c, g(FN_SCALE), item, (uint64_t)(uintptr_t)one, 0, 0);
-    if (link && zs_still(link, item)) coop_guest_call(c, g(FN_LINK_FREE), link, 0, 0, 0);
+    if (link && zs_still(link, item)) coop_guest_call(c, g(COOP_LINK_FREE), link, 0, 0, 0);
     atomic_fetch_add(&n_relh, 1);
     return 1;
 #undef ZS_LIVE
@@ -567,7 +566,7 @@ static void zs_let_go(Cpu *c, uint64_t gibdo, ZIn *w, uint64_t item, uint64_t re
 }
 static void zs_drop_bufs(Cpu *c, ZIn *z) {   // (busy: the entry's handle released and its link let go of)
     coop_handle_release(c, z->handle);
-    if (z->link[0x15] || coop_link_actor_live((uint64_t)(uintptr_t)z->link)) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
+    if (z->link[0x15] || coop_link_actor_live((uint64_t)(uintptr_t)z->link)) coop_guest_call(c, g(COOP_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
 }
 // One entry of the copy, busy here (w its snapshot, results written into it). 1: free it
 static int zs_work(Cpu *c, uint64_t actor, ZIn *z, ZIn *w, uint64_t node, int16_t ei, uint32_t f, int owner_stands) {
@@ -603,7 +602,7 @@ static int zs_work(Cpu *c, uint64_t actor, ZIn *z, ZIn *w, uint64_t node, int16_
     char inm[48] = "";
     if (item && strcmp(coop_actor_name(item, inm, sizeof inm), w->name)) w->pass = 0xff;   // (another item than its owner's)
     if (item && w->pass == 0xff) {
-        zs_delete(c, item), coop_guest_call(c, g(FN_LINK_FREE), ilink, 0, 0, 0), w->pass = 0, w->tries = 0, w->made_at = 0, w->let_go = 0;
+        zs_delete(c, item), coop_guest_call(c, g(COOP_LINK_FREE), ilink, 0, 0, 0), w->pass = 0, w->tries = 0, w->made_at = 0, w->let_go = 0;
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's slot %u held %s, its owner's %s: deleted, made again", en_tab[ei].name, (unsigned long long)actor, w->slot, inm, w->name);
         return 0;
@@ -903,7 +902,7 @@ static void zs_unmake(Cpu *c, uint64_t H) {
         static __thread _Alignas(16) uint8_t tl[0x40];
         uint64_t ref = 0, a = coop_claim(c, (uint8_t *)(uintptr_t)H, tl, &ref);
         if (a) zs_delete(c, a);
-        if (tl[0x15] || coop_link_actor_live((uint64_t)(uintptr_t)tl)) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)tl, 0, 0, 0);
+        if (tl[0x15] || coop_link_actor_live((uint64_t)(uintptr_t)tl)) coop_guest_call(c, g(COOP_LINK_FREE), (uint64_t)(uintptr_t)tl, 0, 0, 0);
     } else coop_guest_call(c, g(FN_CREATE_CANCEL), H, 1, 0, 0);
     *(volatile uint64_t *)(uintptr_t)H = 0;
 }
@@ -962,7 +961,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
         int ok = 0;
         if (w.st == ZS_ATT && mine && w.pass == 2 && !coop_link_actor_live(L) && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
             zs_unmake(c, H);   // (the roll's own create in that slot)
-            coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
+            coop_guest_call(c, g(COOP_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
             ok = (int)(coop_guest_call(c, g(FN_LINK_OWN), L, mine, 8, 0) & 1) && coop_link_actor_live(L) == mine;
             if (ok && coop_rd_ptr(node) == g(ZS_VT)) {
                 memcpy((void *)(uintptr_t)(node + ZN_REC + 16ull * w.slot), w.rec, 16);
@@ -977,7 +976,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
                    ok ? "moved into its node, kept attached" : "not moved (not attached yet, or the node's slot already holds one): deleted");
         }
         coop_handle_release(c, z->handle);
-        if (!ok && z->link[0x15]) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
+        if (!ok && z->link[0x15]) coop_guest_call(c, g(COOP_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
         zs_put(j, &w, 1);
     }
     // The count: every adopted slot under it, and the stated count where the roll's was larger (its extra slots given
@@ -990,7 +989,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
         for (int k = want; k < n; k++) {
             uint64_t L = node + ZN_L + 0x18ull * k, it = coop_link_actor_live(L);
             zs_unmake(c, node + ZN_H + 8ull * k);
-            if (it) zs_delete(c, it), coop_guest_call(c, g(FN_LINK_FREE), L, 0, 0, 0);
+            if (it) zs_delete(c, it), coop_guest_call(c, g(COOP_LINK_FREE), L, 0, 0, 0);
         }
         int gap = 0;
         for (int k = 0; k < want; k++) gap += !coop_rd_ptr(node + ZN_H + 8ull * k) && !coop_link_actor_live(node + ZN_L + 0x18ull * k);
@@ -1009,7 +1008,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
             if (!(none >> k & 1)) { if (k < n && (it || coop_rd_ptr(H))) left = k + 1; continue; }
             if (!it && !coop_rd_ptr(H)) continue;
             zs_unmake(c, H);
-            if (it) zs_delete(c, it), coop_guest_call(c, g(FN_LINK_FREE), L, 0, 0, 0);
+            if (it) zs_delete(c, it), coop_guest_call(c, g(COOP_LINK_FREE), L, 0, 0, 0);
             cut++;
         }
         if (cut && n >= 0 && n <= ZS_SLOTS && coop_rd_ptr(node) == g(ZS_VT)) {

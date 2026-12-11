@@ -924,7 +924,7 @@ static void eat_probe(Cpu *c, uint64_t node) {
     static _Atomic int said;
     int32_t idx = -2;
     coop_rd(node + 0x2c, &idx, 4);
-    uint64_t act = coop_guest_call(c, MOD_MAIN_BASE + 0x6bc918, node, 0, 0, 0);
+    uint64_t act = coop_guest_call(c, MOD_MAIN_BASE + COOP_NODE_ACTOR, node, 0, 0, 0);
     uint64_t L = act ? coop_guest_call(c, MOD_MAIN_BASE + 0xc3c734, act, 0, 0, 0) : 0;
     int32_t ln = 0, mode = -1, e8 = -1, ec = -1;
     uint64_t S = 0;

@@ -79,9 +79,7 @@
 
 
 #define FN_ACT 0x50ad74
-#define FN_FORM_SET 0x88d524     // (scheduler, &key, force): the form key set, the brain verbs' containers picked again
 #define FN_FORM_ATTRS 0xd141fc   // (BSA, &key): that form's action-verb and brain-verb attribute sets
-#define FN_FORM_DEFAULT 0x88d794 // (BSA): the default attribute sets
 #define FORM_DEFAULT_KEY 0x395db80   // a pointer to the cell that holds `cReservedDefaultFormChangeKey` (OneShotBSAResetForm's argument)
 #define ACT_REQ 0x58   // the request without the asking node's pointer
 #define ACT_SLOTS 5
@@ -738,13 +736,13 @@ static void form_set(Cpu *c, uint64_t actor, uint64_t bsa, const char *want) {
             return;
         }
         if (f24 & 0x4000) return;   // (the game's reset does nothing then either)
-        coop_guest_call(c, MOD_MAIN_BASE + FN_FORM_SET, bsa + 0x1a88, def, 1, 0);
-        coop_guest_call(c, MOD_MAIN_BASE + FN_FORM_DEFAULT, bsa, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, def, 1, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_DEFAULT, bsa, 0, 0, 0);
         __atomic_fetch_or((uint32_t *)(uintptr_t)(bsa + 0x24), 0x4000u, __ATOMIC_SEQ_CST);
     } else {
         uint64_t key = form_keep(want);
         if (!key) return;
-        coop_guest_call(c, MOD_MAIN_BASE + FN_FORM_SET, bsa + 0x1a88, key, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, key, 0, 0);
         coop_guest_call(c, MOD_MAIN_BASE + FN_FORM_ATTRS, bsa, key, 0, 0);
         __atomic_fetch_and((uint32_t *)(uintptr_t)(bsa + 0x24), ~0x4000u, __ATOMIC_SEQ_CST);
     }
@@ -1019,7 +1017,7 @@ static _Atomic uint64_t refuse_seen[512];   // (function << 32 | where it was ca
 
 static const char *refuse_name(uint64_t off) {
     switch (off) {
-    case 0x599670: return "the actor create";
+    case COOP_REQUEST_CREATE: return "the actor create";
     case 0xaf100c: return "the equipment create";
     case 0xc4961c: return "the static equipment create";
     case 0x4f59ec: return "the equipment mode 0 (drop where it is)";
@@ -1092,7 +1090,7 @@ int en_act_refuse(Cpu *c, uint64_t off) {
     if (!refuse) return 0;
     tl_act_refused++;
     switch (off) {
-    case 0x599670: {   // the game's "manager closed" answer: 0, error code 1 to the caller's out pointer ([sp+8] at the entry), the handle cell untouched
+    case COOP_REQUEST_CREATE: {   // the game's "manager closed" answer: 0, error code 1 to the caller's out pointer ([sp+8] at the entry), the handle cell untouched
         uint64_t ep = coop_rd_ptr(c->sp + 8);
         uint32_t was;
         if (ep > 0x10000 && coop_rd(ep, &was, 4)) { uint32_t one = 1; memcpy((void *)(uintptr_t)ep, &one, 4); }

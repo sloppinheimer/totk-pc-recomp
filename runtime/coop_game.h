@@ -44,6 +44,11 @@ extern "C" {
 #define COOP_EQUIP_CREATE 0xc48ac0     // (equipment user, slot, &name, dye, 0, 1): makes an armour or tack piece
 #define COOP_FORCE_MATRIX 0x45ce70     // (actor, const float m[12] rows rotation | position, 0): teleport
 #define COOP_ACTOR_CALC 0x41bb20       // per-actor update, x0 = actor
+#define COOP_MODEL_PHASE 0x245030     // an actor's model phase, x0 = actor (after its calc)
+#define COOP_LINK_FREE 0x1aff9c       // (actor link): lets go of what an ActorLink holds
+#define COOP_NODE_ACTOR 0x6bc918      // (node): the actor a behaviour node runs on
+#define COOP_FORM_SET 0x88d524        // (scheduler, &key, force): an enemy's form key set, its brain verbs' containers picked again
+#define COOP_FORM_DEFAULT 0x88d794    // (BSA): the default attribute sets of an enemy's form
 #define COOP_REQUEST_DELETE 0x63baa8   // (actor, reason): ignored once the actor is going away (state 7..11)
 #define COOP_REQUEST_DEATH 0x1953184   // (actor, kind): the game's death request; kind 8 sets an object off, 16 a kill
 #define COOP_SET_ANGULAR_VELOCITY 0x25a1f0   // SetAngularVelocity (body, const float w[3])

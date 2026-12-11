@@ -25,7 +25,6 @@
 #include "platform/platform.h"
 #include "coop_loadwatch.h"
 
-#define ACTOR_SYSTEM_CELL 0x3ad6d80   // S
 #define RESOURCE_CELL 0x3ad74b8       // [[+]+8] = H
 #define PERSISTENT_BIT 0x100000u      // actor +0x440
 #define STUCK_S 15
@@ -88,7 +87,7 @@ void coop_loadwatch_tick(void) {
     if (!since_ns) since_ns = now, next_ns = now + (uint64_t)STUCK_S * 1000000000ull;
     if (now < next_ns) return;
     next_ns = now + (uint64_t)REPEAT_S * 1000000000ull, reported = 1;
-    uint64_t S = coop_rd_ptr(MOD_MAIN_BASE + ACTOR_SYSTEM_CELL), H = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + RESOURCE_CELL) + 8);
+    uint64_t S = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT), H = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + RESOURCE_CELL) + 8);
     uint64_t q = S ? coop_rd_ptr(S + 0x430) : 0;
     rt_log("coop: loadwatch: the game has been in its delete-all step for %.0f s (creates refused): resources +0x600 %08x "
            "+0x678 %llx jobs %u; actor system going away %u, delete lists %u %u %u, creation queue %08x",

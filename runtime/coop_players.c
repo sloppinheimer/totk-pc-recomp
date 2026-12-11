@@ -559,7 +559,7 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
     // owner's is in a shield surf, and the copies that ride on it (a nocked arrow on its bow, its paraglider), as
     // the stand-in's owner shows them.
     Slot *ps = slot_of_actor(phase_actor);
-    if (ps && addr == MOD_MAIN_BASE + 0x245030 && ps->state == LIVE && ps->source == SRC_NET) {
+    if (ps && addr == MOD_MAIN_BASE + COOP_MODEL_PHASE && ps->state == LIVE && ps->source == SRC_NET) {
         // its owner's final pose, then the push that makes its
         // bones' world matrices from it and puts its items on them
         uint64_t psk = body_skeleton(ps->actor), pmodel = model_of(ps->actor);

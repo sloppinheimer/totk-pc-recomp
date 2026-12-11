@@ -261,7 +261,7 @@ static void made_link_release(Cpu *c, int k) {
     uint64_t ref = 0;
     uint32_t id = ~0u;
     memcpy(&ref, made[k].link + 8, 8), memcpy(&id, made[k].link + 0x10, 4);
-    if (ref && id != ~0u) coop_guest_call(c, MOD_MAIN_BASE + 0x1aff9c, (uint64_t)(uintptr_t)made[k].link, 0, 0, 0);
+    if (ref && id != ~0u) coop_guest_call(c, MOD_MAIN_BASE + COOP_LINK_FREE, (uint64_t)(uintptr_t)made[k].link, 0, 0, 0);
     memset(made[k].link, 0, sizeof made[k].link);
     memcpy(made[k].link + 0x10, &(uint32_t){~0u}, 4);
 }
@@ -339,7 +339,7 @@ static void made_held_add(uint32_t key, uint64_t a, int from, const char *name) 
 // names its parent. Read without the table's lock (+0x328): a torn read gives a wrong parent or none, and only decides
 // whether a part is sent. 0: none read.
 static uint64_t dep_parent(uint64_t a) {
-    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + 0x395da68);
+    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_EDGE_TABLE_SLOT);
     sys = sys ? coop_rd_ptr(sys) : 0;
     uint64_t ring = coop_rd_ptr(a + 0x1c0), edges = sys ? coop_rd_ptr(sys + 0x2f8) : 0;
     int32_t cap = 0, first = 0, n = 0;

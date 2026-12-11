@@ -559,7 +559,7 @@ static _Atomic uint32_t n_cnd_phase, n_cnd_set;   // (copies' model phases run w
 // the game changed those bits during the phase (then the game's stand). 1: the phase was run here.
 int en_cond_phase(Cpu *c, uint64_t addr) {
     static __thread int deep;
-    if (deep || addr != MOD_MAIN_BASE + 0x245030) return 0;
+    if (deep || addr != MOD_MAIN_BASE + COOP_MODEL_PHASE) return 0;
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;

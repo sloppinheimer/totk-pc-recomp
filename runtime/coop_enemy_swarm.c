@@ -57,7 +57,6 @@ enum { HP_GRAB_START = 14, HP_CATCH_WINDOW, HP_START_CATCH, HP_GRAB_LOOP, HP_GRA
 #define HOLD_N 16   // (the hands this game runs and its copy hands)
 #define HOLD_LOST_FRAMES 4
 #define BLOCKED_MAX 300   // (frames in a row a game's block of a hand's update is not counted as its hold stopped: 5 s)
-#define FN_NODE_ACTOR 0x6bc918
 #define STR_HOLD_TYPE 0x2c6972b   // "HoldAttackTargetType", the key the hold writes (main+0x2373da0)
 #define FN_MASH 0x1cfbc70         // (the Link actor): 1 while its player mashes (ExecutePlayerReactionEaten's own test)
 #define HOLD_TAIL_FRAMES 30       // (frames a hold's end is still stated)
@@ -277,7 +276,7 @@ static __thread int hold_deep, hold_standin;   // (hold_standin: in a hold's upd
 int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     if (hold_deep) return 0;
     uint64_t node = c->x[0], addr = MOD_MAIN_BASE + off;
-    uint64_t hand = coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_ACTOR, node, 0, 0, 0);
+    uint64_t hand = coop_guest_call(c, MOD_MAIN_BASE + COOP_NODE_ACTOR, node, 0, 0, 0);
     EnCell *m = hand > 0x10000 ? en_cell_of(hand) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
     uint32_t ph0 = 0, fr = coop_sess_frame_no();
@@ -1051,11 +1050,11 @@ static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     if (body != want_body) coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
     if (bsa && !form_ok) {
         if (want_body == 1) {   // (ChangeForm, main+0xd1417c)
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
             ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
         } else if (!(LD32(bsa + 0x24) & 0x4000u)) {   // (ResetForm, main+0x2502b40: only while its bit is clear, as there)
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d794, bsa, 0, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_DEFAULT, bsa, 0, 0, 0);
             ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
         }
     }

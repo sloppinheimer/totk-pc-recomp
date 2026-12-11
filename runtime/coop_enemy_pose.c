@@ -2683,7 +2683,7 @@ static void dynb_own(uint64_t actor, EnCell *m) {
 static int en_pose_phase_run(Cpu *c, uint64_t addr);
 int en_pose_phase(Cpu *c, uint64_t addr) {
     static __thread int db_deep;
-    if (db_deep || tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030) return en_pose_phase_run(c, addr);
+    if (db_deep || tl_copy_phase || addr != MOD_MAIN_BASE + COOP_MODEL_PHASE) return en_pose_phase_run(c, addr);
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) dynb_own(actor, m);
@@ -2693,7 +2693,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     return r;
 }
 static int en_pose_phase_run(Cpu *c, uint64_t addr) {
-    if (tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030) return en_pose_phase_in(c, addr);
+    if (tl_copy_phase || addr != MOD_MAIN_BASE + COOP_MODEL_PHASE) return en_pose_phase_in(c, addr);
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return en_pose_phase_in(c, addr);
@@ -2877,7 +2877,7 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
 static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     static __thread int deep;
     static __thread uint8_t pa[POSE_MAX], pb[POSE_MAX];
-    if (deep || addr != MOD_MAIN_BASE + 0x245030) return 0;
+    if (deep || addr != MOD_MAIN_BASE + COOP_MODEL_PHASE) return 0;
     uint64_t actor = c->x[0], now = plat_now_ns();
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     diag_enter(m);

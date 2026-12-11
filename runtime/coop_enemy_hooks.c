@@ -26,7 +26,7 @@
 
 // The actor's calc and the action request. Nonzero: the function is not run.
 int coop_enemy_shared(Cpu *c, uint64_t off) {
-    if (off == 0x41bb20) {
+    if (off == COOP_ACTOR_CALC) {
         coop_enemy_calc(c);
         return 0;
     }
