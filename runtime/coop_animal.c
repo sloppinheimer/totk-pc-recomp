@@ -30,6 +30,7 @@
 #include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_enemy_hit.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_sess.h"
@@ -408,11 +409,11 @@ static void left_phase0(void) {
         MAnLeft l;
         memset(&l, 0, sizeof l);
         l.id = e->id, l.epoch = e->epoch, l.reason = leave[i].reason;
-        if (!l.reason && e->id.b != EN_RT) en_tomb_add(e->id.a, e->id.b, 1);
+        if (!l.reason) en_tomb_entry(e->id);
         en_send_all(ENM_AN_LEFT, &l, sizeof l);
         rt_log("coop: an: left: %s %016llx/%u epoch %u (run here) %s: ended in every game, %s", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch,
                e->cell < 0 ? "its actor is gone" : "still here 5 s after its AI's delete", !l.reason && e->id.b != EN_RT ? "its placement tombed" : "no tomb");
-        if (e->cell >= 0) { EnCell *m = &en_map[e->cell]; m->put_done = 1, atomic_store(&m->put_away, 1); }   // (not claimed again here)
+        if (e->cell >= 0) en_hit_put_away(&en_map[e->cell], 1);   // (not claimed again here)
         leave[i].on = 0;
         en_entry_free(e);
     }
@@ -467,11 +468,8 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
         En *e = &en_tab[i];
         // (only the game that runs it says so, of its own epoch, and only of a horse or an animal: README rule 7)
         if (!e->used || !enid_eq(e->id, l->id) || e->owner != msg->from || e->epoch != l->epoch || (!en_kind_animal(e->kind) && l->reason != 4)) continue;
-        if (!l->reason && e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);
-        if (e->cell >= 0) {
-            EnCell *m = &en_map[e->cell];
-            m->put_done = 0, atomic_store(&m->put_away, 1);   // (en_hit_precalc: deleted; its placement's dead call only when tombed)
-        }
+        if (!l->reason) en_tomb_entry(e->id);
+        if (e->cell >= 0) en_hit_put_away(&en_map[e->cell], 0);   // (en_hit_precalc: deleted; its placement's dead call only when tombed)
         rt_log("coop: an: left: %s %016llx/%u epoch %u: its owner's AI deleted it (reason %u): this game's copy is put away", e->name,
                (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)l->reason);
         int cell = e->cell;
@@ -480,8 +478,7 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
         // as a copy ended by its owner's death is: freed, it was this game's own at once and its AI ran a frame before
         // the delete, and the copy moved off its owner's last place, up to 1 m in a frame: five fleeing deer's copies'
         // stutter fails in the second deer run, build/survey-animals-r2-Animals_Deer)
-        if (cell >= 0 && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
-            en_map[cell].end_hold = coop_sess_frame_no() + 120, atomic_store(&en_map[cell].state, EM_COPY);
+        en_hit_hold_freed(cell);
     }
     return 1;
 }
@@ -572,8 +569,8 @@ static void catch_phase0(void) {
         if (to) en_send(to, ENM_AN_CATCH, &k, sizeof k), atomic_fetch_add(&n_catch_sent, 1);
         rt_log("coop: an: catch: %s %016llx/%u epoch %u (a copy here) caught by this game's Link: kept here, %s %d, this copy put away",
                e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to ? "told its owner, player" : "its owner not here now, not told: player", to);
-        if (e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);   // (not made again here this life)
-        m->put_done = 0, atomic_store(&m->put_away, 1);   // (en_hit_precalc: deleted)
+        en_tomb_entry(e->id);   // (not made again here this life)
+        en_hit_put_away(m, 0);   // (en_hit_precalc: deleted)
         en_entry_free(e);
     }
 }
@@ -588,7 +585,7 @@ static int catch_msg(const CoopCtrMsg *msg) {
         if (e->owner != me || e->life != EN_LIVE || e->cell < 0 || leave[i].on) break;
         leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 0, leave[i].on = 1, leave[i].ns = plat_now_ns();
         EnCell *m = &en_map[e->cell];
-        m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here; left_phase0 then ends it everywhere)
+        en_hit_put_away(m, 0);   // (deleted at its next pre-calc here; left_phase0 then ends it everywhere)
         atomic_fetch_add(&n_catch_ended, 1);
         rt_log("coop: an: catch: %s %016llx/%u epoch %u (run here) caught in player %d's game: put away here, ended in every game once gone", e->name,
                (unsigned long long)e->id.a, e->id.b, e->epoch, en_peer_id(msg->from));
@@ -680,7 +677,7 @@ static void orphans(void) {
         if (near <= range * range) continue;
         leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 3, leave[i].on = 1, leave[i].ns = now;
         EnCell *m = &en_map[e->cell];
-        m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here)
+        en_hit_put_away(m, 0);   // (deleted at its next pre-calc here)
         ended++;
         rt_log("coop: an: orphan: %s %016llx/%u (run here, made in another game): no Link within its range %.0f m (the nearest %.0f m): ended in every game (%u so far)",
                e->name, (unsigned long long)e->id.a, e->id.b, range, sqrtf(near), ended);

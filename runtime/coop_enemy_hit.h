@@ -14,6 +14,10 @@ int en_reserve_woke(En *e);
 void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off);
 // a copy thinks again: its death switches as they were
 void en_hit_leave(uint64_t actor, EnCell *m);
+// A cell's actor put away at its next pre-calc (en_hit_precalc), done: its placement's dead call already made (1) or
+// to be made there (0, tombed). And a freed cell still this game's own held as a copy of no entry for 120 frames.
+static inline void en_hit_put_away(EnCell *m, int done) { m->put_done = (uint8_t)done, atomic_store(&m->put_away, 1); }
+void en_hit_hold_freed(int cell);
 void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m);
 void en_orphan_take(En *e, int made);
 // a prepare here woke that Shooter child for its next use (coop_enemy_hit.c)

@@ -441,6 +441,7 @@ void en_log_own(const En *e, const char *what, const char *why);
 
 
 int en_tomb_add(uint64_t hash, uint32_t no, int flag);
+int en_tomb_entry(Enid id);   // its placement kept away this life (flag 1), unless made at run time
 uint32_t en_life_no(void);
 void en_entry_free(En *e);
 

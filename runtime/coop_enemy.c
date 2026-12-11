@@ -481,6 +481,8 @@ static EnTomb *tomb_find(uint64_t hash, uint32_t no) {
     for (int i = 0; i < n_tomb; i++) if (tomb[i].hash == hash && tomb[i].life_no == no) return &tomb[i];
     return NULL;
 }
+// An entry's placement kept away this life (flag 1); one made at run time (EN_RT) has no placement to keep away.
+int en_tomb_entry(Enid id) { return id.b != EN_RT ? en_tomb_add(id.a, id.b, 1) : 0; }
 int en_tomb_add(uint64_t hash, uint32_t no, int flag) {
     if (no < life_no || tomb_find(hash, no)) return 0;
     if (n_tomb >= EN_TOMB_N) { n_full++; return 0; }

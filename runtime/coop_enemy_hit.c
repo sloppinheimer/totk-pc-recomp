@@ -1274,7 +1274,7 @@ void en_hit_phase0(void) {
             memset(&d, 0, sizeof d);
             d.id = e->id, d.dstate = w, d.kill = 1;
             e->life = EN_DYING, e->offered = 0, n_deaths++;
-            if (e->id.b != EN_RT) en_tomb_add(e->id.a, e->id.b, 1);   // (a placement's: one made at run time has none to keep away)
+            en_tomb_entry(e->id);
             en_send_all(ENM_DEATH, &d, sizeof d);
             en_log_own(e, "dying", "its death began in this game");
         }
@@ -1398,7 +1398,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
             }
             break;
         }
-        if (d->id.b != EN_RT && d->id.b >= en_life_no()) en_tomb_add(d->id.a, d->id.b, 1);
+        en_tomb_entry(d->id);
         for (int i = 0; i < EN_N; i++) {
             En *e = &en_tab[i];
             if (!e->used || !enid_eq(e->id, d->id) || e->life == EN_UNSYNCED || e->owner != m->from) continue;
@@ -1429,8 +1429,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
                 // way here, the cell stays a copy of no entry: put where it was last shown, its AI turned away, its
                 // clips and pose its owner's last, until the death removes it; a phase 0 gives it back to this game
                 // after the signal's 120 frames if it is still there.
-                if (held && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
-                    en_map[cell].end_hold = coop_sess_frame_no() + 120, atomic_store(&en_map[cell].state, EM_COPY);
+                if (held) en_hit_hold_freed(cell);
             }
         }
         break;
@@ -1458,4 +1457,8 @@ void en_hit_owner_after(EnCell *gm, int mine) {
     if (!mine) atomic_store(&gm->orphan_frame, 0), atomic_store(&gm->orphan_made, 0);   // (another game's after all: its death is not this game's to end)
     if (mine) atomic_store(&gm->rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (mine) atomic_store(&gm->woke, 0);   // (a copy's mark: its own deaths are this game's now, en_reserve_prepared)
+}
+void en_hit_hold_freed(int cell) {
+    if (cell >= 0 && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
+        en_map[cell].end_hold = coop_sess_frame_no() + 120, atomic_store(&en_map[cell].state, EM_COPY);
 }
