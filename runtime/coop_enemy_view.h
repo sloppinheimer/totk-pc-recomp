@@ -6,4 +6,4 @@
 
 void en_seen_tick(Cpu *c, uint64_t actor, EnCell *m);
 int en_view_calc(Cpu *c);
-extern _Atomic uint32_t en_view_place_asked, en_view_place_yes;   // the places in a view asked, and said yes (the audit line)
+void en_view_counts(uint32_t out[2]);   // the places in a view asked, and said yes (the audit line)

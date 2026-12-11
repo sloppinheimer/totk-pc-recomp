@@ -67,7 +67,6 @@
 
 #define FN_PICK 0x1068608           // (an animation's random selector's pick: "A random pick")
 static int pick_hook(Cpu *c);
-#define FN_PLAY 0x4dc628            // (request, mode)
 
 static int is_off(int st) { return st == EM_NEW || st == EM_HELD || st == EM_COPY; }
 
@@ -4401,25 +4400,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         c->x[0] = 0;
         return 1;
     }
-    if (tl_act_actor) {   // a copy runs its owner's action (B.38): this one call tree goes through the switch, whole
-        if (en_act_refuse(c, off)) return 1;
-        if (off == 0x1920) {   // a node of the copy's action (its actor, [[[node+8]+8]+0x1f8], the marked one): counted, denied by class
-            uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
-            if (ctrl && coop_rd_ptr(ctrl + 0x1f8) == tl_act_actor) { tl_act_ticks++; return en_act_tick_seen(c->x[0]); }
-            // (another actor's node under the mark, were one calc ever run inside another's: not the copy's, judged below)
-        }
-        if (off == 0x50ad74 && coop_rd_ptr(c->x[0] + 0x18) == tl_act_actor) return 0;
-        if (off == 0x50b404 && c->x[30] - MOD_MAIN_BASE == 0x50afe4 && coop_rd_ptr(c->x[0] + 0x1f8) == tl_act_actor) { tl_act_runs++; return 0; }
-        if (off == 0x50b404 || off == 0x50ad74 || off == 0x2beb80 || off == 0x44ff30 || off == 0x42e0c8) tl_act_other++, tl_act_lr = (c->x[30] - MOD_MAIN_BASE) | off << 32;
-        if (off == FN_PLAY && coop_rd_ptr(c->x[0]) == tl_act_actor) {
-            // A play asked by a node of the copy's action (the request's actor at +0): the copy's slots play what its
-            // owner states (slots_apply), so this one is answered "played" and not made (B.41).
-            c->x[0] = 1;
-            return 1;
-        }
-    } else if (off == 0x50ad74) {   // (of an enemy this game runs: the test's rewrite of its own request, then told)
-        en_test_verb_req(c), en_act_owner(c);
-    }
+    { int r = en_act_hook(c, off); if (r >= 0) return r; }
     uint64_t actor;
     switch (off) {
     case 0x50b404: case 0x2beb80: case 0x42e0c8: actor = coop_rd_ptr(c->x[0] + 0x1f8); break;
@@ -8193,7 +8174,8 @@ void en_two_report(void) {
     if (memcmp(cv, last_cm, sizeof cv)) rt_log("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera (the enemy's choice), in all", cv[0], cv[1]);
     memcpy(last_cm, cv, sizeof cv);
     static uint32_t last_vp[2];
-    uint32_t vp[2] = {atomic_load(&en_view_place_asked), atomic_load(&en_view_place_yes)};
+    uint32_t vp[2];
+    en_view_counts(vp);
     if (memcmp(vp, last_vp, sizeof vp)) rt_log("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run here, %u answered yes by another player's camera, in all", vp[0], vp[1]);
     memcpy(last_vp, vp, sizeof vp);
     static uint32_t last_tk;

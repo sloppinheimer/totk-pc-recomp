@@ -116,7 +116,8 @@ void en_seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-c
 // calc runs on a node of its own with that place. So the view volume is this game's (its field of view and near and far
 // planes), the camera the other player's. Yes from one of them is the answer. Counted.
 #define QUERY_INSIDE_ANYPOS_VT 0x38d9460
-_Atomic uint32_t en_view_place_asked, en_view_place_yes;
+static _Atomic uint32_t en_view_place_asked, en_view_place_yes;
+void en_view_counts(uint32_t out[2]) { out[0] = atomic_load(&en_view_place_asked), out[1] = atomic_load(&en_view_place_yes); }
 static int view_place(Cpu *c, uint64_t node) {
     uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
     uint64_t out = coop_rd_ptr(node + 0x20) & ~3ull, in = coop_rd_ptr(node + 0x28) & ~3ull;

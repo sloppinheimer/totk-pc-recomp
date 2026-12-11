@@ -68,6 +68,7 @@
 #include "host.h"
 #include "layout.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_pose.h"
 #include "coop_enemy_shot.h"
@@ -105,8 +106,8 @@ static struct {
     uint32_t sum_runs, sum_ticks, sum_calls, sum_frame;   // (the prototype's log: a second's worth)
 } actq[ACTQ];
 __thread uint64_t tl_act_actor;   // the copy whose action request this file is making (read by en_copy_hook)
-__thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
-__thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
+static __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
+static __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
 static __thread uint32_t tl_act_refused;   // engine calls refused under one action call (the per-call log line)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 static _Atomic int n_told, n_made, n_form;
@@ -1159,4 +1160,29 @@ int en_appear_hook(Cpu *c) {
         rt_log("coop: en: ambush: an appear place on another player's stand-in (base %.1f %.1f %.1f, %.1f m from this Link) refused: an ambush appears beside its own game's Link only (node %llx)",
                base[0], base[1], base[2], dme, (unsigned long long)node);
     return 1;
+}
+
+// The action hook of en_copy_hook: while a copy runs its owner's action (tl_act_actor), its calls are counted and
+// judged here; an enemy this game runs has its test's request rewrite told. -1: not answered here, the copy hook goes on.
+int en_act_hook(Cpu *c, uint64_t off) {
+    if (tl_act_actor) {   // a copy runs its owner's action (B.38): this one call tree goes through the switch, whole
+        if (en_act_refuse(c, off)) return 1;
+        if (off == 0x1920) {   // a node of the copy's action (its actor, [[[node+8]+8]+0x1f8], the marked one): counted, denied by class
+            uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
+            if (ctrl && coop_rd_ptr(ctrl + 0x1f8) == tl_act_actor) { tl_act_ticks++; return en_act_tick_seen(c->x[0]); }
+            // (another actor's node under the mark, were one calc ever run inside another's: not the copy's, judged below)
+        }
+        if (off == 0x50ad74 && coop_rd_ptr(c->x[0] + 0x18) == tl_act_actor) return 0;
+        if (off == 0x50b404 && c->x[30] - MOD_MAIN_BASE == 0x50afe4 && coop_rd_ptr(c->x[0] + 0x1f8) == tl_act_actor) { tl_act_runs++; return 0; }
+        if (off == 0x50b404 || off == 0x50ad74 || off == 0x2beb80 || off == 0x44ff30 || off == 0x42e0c8) tl_act_other++, tl_act_lr = (c->x[30] - MOD_MAIN_BASE) | off << 32;
+        if (off == FN_PLAY && coop_rd_ptr(c->x[0]) == tl_act_actor) {
+            // A play asked by a node of the copy's action (the request's actor at +0): the copy's slots play what its
+            // owner states (slots_apply), so this one is answered "played" and not made (B.41).
+            c->x[0] = 1;
+            return 1;
+        }
+    } else if (off == 0x50ad74) {   // (of an enemy this game runs: the test's rewrite of its own request, then told)
+        en_test_verb_req(c), en_act_owner(c);
+    }
+    return -1;
 }

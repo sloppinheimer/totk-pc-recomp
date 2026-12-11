@@ -16,6 +16,8 @@ extern "C" {
 // (an engine function an action ends in: skipped with the game's own "nothing done")
 // an engine call that action ends in, refused
 int en_act_refuse(Cpu *c, uint64_t off);
+#define FN_PLAY 0x4dc628   // an animation slot's play (request, mode)
+int en_act_hook(Cpu *c, uint64_t off);   // en_copy_hook's action part: the answer, or -1 to go on
 int en_act_replaces(uint64_t actor);
 // What a copy's own node started (a copy that runs its owner's action, B.41): the stated emit of the same key is then
 // not made a second time. One entry an emit, used up by the stated one it answers; an entry not asked for in three
@@ -23,10 +25,6 @@ int en_act_replaces(uint64_t actor);
 // the copy whose action request the mod is making
 // the create request refuses a create under a copy's action
 extern __thread uint64_t tl_act_actor;
-extern __thread uint32_t tl_act_ticks;
-extern __thread uint32_t tl_act_runs;
-extern __thread uint32_t tl_act_other;
-extern __thread uint64_t tl_act_lr;
 int en_form_index(const char *f);
 const char *en_form_name(int i);
 int en_act_has(int cell);
