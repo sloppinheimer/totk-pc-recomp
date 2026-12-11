@@ -19,21 +19,19 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $base = 'TOTK_COOP_EN_TEST_POSE=1'
 if ($Extra) { $base = "$base;$Extra" }
-$tool = Join-Path $root 'build\gpu-slot.ps1'
 
 if (-not $Judge) {
-    $claim = & powershell -NoProfile -ExecutionPolicy Bypass -File $tool -Name $Name -TimeoutS 7200
-    $slot = 0
-    foreach ($l in $claim) { if ($l -match '^SLOT=(\d)') { $slot = [int]$Matches[1] } }
-    if (-not $slot) { "no slot: $($claim -join '; ')"; exit 1 }
+    . (Join-Path $PSScriptRoot 'slot_claim.ps1'); . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+    try { $gslot = Claim-Slot -Name $Name -TimeoutS 7200 } catch { "no slot: $_"; exit 1 }
+    $slot = [int]$gslot.SLOT
     try {
         foreach ($arm in 1, 2) {
             & (Join-Path $PSScriptRoot 'survey.ps1') -Pair $slot -Families Bokoblin -Records (Join-Path $Records "arm$arm") -ExtraEnv "$base;TOTK_COOP_EN_TEST_HELD=$arm" *>&1 | Out-Null
         }
     } finally {
         $t1 = Get-Date
-        while ((Get-CimInstance Win32_Process -Filter "Name='totk.exe'" | Where-Object { $_.ExecutablePath -like "$root*" }) -and ((Get-Date) - $t1).TotalSeconds -lt 60) { Start-Sleep 2 }
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $tool -Name $Name -Release | Out-Null
+        while ((Get-GamesIn @($gslot.ADIR, $gslot.BDIR)).Count -and ((Get-Date) - $t1).TotalSeconds -lt 60) { Start-Sleep 2 }
+        Release-Slot -Name $Name
     }
 }
 

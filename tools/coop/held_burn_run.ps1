@@ -20,11 +20,16 @@ Set-Location $root
 $slot = @(0, 7, 8)[$Kind]
 $what = @('weapon', 'bow', 'shield')[$Kind]
 $stop = "A:my gear slot $slot is now -||B:owner's gear slot $slot is -"
-powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-    -ScriptA 'tools\coop\idle.txt' -ScriptB 'tools\coop\idle.txt' -EnvA "TOTK_COOP_ELEM_TEST_HELD=$At,$Kind,ignite" `
-    -StopWhen $stop | ForEach-Object { "$_" } | Set-Content 'build\held_burn_run.txt'
-$rc = $LASTEXITCODE
-$logs = @{ A = 'build\v143\logs\totk.log'; B = 'build\v143b\logs\totk.log' }
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+try { $gslot = Claim-Slot -Name 'held-burn' -TimeoutS 7200 } catch { "no slot: $_"; exit 3 }
+$sp = Slot-PairArgs $gslot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
+try {
+    & (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
+        -ScriptA 'tools\coop\idle.txt' -ScriptB 'tools\coop\idle.txt' -EnvA "TOTK_COOP_ELEM_TEST_HELD=$At,$Kind,ignite" `
+        -StopWhen $stop @sp | ForEach-Object { "$_" } | Set-Content 'build\held_burn_run.txt'
+    $rc = $LASTEXITCODE
+} finally { Release-Slot -Name 'held-burn' }
+$logs = @{ A = (Join-Path $gslot.ADIR 'logs\totk.log'); B = (Join-Path $gslot.BDIR 'logs\totk.log') }
 function Lines($g, $p) { @(Select-String -Path $logs[$g] -Pattern $p -ErrorAction SilentlyContinue) }
 function Ms($line) { if ($line -and $line.Line -match 'at (\d+) ms') { [int64]$Matches[1] } else { $null } }
 $ok = $true

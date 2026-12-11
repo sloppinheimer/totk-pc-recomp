@@ -74,19 +74,17 @@ def at(samples, t):
 def life_losses(arg, samples):
     """The moments (counter ns) this game's Link lost life, from its totk.log's "coop: <world> s: my life a -> b" lines
     (coop_players.c, TOTK_COOP_DEBUG=1), its world seconds turned to the counter by its own samples."""
-    p = Path(arg)
+    f = Path(record.logf(arg, 'totk.log'))
     out = []
-    for f in (p / 'logs' / 'totk.log', p / 'totk.log'):
-        if f.is_file():
-            ws = [s['w'] for s in samples]
-            for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
-                m = re.search(r'coop: ([0-9.]+) s: my life (-?\d+) -> (-?\d+)', line)
-                if m and int(m.group(3)) < int(m.group(2)) and int(m.group(2)) >= 0:
-                    w = float(m.group(1)) * 1e6
-                    k = next((i for i, x in enumerate(ws) if x >= w), None)
-                    if k is not None:
-                        out.append(samples[k]['t'])
-            break
+    if f.is_file():
+        ws = [s['w'] for s in samples]
+        for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
+            m = re.search(r'coop: ([0-9.]+) s: my life (-?\d+) -> (-?\d+)', line)
+            if m and int(m.group(3)) < int(m.group(2)) and int(m.group(2)) >= 0:
+                w = float(m.group(1)) * 1e6
+                k = next((i for i, x in enumerate(ws) if x >= w), None)
+                if k is not None:
+                    out.append(samples[k]['t'])
     return out
 
 

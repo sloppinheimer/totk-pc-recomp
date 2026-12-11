@@ -1,4 +1,4 @@
-# The behaviour tour's setups: survey.ps1 -Moves -Spawn -Setup <name> -Families <family> (tools/coop/behaviour_batch.ps1).
+# The behaviour tour's setups: survey.ps1 -Moves -Spawn -Setup <name> -Families <family>.
 # One run per line: game A makes the spawn list at 30 s on the family's arena (tour_precheck.py ARENAS), gives the first
 # enemy the equipment (coop_enemy_act_test.c en_test_behave, the equipment create), and then asks nothing: the enemy's own
 # brain and picker run while each Link is put 2, 6, 15 and 30 m from it in turn (TOTK_COOP_TEST_STRIKE with a list of

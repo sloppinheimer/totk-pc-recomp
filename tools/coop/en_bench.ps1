@@ -21,6 +21,11 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $py = Join-Path $root '.venv\Scripts\python.exe'
 . (Join-Path $PSScriptRoot 'pair_verdict.ps1')
 $idle = 'tools\coop\idle.txt'
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+if (-not $Judge) {
+    try { $gslot = Claim-Slot -Name 'en-bench' -TimeoutS 7200 } catch { "no slot: $_"; exit 3 }
+    $sp = Slot-PairArgs $gslot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
+}
 
 function Run-Pair([string]$tag, [int]$seconds, [string]$scriptA, [string]$scriptB, [string]$envA, [string]$envB, [int]$quitB = 0) {
     if ($Judge) { return }
@@ -28,9 +33,9 @@ function Run-Pair([string]$tag, [int]$seconds, [string]$scriptA, [string]$script
     foreach ($k in 'TOTK_COOP_TEST_SPAWN', 'TOTK_COOP_TEST_LINKHIT') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
     $e = ''
     & (Join-Path $root 'tools\coop\run_pair.ps1') -Seconds $seconds -ScriptA $scriptA -ScriptB $scriptB -Profile build\profile-v143-camp `
-        -EnvA "$e;$envA" -EnvB "$e;$envB" -QuitBAfter $quitB | ForEach-Object { "$_" } | Set-Content (Join-Path $Out "$tag-run.txt")
-    Copy-Item build\v143\logs\totk.log (Join-Path $Out "$tag-A.log") -Force
-    Copy-Item build\v143b\logs\totk.log (Join-Path $Out "$tag-B.log") -Force
+        -EnvA "$e;$envA" -EnvB "$e;$envB" -QuitBAfter $quitB @sp | ForEach-Object { "$_" } | Set-Content (Join-Path $Out "$tag-run.txt")
+    Copy-Item (Join-Path $gslot.ADIR 'logs\totk.log') (Join-Path $Out "$tag-A.log") -Force
+    Copy-Item (Join-Path $gslot.BDIR 'logs\totk.log') (Join-Path $Out "$tag-B.log") -Force
 }
 function Count([string]$file, [string]$pattern) { (Select-String -Path $file -Pattern $pattern | Measure-Object).Count }
 function Report([string]$tag) {
@@ -62,6 +67,7 @@ function Verdict([string]$name, [bool]$ok, [bool]$judged, [string]$detail, $cv =
     "{0,-10} {1,-10} {2}" -f $name, $word, $detail
 }
 $results = @()
+try {
 foreach ($case in ($Cases -split ',')) {
     switch ($case.Trim()) {
         'fight' {
@@ -111,6 +117,7 @@ foreach ($case in ($Cases -split ',')) {
         default { $results += "unknown case '$case'" }
     }
 }
+} finally { if (-not $Judge) { Release-Slot -Name 'en-bench' } }
 ""
 "The enemy sync's bench (logs in $Out):"
 $results
