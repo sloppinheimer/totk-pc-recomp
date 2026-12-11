@@ -22,6 +22,7 @@ extern "C" {
 #define COOP_OBJS 256
 #define COOP_OBJS_PER_PACKET 8   // (a packet under 1200 bytes)
 #define COOP_OBJ_KEYED 0x80000000u
+static inline uint32_t obj_keyed_id(uint32_t key) { return COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED); }   // a keyed thing's id
 typedef struct {
     uint32_t id;                      // the owner's number for it, or COOP_OBJ_KEYED | key (0: an empty entry)
     char name[47];                    // its actor name (NormalArrow, SpObj_LiftGeneratorWing_A_01...)

@@ -2187,7 +2187,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
             if (props[e].drop && in_my_gear(props[e].actor)) drop_gone_put(props[e].id);   // (picked up into a hand: no delete says so)
             id = props[e].id;
         } else if (props[e].touched)
-            id = COOP_OBJ_KEYED | (props[e].key & ~COOP_OBJ_KEYED);
+            id = obj_keyed_id(props[e].key);
         if (!id) continue;
         {   // A part of a build, or a device followed here, is the contraption core's: sent as the build (plan 44.2 item 1;
             // sent as an object too, the other game moved its part to this game's place while running the build, and the
@@ -2468,7 +2468,7 @@ static void fuse_send(const CoopObj *o) {
 void fuse_tell_keyed(uint32_t key, const char *name, const float pos[3], uint64_t a) {
     CoopObj o;
     memset(&o, 0, sizeof o);
-    o.id = COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED);
+    o.id = obj_keyed_id(key);
     snprintf(o.name, sizeof o.name, "%s", name);
     memcpy(o.pos, pos, 12);
     fuse_send(&o);
@@ -2928,7 +2928,7 @@ static void obj_handover_apply(const CoopObj *o, int from) {
     for (int i = 0; i < PROPS_N; i++) {
         if (!props[i].actor || !prop_alive(i) ||
             !((props[i].made && props[i].id == o->id) ||
-              (!props[i].made && (o->id & COOP_OBJ_KEYED) && (COOP_OBJ_KEYED | (props[i].key & ~COOP_OBJ_KEYED)) == o->id)))
+              (!props[i].made && (o->id & COOP_OBJ_KEYED) && (obj_keyed_id(props[i].key)) == o->id)))
             continue;
         int k = 0;
         while (k < COOP_OBJS && MIRS(ns)[k].state) k++;
@@ -3811,7 +3811,7 @@ void objs_receive(Cpu *c) {
                     if (props[i].actor && !coop_is_resident(props[i].actor) && strncmp(props[i].name, "Parasail", 8) &&
                         prop_alive(i) &&
                         ((props[i].made && props[i].id == o.id) ||
-                                           (!props[i].made && (o.id & COOP_OBJ_KEYED) && (COOP_OBJ_KEYED | (props[i].key & ~COOP_OBJ_KEYED)) == o.id))) {
+                                           (!props[i].made && (o.id & COOP_OBJ_KEYED) && (obj_keyed_id(props[i].key)) == o.id))) {
                         // Both Links took it at once (this one picked it up or fused it before the notice came): what
                         // this Link holds is never deleted out of its hand or off its weapon. Both keep one; counted.
                         // (Settling it needs the fuser to wait for the owner's word: entity-sync.md "A fused world object".)
@@ -3940,7 +3940,7 @@ int ride_objects(RideObj *out, int max, const float near[3]) {
 uint64_t prop_ridden(uint32_t ride_id) {
     for (int e = 0; e < PROPS_N; e++)
         if (props[e].actor && prop_is(e, props[e].actor) && ((props[e].made && props[e].id == ride_id) ||
-                               (!props[e].made && props[e].touched && (COOP_OBJ_KEYED | (props[e].key & ~COOP_OBJ_KEYED)) == ride_id)))
+                               (!props[e].made && props[e].touched && (obj_keyed_id(props[e].key)) == ride_id)))
             return props[e].actor;
     return 0;
 }
@@ -3984,7 +3984,7 @@ int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) {
     for (int e = 0; e < PROPS_N; e++)
         if (prop_is(e, a) && (props[e].made || props[e].touched)) {
             *owner = coop_net_id();
-            *id = props[e].made ? props[e].id : COOP_OBJ_KEYED | (props[e].key & ~COOP_OBJ_KEYED);
+            *id = props[e].made ? props[e].id : obj_keyed_id(props[e].key);
             return 1;
         }
     Slot *cs;
@@ -3994,7 +3994,7 @@ int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) {
         if (key_is(k, a) && key_found[k].last) { *owner = key_found[k].from, *id = COOP_OBJ_KEYED | key_found[k].key; return 1; }
     uint32_t key = coop_actor_world_key(a);
     if (!key) return 0;
-    *owner = coop_net_id(), *id = COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED);
+    *owner = coop_net_id(), *id = obj_keyed_id(key);
     return 1;
 }
 // The actor here that coop_obj_ident's (owner, id) names in its owner's game, with that name; 0 if none (yet). A key
@@ -4032,7 +4032,7 @@ uint64_t made_actor(uint32_t id) {   // the actor of an object this game sends, 
     for (int e = 0; e < PROPS_N; e++) {
         if (!props[e].actor || !prop_is(e, props[e].actor)) continue;
         if (props[e].made && props[e].id == id) return props[e].actor;
-        if (!props[e].made && (id & COOP_OBJ_KEYED) && (COOP_OBJ_KEYED | (props[e].key & ~COOP_OBJ_KEYED)) == id) return props[e].actor;
+        if (!props[e].made && (id & COOP_OBJ_KEYED) && (obj_keyed_id(props[e].key)) == id) return props[e].actor;
     }
     return 0;
 }

@@ -233,7 +233,10 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
 // made with its owner's item by calling the create itself, as the save may have nothing for that slot.
 static const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // weapon, bow, shield, head, body, legs
 #define GEAR_WEAPON_CREATE 0xaf100c
-#define EQ_ATTACKING 0x660       // EquipmentUser byte: 1 while the weapon's attack is on (a swing; TOTK_COOP_TEST_EQDIFF)
+#define GEAR_ARMOR_CREATE 0xc4961c   // (eq, slot, &name, dye, ...): an armor piece, after main+0xc48ac0
+// The hand rows coop_gear_in_hand asks for the weapon, bow and shield slots.
+static const uint64_t gear_hand_row[3] = {0, 3, 4};
+#define EQ_ATTACKING 0x660       // EquipmentUser byte: 1 while the weapon's attack is on (a swing)
 static char my_gear[COOP_GEAR_SLOTS][32];
 // This PC's armor dye colours, from its own armor creates (main+0xc4961c's 4th argument; the slot build main+0xc4a5f4
 // reads it from the save: -1 undyed, else a colour index 0..14).
@@ -265,8 +268,7 @@ static void give_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int
     uint64_t saved_x[31], sp0 = c->sp;
     memcpy(saved_x, c->x, sizeof saved_x);
     if (k <= 2) {
-        static const uint64_t hand_of[3] = {0, 3, 4};
-        int out = out_want >= 0 ? out_want : (coop_gear_in_hand(c, eq, hand_of[k]) > 0);
+        int out = out_want >= 0 ? out_want : (coop_gear_in_hand(c, eq, gear_hand_row[k]) > 0);
         uint64_t att = coop_gear_string(att_st, fuse ? fuse : "");
         uint64_t sp = (sp0 - 0x100) & ~0xfull;
         uint64_t stack[6] = {0, 0, 0, (uint64_t)(uint32_t)-1, 0, (uint64_t)(uint32_t)-1};   // arguments 9..14
@@ -321,7 +323,7 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
             if (unplaced_eq[i] == eq || !unplaced_eq[i]) {
                 if (unplaced_eq[i] != eq) unplaced_dye_set[i] = 0;
                 unplaced_eq[i] = eq;
-                if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c)
+                if (k > 2 && addr == MOD_MAIN_BASE + GEAR_ARMOR_CREATE)
                     unplaced_dye[i][k] = (int8_t)(int32_t)c->x[3], unplaced_dye_set[i] |= (uint8_t)(1 << k);
                 break;
             }
@@ -335,9 +337,9 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
         // dropped, so match_my_eq does not put it back. (A save's load builds the armor twice on the same
         // EquipmentUser, first undyed, before the player's field points at it: match_my_eq then wrote that -1 over
         // the dye 10 read here, and the other game drew this Link's armor undyed; the play session of 2026-11-20.)
-        if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c)
+        if (k > 2 && addr == MOD_MAIN_BASE + GEAR_ARMOR_CREATE)
             for (int i = 0; i < 16; i++) if (unplaced_eq[i] == eq) unplaced_dye_set[i] &= (uint8_t)~(1 << k);
-        if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c && (int8_t)(int32_t)c->x[3] != my_dye[k]) {
+        if (k > 2 && addr == MOD_MAIN_BASE + GEAR_ARMOR_CREATE && (int8_t)(int32_t)c->x[3] != my_dye[k]) {
             my_dye[k] = (int8_t)(int32_t)c->x[3];
             rt_log("coop: my gear slot %d (%s) has dye %d", coop_gear_slot[k], name, my_dye[k]);
         }
@@ -357,9 +359,9 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
     Slot *s = slot_of_actor(owner);
     if (!s || !s->gear_want[k][0]) return 0;
     const char *want = strcmp(s->gear_want[k], COOP_GEAR_NONE) ? s->gear_want[k] : "";
-    if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c && want[0]) c->x[3] = (uint64_t)(uint32_t)(int32_t)s->dye_want[k];   // the owner's dye
+    if (k > 2 && addr == MOD_MAIN_BASE + GEAR_ARMOR_CREATE && want[0]) c->x[3] = (uint64_t)(uint32_t)(int32_t)s->dye_want[k];   // the owner's dye
     if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE && want[0]) c->x[6] = coop_gear_string(s->att_str[k], s->fuse_want[k]);   // its material
-    if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c) s->dye_made[k] = (int8_t)(int32_t)c->x[3];   // (as the create gets them)
+    if (k > 2 && addr == MOD_MAIN_BASE + GEAR_ARMOR_CREATE) s->dye_made[k] = (int8_t)(int32_t)c->x[3];   // (as the create gets them)
     if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE) {
         uint64_t ap = coop_rd_ptr(c->x[6]);
         memset(s->fuse_made[k], 0, sizeof s->fuse_made[k]);
@@ -2305,8 +2307,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         unsigned hands = 0;
         if (eq && coop_eq_points_to(eq, s->actor) && !this_paused) {
             coop_eq_gear(eq, g);
-            static const uint64_t hand_of[3] = {0, 3, 4};
-            for (int k = 0; k < 3; k++) if (coop_gear_in_hand(c, eq, hand_of[k]) > 0) hands |= 1u << k;
+            for (int k = 0; k < 3; k++) if (coop_gear_in_hand(c, eq, gear_hand_row[k]) > 0) hands |= 1u << k;
         }
         // (what its owner says it rides, and whether this game found its own actor of that: 0 = placed by its state alone)
         fprintf(f, "%s{\"owner\":%d,\"life\":%d,\"max\":%d,\"hands\":%u,\"ride\":[%d,%u,%d]", first ? "" : ",", s->net_id, coop_life_of(s->actor),
@@ -2572,9 +2573,8 @@ void coop_players_tick(Cpu *c) {
         match_my_eq(me);
         uint64_t my_eq = coop_eq_of_actor(me);   // weapon, bow, shield in hand (only on its own EquipmentUser: see report_arrows)
         if (my_eq && !coop_eq_points_to(my_eq, me)) my_eq = 0;
-        static const uint64_t hand_of[3] = {0, 3, 4};
         for (int k = 0; my_eq && k < 3; k++)
-            if (coop_gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (COOP_ST_HAND_SHIFT + k);
+            if (coop_gear_in_hand(c, my_eq, gear_hand_row[k]) > 0) st.flags |= 1u << (COOP_ST_HAND_SHIFT + k);
         shield_send(me, my_eq, &st);
         // The EquipmentUser's lightning wait: bit 16 of its flags at +0x4600 (the wait time at +0x3f14). Its setters in
         // 1.4.3 are the AI node OneShotEquipmentUserSetLightningWait (main+0x2529c3c; no AI graph of the game uses it),
@@ -2584,7 +2584,7 @@ void coop_players_tick(Cpu *c) {
         // bit but the gear's own chemistry (docs/coop/facts/elements.md, section 6). Sent as NetState flags bit 12.
         if (my_eq && coop_eq_points_to(my_eq, me) && (LD64(my_eq + 0x4600) >> 16 & 1)) st.flags |= COOP_ST_LIGHTNING;
         // The weapon's attack is on (EquipmentUser +0x660, 1 for about 0.1 s in each swing in 1.4.3 as in 1.2.1:
-        // TOTK_COOP_TEST_EQDIFF, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
+        // an equipment-diff test run, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
         // for behaviour only), so the stand-in's swing hits there.
         if (my_eq && LD8(my_eq + EQ_ATTACKING)) st.flags |= COOP_ST_ATTACK;
         st.flags |= fuse_dev_flags(my_eq);   // (bits 20, 21: "A Link's fused Zonai device, on or off")
@@ -3026,7 +3026,6 @@ void coop_players_tick(Cpu *c) {
                 }
             }
             if (eq && s->live_ticks % 6 == 0) {
-                static const uint64_t row[3] = {0, 3, 4};
                 for (int k = 0; k < 3; k++) {
                     // An item its owner does not have: a new PlayerPuppet's EquipmentUser starts with this game's
                     // Link's weapon, bow or shield (the tour suite case: its owner had no shield, it had this game's
@@ -3057,7 +3056,7 @@ void coop_players_tick(Cpu *c) {
                         s->give_tick[k] = s->live_ticks;
                         continue;
                     }
-                    int want = s->out_want >> k & 1, now = coop_gear_in_hand(c, eq, row[k]);
+                    int want = s->out_want >> k & 1, now = coop_gear_in_hand(c, eq, gear_hand_row[k]);
                     if (now < 0) break;
                     if (want == now) continue;
                     coop_gear_hand(c, eq, k, want);
@@ -3069,9 +3068,8 @@ void coop_players_tick(Cpu *c) {
             // a multiple of 30, and one slot's tries used up or reset another's (code review, 2026-11-06).
             static int hand_ticks[COOP_MAX_PLAYERS], hand_said[COOP_MAX_PLAYERS] = {[0 ... COOP_MAX_PLAYERS - 1] = -1};
             if (coop_debug() && eq && ++hand_ticks[i] % 30 == 0) {
-                static const uint64_t hand_of[3] = {0, 3, 4};
                 int now = 0;
-                for (int k = 0; k < 3; k++) now |= (coop_gear_in_hand(c, eq, hand_of[k]) > 0) << k;
+                for (int k = 0; k < 3; k++) now |= (coop_gear_in_hand(c, eq, gear_hand_row[k]) > 0) << k;
                 if ((now | s->out_want << 4) != hand_said[i])
                     rt_log("coop: puppet: slot %d holds %#x, owner %#x", i, now, s->out_want), hand_said[i] = now | s->out_want << 4;
             }
