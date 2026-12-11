@@ -61,7 +61,7 @@ uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t
 void coop_handle_release(Cpu *c, uint8_t *h) { (void)c, (void)h; }
 int coop_handle_status(const uint8_t *h) { (void)h; return 3; }
 uint64_t coop_left_world(void) { return 77; }
-uint64_t coop_made_named(const char *nm) { return !strcmp(nm, STAR_NAME) ? made_star : 0; }
+uint64_t coop_made_named(const char *nm) { return !strcmp(nm, COOP_STAR_NAME) ? made_star : 0; }
 uint16_t coop_map_here(void) { return 0; }
 uint64_t coop_mirror_named(const char *nm, const float p[3], float m) { (void)nm, (void)p, (void)m; return 0; }
 int coop_net_id(void) { return my_id; }
@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
     want(n_create == 1, "and made for the one who comes back");
     for (int k = 0; k < 2; k++) {
         clear();
-        actor(2, STAR_NAME, 200 + k, 800), made_star = A(2), O_mem[9] = 7, kept = 1, kept_at[0] = 800, run(0.3);
+        actor(2, COOP_STAR_NAME, 200 + k, 800), made_star = A(2), O_mem[9] = 7, kept = 1, kept_at[0] = 800, run(0.3);
         Star *s = NULL;
         for (int i = 0; i < STAR_N; i++) if (star[i].m.state == S_WAITS) s = &star[i];
         want(s != NULL, "a landed star waits");

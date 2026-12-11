@@ -7,6 +7,7 @@
 #define MOD_MAIN_BASE 0x7000000000ull
 #define COOP_ACTOR_POS 0x40
 #define COOP_ACTOR_STATE 0x24
+#define COOP_REQUEST_DEATH 0x1953184   // (as coop_game.h)
 static int refuse;
 #define REFUSE refuse
 static int held;
