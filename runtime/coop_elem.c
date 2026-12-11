@@ -38,6 +38,7 @@
 #include "coop_notices.h"
 #include "coop_players.h"
 #include "coop_hostworld.h"
+#include "coop_roll.h"
 #include "coop_enemy_held.h"
 
 // ---- the game (D 1.2, 1.3) ---------------------------------------------------------------------------------------
@@ -457,22 +458,7 @@ int coop_storm_on(void) {
 }
 static _Atomic uint32_t n_storm_held, n_storm_own_metal, n_storm_starved, n_strike_echo, storm_held_since;
 static int storm_lower(const float me[3], float *d_out) {   // the lower-id player whose game rolls the storm for this one, 0 none
-    float them[COOP_MAX_PLAYERS][3];
-    int ids[COOP_MAX_PLAYERS], my = coop_net_id();
-    if (my <= 0) return 0;
-    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
-    for (int i = 0; i < n; i++) {
-        float dx = them[i][0] - me[0], dz = them[i][2] - me[2];
-        CoopCtrHb hb;
-        uint64_t age = 0;
-        if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < STORM_SHARE_M * STORM_SHARE_M && fabsf(them[i][1] - me[1]) < STORM_DY &&
-            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull &&
-            !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) && (hb.flags & COOP_CTR_HB_STORM)) {
-            *d_out = sqrtf(dx * dx + dz * dz);
-            return ids[i];
-        }
-    }
-    return 0;
+    return coop_lower_peer(me, STORM_SHARE_M, STORM_DY, 0, 1, COOP_CTR_HB_STORM, d_out);
 }
 // Whether a strike of this game's own at p is held for the roller (1), with its log; 0 made here as before.
 static int storm_hold(uint64_t lr, const float p[3]) {
