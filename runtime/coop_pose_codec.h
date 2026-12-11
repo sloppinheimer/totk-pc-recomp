@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#define POSE_BONE 12   // bytes a bone takes in a pose packet
+
 static inline int16_t coop_q16(float v, float scale) {   // v * scale to s16, clamped (truncates)
     float x = v * scale;
     return (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);

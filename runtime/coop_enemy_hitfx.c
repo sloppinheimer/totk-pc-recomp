@@ -47,7 +47,6 @@
 #include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_sess.h"
-#include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"

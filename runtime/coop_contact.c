@@ -14,7 +14,6 @@
 #include "coop_math.h"
 #include "coop_net.h"
 #include "coop_notices.h"
-#include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
@@ -35,6 +34,7 @@
 #include "coop_sess.h"
 #include "coop_world.h"
 #include "coop_enemy_held.h"
+#define CONTACT_SZ 0x1c0   // a blow contact record's size
 
 
 // An actor's reference object (+0x40 the actor), from a pointer in the actor's first 0x1000 bytes: what a hit record

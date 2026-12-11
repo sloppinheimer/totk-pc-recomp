@@ -30,7 +30,6 @@
 #include "coop_ent.h"
 #include "coop_game.h"
 #include "coop_sess.h"
-#include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
 #include "coop_ctn.h"

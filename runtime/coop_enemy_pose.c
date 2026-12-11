@@ -67,7 +67,6 @@ static _Atomic uint32_t put_seq[EN_MAP_N];   // per cell: the number of the pose
 #define POSE_MAX (POSE_PART * POSE_PARTS)
 
 // ---- The skeleton and the small math the bones need (the same as coop_world.c's, which the stand-ins' poses use) -------
-#define POSE_BONE 12
 #define PUP_BONES 330
 
 

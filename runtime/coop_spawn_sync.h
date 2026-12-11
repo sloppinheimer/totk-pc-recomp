@@ -1,12 +1,19 @@
 // coop_spawn_sync.c: what it gives other files.
 #pragma once
 #include <stdint.h>
-#include "coop_world_int.h"
+#include "coop_net.h"   // (COOP_HIT_MAX)
 #include "cpu.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define SPAWN_KIND 0x5053   // "SP"
+#define SPAWN_GONE 0x4753   // "SG"
+#define SPAWN_ACK 0x4153    // "SA": a SPAWN or SPAWN_GONE taken (its kind in .to, its key in .key): coop_spawn_sync.c sp_out
+typedef struct { uint32_t key, to, kind, pad; char name[48]; float pos[3], rot[9]; } SpawnPacket;
+_Static_assert(sizeof(SpawnPacket) <= COOP_HIT_MAX, "SpawnPacket fits a HIT packet");
+
 
 // The sync of enemies made at run time (coop_spawn_sync.c).
 // 0: not an actor the spawn sync announced or made

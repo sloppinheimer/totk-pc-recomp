@@ -132,7 +132,6 @@ void coop_story_hidden(int slot, int was, int now) {
 // of the owner's place and off beyond LIFT_LEAVE_M, or after LIFT_LEAVE_NS beyond LIFT_APART_M, so a lift a little
 // behind its owner's does not move the stand-in between the two every few frames (the lead's review); each switch is
 // counted. The cached lifts are checked for their generation and name before use (a freed actor's memory reused).
-#include "coop_world_int.h"
 #define LIFT_REACH_M 4.0f
 #define LIFT_TOP_M 3.0f
 #define LIFT_APART_M 1.5f

@@ -9,7 +9,6 @@
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_notices.h"
-#include "coop_world_int.h"
 #include "coop_ent_hooks.h"
 #include "coop_gamedata.h"
 #include "coop_ground.h"
