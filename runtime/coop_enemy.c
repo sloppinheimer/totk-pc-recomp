@@ -928,13 +928,16 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     e->snap_w = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
     if (was && was != owner) n_changes++;
-    // (each part forgets or seeds its own state of the cell, before the cell's new state is stored: the actor's thread
-    // keys on it)
+    // (each part forgets or seeds its own state of the cell, in two halves around the store of the cell's new state, which
+    // the actor's thread keys on: what nothing of the earlier owner may show before it, the role's seeds after it, as
+    // a call that read the old state could write over a seed put before it)
     if (e->cell >= 0) {
         EnCell *gm = &en_map[e->cell];
-        en_copy_owner_change(gm, owner == me, owner == me && was && was != me, was == me && owner != me, e->owner_ns);
-        en_hit_owner_change(gm, owner == me);
+        en_copy_owner_before(gm, owner == me, e->owner_ns);
+        en_hit_owner_before(gm);
         atomic_store(&gm->state, owner == me ? EM_OWNED : EM_COPY);
+        en_hit_owner_after(gm, owner == me);
+        en_copy_owner_after(gm, owner == me, owner == me && was && was != me, was == me && owner != me);
     }
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);

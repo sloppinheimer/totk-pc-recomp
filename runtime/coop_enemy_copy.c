@@ -9372,16 +9372,19 @@ void en_two_report(void) {
 }
 
 // ---- A change of owner -------------------------------------------------------------------------------------------
-// What the copy's parts keep of an enemy's cell when its owner changes: coop_enemy.c en_apply_owner calls this before it
-// stores the cell's new state. mine: this game runs it now; took: this game took it over from another; gave: another
-// game took it from this one; owner_ns: when.
-void en_copy_owner_change(EnCell *gm, int mine, int took, int gave, uint64_t owner_ns) {
+// What the copy's parts keep of an enemy's cell when its owner changes, in coop_enemy.c en_apply_owner's two halves
+// around its store of the cell's new state: before it, nothing of the earlier owner is shown; after it, the role's seeds
+// (put before, a call on the actor's thread that had read the old state could write over them). mine: this game runs
+// it now; took: this game took it over from another; gave: another game took it from this one; owner_ns: when.
+void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns) {
     // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
     // clip_drive kept no owner's mark; the lead's review of c3f385df4)
     if (mine) atomic_store(&gm->own_live_ns, owner_ns);
     // (nothing of the earlier owner is shown; the copy's last stated slots are kept for the take-over's start)
     gm->take_slots = mine ? gm->show_on : 0, gm->take_ns = en_now();
     gm->show_on = 0, gm->show_rag = 0;
+}
+void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     gm->lp_left = 0;   // (what is left of a take-over's air write is of that take-over: leap_write)
     gm->ev_perf = 0, gm->ev_ease = 0;   // (a copy's story event is its role's: "A copy in a story event")
     // (a copy again after this game ran it: its first states judge a new play against its own clip, slots_apply)

@@ -1422,12 +1422,14 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
     }
 }
 
-// What the hit's parts keep of an enemy's cell when its owner changes: coop_enemy.c en_apply_owner calls this before it
-// stores the cell's new state. mine: this game runs it now.
-void en_hit_owner_change(EnCell *gm, int mine) {
+// What the hit's parts keep of an enemy's cell when its owner changes, in coop_enemy.c en_apply_owner's two halves around
+// its store of the cell's new state. mine: this game runs it now.
+void en_hit_owner_before(EnCell *gm) {
     // (the life last written to the actor as a copy is forgotten: kept, a game that became a copy again took the
     // difference to it for its own player's hit, sent it, and the enemy lost that life at every change of owner)
     gm->hp_written = 0;
+}
+void en_hit_owner_after(EnCell *gm, int mine) {
     if (!mine) atomic_store(&gm->orphan_frame, 0), atomic_store(&gm->orphan_made, 0);   // (another game's after all: its death is not this game's to end)
     if (mine) atomic_store(&gm->rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (mine) atomic_store(&gm->woke, 0);   // (a copy's mark: its own deaths are this game's now, en_reserve_prepared)

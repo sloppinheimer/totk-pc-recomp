@@ -55,7 +55,8 @@ int coop_gohma_leg(uint64_t actor, uint64_t body);
 // coop_enemy_copy.c
 // on the actor's update thread, before its calc
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);
-void en_copy_owner_change(EnCell *gm, int mine, int took, int gave, uint64_t owner_ns);   // an owner change: coop_enemy.c en_apply_owner
+void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns);           // an owner change, before its state is stored:
+void en_copy_owner_after(EnCell *gm, int mine, int took, int gave);          // and after (coop_enemy.c en_apply_owner)
 uint64_t en_bb_of(uint64_t actor);
 int coop_enemy_bb_peek(uint64_t actor, float out[9]);
 // (the ground's texture a Talus's model shows; since 2026-11-30)
