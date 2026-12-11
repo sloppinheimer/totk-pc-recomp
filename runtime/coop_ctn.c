@@ -37,6 +37,7 @@
 #include "coop_ent_id.h"
 #include "coop_life.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_spawn.h"
 
 static void springs_phase0(Cpu *c);

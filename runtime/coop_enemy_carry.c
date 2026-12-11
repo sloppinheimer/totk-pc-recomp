@@ -36,6 +36,7 @@
 #include "coop_enemy_carry.h"
 #include "coop_enemy_copy.h"
 #include "coop_players.h"
+#include "coop_destroys.h"
 #include "coop_world.h"
 #include "coop_enemy_held.h"
 

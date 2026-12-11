@@ -49,6 +49,7 @@
 #include "coop_mount.h"
 #include "coop_plates.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_standin_fx.h"
 #include "coop_blast.h"
 #include "coop_hostworld.h"

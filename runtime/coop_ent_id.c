@@ -32,6 +32,7 @@
 #include "coop_ent_rec.h"
 #include "coop_mount.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_spawn.h"
 #include "coop_spawn_sync.h"
 #include "coop_world.h"

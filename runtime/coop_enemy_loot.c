@@ -53,6 +53,8 @@
 #include "coop_enemy_loot.h"
 #include "coop_ent.h"
 #include "coop_players.h"
+#include "coop_destroys.h"
+#include "coop_objects.h"
 #include "coop_star.h"
 #include "coop_world.h"
 #include "coop_enemy_held.h"

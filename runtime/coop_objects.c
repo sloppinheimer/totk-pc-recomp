@@ -37,6 +37,8 @@
 #include "coop_markers.h"
 #include "coop_mount.h"
 #include "coop_players.h"
+#include "coop_objects.h"
+#include "coop_destroys.h"
 #include "coop_standin_fx.h"
 #include "coop_blast.h"
 #include "coop_spawn.h"

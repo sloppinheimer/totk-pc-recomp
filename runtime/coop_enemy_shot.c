@@ -46,6 +46,7 @@
 #include "coop_enemy_shot.h"
 #include "coop_game.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_spawn.h"
 #include "coop_enemy_held.h"
 

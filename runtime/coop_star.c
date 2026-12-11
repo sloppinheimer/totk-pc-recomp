@@ -51,6 +51,7 @@
 #include "coop_enemy_loot.h"
 #include "coop_notices.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_star.h"
 
 #define STAR_N 64

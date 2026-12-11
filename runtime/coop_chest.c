@@ -37,6 +37,7 @@
 #include "coop_chest.h"
 #include "coop_notices.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_story.h"
 
 #define CHEST_N 32

@@ -44,6 +44,7 @@
 #include "platform/platform.h"
 #include "coop_ent_saved.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_relay.h"
 #include "coop_world.h"
 #include "coop_sess.h"

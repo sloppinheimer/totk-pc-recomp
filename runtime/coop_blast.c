@@ -25,6 +25,8 @@
 #include "coop_ent_id.h"
 #include "coop_markers.h"
 #include "coop_players.h"
+#include "coop_destroys.h"
+#include "coop_objects.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
 #include "coop_blast.h"

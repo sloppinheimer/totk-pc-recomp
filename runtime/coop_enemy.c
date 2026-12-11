@@ -50,6 +50,7 @@
 #include "coop_mount.h"
 #include "coop_notices.h"
 #include "coop_players.h"
+#include "coop_destroys.h"
 #include "coop_sage.h"
 #include "coop_spawn.h"
 #include "coop_spawn_sync.h"

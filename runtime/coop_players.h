@@ -46,67 +46,23 @@ int coop_players_calc(Cpu *c, uint64_t addr);
 void coop_present_seen(void);
 int coop_player_unshown(int net_id);
 int64_t coop_player_t_ns(int net_id);
-int coop_link_arrow_user(uint64_t user);
 // fused to this Link's gear
 int coop_fuse_mine(uint64_t a);
-// paired with the owner's object of it when that comes
-void coop_obj_adoptable(uint64_t a);
-// this code's delete, not told to the others as destroyed
-void coop_deleted_here(uint64_t a);
 int coop_fuse_standin_dev(uint64_t a);
-int coop_my_arrow_fuse(uint64_t a, char *name, size_t n);
-// an actor that is an entity now (the tick's tables)
-void coop_obj_entity(uint64_t actor);
 // the material of a co-op Link's old item, still watched (below)
 int coop_standin_item(uint64_t actor);
-// the mirror's own test of "made by this game"
-int coop_obj_made_here(uint64_t actor);
 uint64_t coop_link_held(uint64_t actor, int k);
 int coop_link_lift_holds(uint64_t a);
-// a name the object mirror sends
-int coop_players_obj_sent_name(const char *nm);
-int coop_is_copy(uint64_t a);
-void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret);
-// a tree, crate, barrel, ore deposit or breakable boulder
-int coop_obj_breakable(const char *nm);
-void coop_players_struck_by_mine(uint64_t a);
-int coop_players_set_off_here(uint64_t a);
-int coop_players_set_off_by(uint64_t a, uint64_t *tag);
-int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why);
-void coop_players_death_seen(uint64_t a, uint32_t kind);
-void coop_gone_burst(int id);
-int coop_gone_msg(const CoopCtrMsg *m);
-int coop_obj_name_sent(const char *nm);
-int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
-void coop_players_broke(uint64_t a);
 // player `from`'s Link within m of p, at the place it last reported (coop_enemy_rel.c's weak-point breaks)
 int coop_players_near_sender(int from, const float p[3], float m);
-void coop_players_follow_release(Cpu *c, uint64_t a);
 void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);
-int coop_players_others_object(uint64_t a);
-int coop_players_blast_others(uint64_t src);
-void coop_players_hold_calc(Cpu *c, uint64_t actor);
 // (what a stand-in has fused: its owner's game has the same reaction)
 int coop_fuse_shown_att(uint64_t a);
 int coop_fuse_held_shot(uint64_t a);
-void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours);
-void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner);
-int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks);
-// an object of this game's, unloaded here and not yet another's
-int coop_away_has(uint32_t id);
 int coop_riders(uint64_t *ridden, float (*at)[3], int max);
-int coop_own_sent_objects(uint64_t *out, int max);
 uint64_t coop_player_standin(int net_id);
 int coop_player_standin_vel(int net_id, float out[3]);
 int coop_standin_holds(uint64_t actor);
-// this game's made object of that name
-uint64_t coop_made_named(const char *nm);
-// another game's, its copy here
-uint64_t coop_mirror_named(const char *nm, const float p[3], float m);
-// this game's drop n was picked up or broken
-int coop_drop_taken(uint32_t n);
-uint64_t coop_left_world(void);
-uint64_t coop_obj_find(int owner, uint32_t id, const char *name);
 uint64_t coop_link_gear(uint64_t actor, int kind);
 uint64_t coop_eq_row_ref(uint64_t actor, int row);
 // a live weapon-kind item, not row 0's leftover
@@ -126,8 +82,6 @@ uint64_t coop_players_standin_live(int i);
 int coop_players_standin_of(int net_id);
 int coop_players_standin_index(uint64_t actor);
 
-void coop_players_made_object(uint64_t actor, const char *name, const float pos[3]);
-int coop_dkilled_has(uint64_t actor);   // an actor this game deleted itself, never told as destroyed (coop_destroys.c)
 
 #ifdef __cplusplus
 }

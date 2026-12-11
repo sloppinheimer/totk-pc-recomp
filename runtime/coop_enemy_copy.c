@@ -60,6 +60,7 @@
 #include "coop_mount.h"
 #include "coop_notices.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_sage.h"
 #include "coop_switch.h"
 

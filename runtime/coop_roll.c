@@ -19,6 +19,7 @@
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_star.h"
 #include "coop_roll.h"
 

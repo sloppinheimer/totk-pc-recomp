@@ -54,6 +54,7 @@
 #include "coop_enemy_hitfx.h"
 #include "coop_game.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_world.h"
 
 #define FN_REACT_POST 0x2b4f008    // (manager+0x30, request): a reaction request, queued

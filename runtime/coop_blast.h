@@ -13,6 +13,9 @@ void blast_tick(Cpu *c);
 void bomb_test(Cpu *c);
 void hold_test(Cpu *c);
 
+int coop_players_blast_others(uint64_t src);
+void coop_players_hold_calc(Cpu *c, uint64_t actor);
+
 #ifdef __cplusplus
 }
 #endif

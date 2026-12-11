@@ -53,6 +53,7 @@
 #include "coop_enemy_loot.h"
 #include "coop_enemy_zstuck.h"
 #include "coop_players.h"
+#include "coop_objects.h"
 #include "coop_spawn.h"
 
 

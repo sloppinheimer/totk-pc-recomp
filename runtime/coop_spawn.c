@@ -39,6 +39,7 @@
 #include "coop_loadwatch.h"
 #include "coop_markers.h"
 #include "coop_players.h"
+#include "coop_blast.h"
 #include "coop_standin_fx.h"
 #include "coop_sage.h"
 #include "coop_sess.h"
