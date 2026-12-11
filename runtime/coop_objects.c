@@ -1309,8 +1309,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     }
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
-        ST8(model + 0x240, LD8(model + 0x240) | 1);
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
+        coop_model_push(c, model);
     }
     // Its physics body too, so a Link can stand on it (ride_carry). Moved by speed,
     // not teleported: the body is given the speed that takes it from the last place sent to this one in the time

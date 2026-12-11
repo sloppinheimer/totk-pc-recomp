@@ -737,7 +737,7 @@ int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot
     for (int i = 0; i < EN_MAP_N && n < max; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed), eu;
-        if (a <= 1 || !m->hash || !(eu = coop_rd_ptr(coop_actor_comps(a) + 0x230))) continue;
+        if (a <= 1 || !m->hash || !(eu = coop_eq_field(a))) continue;
         for (int k = 0; k < EN_EQ_N && n < max; k++) {
             uint64_t h = en_equip_held(eu, k);
             if (h) obj[n] = h, ha[n] = m->hash, rt[n] = m->rt, slot[n] = (uint8_t)k, n++;
@@ -758,7 +758,7 @@ int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj) {
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
         if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
         if (!coop_actor_live(a) || en_hp_of(a) <= 0) return 0;
-        uint64_t eu = coop_rd_ptr(coop_actor_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
+        uint64_t eu = coop_eq_field(a), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
         return ref && coop_rd_ptr(ref + 0x40) == obj ? 1 : 2;
     }
     return 0;
@@ -772,7 +772,7 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
         if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
         *enemy = a, *runs_here = atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY;
-        return en_equip_held(coop_rd_ptr(coop_actor_comps(a) + 0x230), slot);
+        return en_equip_held(coop_eq_field(a), slot);
     }
     return 0;
 }
@@ -804,7 +804,7 @@ static int eq_slot_takes(int k, const char *name) { return k != 7 || !strncmp(na
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
 static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
     memset(s, 0, sizeof *s), s->hst = -1;
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     uint32_t bits = 0, rs = 0;
     uint8_t b3fc = 0;
     if (!eu || kind < 0 || kind > 0x13 || !coop_rd(eu + 0x43a4, &bits, 4) || !coop_rd(eu + 0x43a8 + (uint64_t)kind * 8, &s->st, 4)) return 0;
@@ -821,7 +821,7 @@ static void eq_create_text(const EqCreate *s, char *b, size_t n) {
     snprintf(b, n, "pending bit %u, state %u (w3 %u), record %s status %u, the copy's state %d, %s body", s->bit, s->st, s->w3, s->rec ? "set" : "none", s->rst, s->hst, s->red ? "reduced" : "full");
 }
 static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     for (int s = 0; s < EN_EQ_N; s++) {
         eq[s] = 0;
         uint64_t held = en_equip_held(eu, s);
@@ -840,7 +840,7 @@ static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
 // again "with the attachment", which failed and left the bow gone in one game for good (research R30 1). A bow takes
 // no fused material in the enemies' placements (research G8 3.1).
 static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[EN_EQ_N], int learn) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     for (int s = 0; s < EN_EQ_N; s++) {
         att[s] = 0, eqs[s] = 0;
         uint64_t ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -880,7 +880,7 @@ int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]
     return n;
 }
 void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N], int8_t shown[EN_EQ_N]) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     for (int s = 0; s < EN_EQ_N; s++) {
         uint64_t h = en_equip_held(eu, s);
         uint8_t vb = 0;
@@ -1980,7 +1980,7 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
 // at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
 // the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none.
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
     uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
     char dn[48] = "";
     return d && !strncmp(coop_actor_name(d, dn, sizeof dn), "SpObj_", 6) ? d : 0;   // (a Zonai device: a fused rock has no on or off)
@@ -1999,7 +1999,7 @@ static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon
 static const uint8_t bg_slot[5] = {0, 1, 5, 4, 6};
 static int boss_gear(const char *name) { return !strncmp(name, "Enemy_DungeonBoss_Zonau", 23) || !strncmp(name, "Enemy_Kohga_Golem", 17); }
 static uint8_t boss_gear_read(uint64_t actor) {   // (the owner)
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     uint8_t out = 0x80, b = 0;
     if (!eu) return 0;
     for (int i = 0; i < 5; i++) if (coop_rd(eu + 0x570 + bg_slot[i] * 0x100ull + 0xf5, &b, 1) && b) out |= (uint8_t)(1 << i);
@@ -2801,7 +2801,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         } else if (key->type == BBT_BOOL) {
             uint8_t is = 0;
             barg = v[0] != 0;
-            if (coop_rd(vals + (uint64_t)ix, &is, 1) && !!is != barg) coop_guest_call(c, MOD_MAIN_BASE + 0xb37cc0, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&barg, 0);
+            if (coop_rd(vals + (uint64_t)ix, &is, 1) && !!is != barg) coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&barg, 0);
         } else {   // (an int: as the game's setter stores it, coop_bb_store)
             int32_t is = 0, w = (int32_t)v[0];
             CoopBbCell cl;
@@ -2829,7 +2829,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // on it. Then, a second on, whether the weapon's link
 // gives that device: three tries 2 s apart, then the by-name remake below takes over again, logged.
 static uint64_t slot0_weapon(uint64_t actor) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     return eu ? coop_link_actor(eu + 0x20) : 0;
 }
 // (the owner, phase 0) what the mirror calls the thing fused to slot 0's weapon
@@ -6246,7 +6246,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
             // it unseen, and its own graphs would not know to show it.
-            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+            uint64_t who[1 + EN_EQ_N * 2], eu = coop_eq_field(actor);
             int nw = 0;
             uint8_t zero = 0;
             who[nw++] = actor;
@@ -6365,7 +6365,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             static const char *const no_eq[] = {"Player", "Npc", "Enemy_", "Animal_", "Horse_", "TBox_", "Dgn", "Miasma", "Armor_"};
             for (size_t j = 0; wn && j < sizeof no_eq / sizeof *no_eq; j++) if (!strncmp(wn, no_eq[j], strlen(no_eq[j]))) wn = NULL;
             if (wn && !eq_slot_takes(k, wn)) wn = NULL;   // (slot 7: an Octorok's thing)
-            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+            uint64_t eu = coop_eq_field(actor);
             uint32_t fr = coop_sess_frame_no();
             // The create's second argument is an equipment kind, not the holder's slot: the game's own node
             // OneShotEquipAndAttachmentByLevelSensor passes 8 for a shield and 7 for a bow (main+0x25237d8, 0x25238d4),
@@ -6481,7 +6481,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // main+0xb5aa84, main+0x619ccc and main+0x896190 (the lifted code's direct calls, tools/coop/callers.py). What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
             // update in that frame as well, the second moves nothing: each state moves once (1 to 2, 2 to done).
             uint8_t pend = atomic_load(&m->eq_pend);
-            uint64_t eu = pend ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0;
+            uint64_t eu = pend ? coop_eq_field(actor) : 0;
             int any = 0, red = 0;
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 EqCreate s;
@@ -6530,7 +6530,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             static _Atomic int said;
             if (!m->dp_have && atomic_load_explicit(&m->seq, memory_order_acquire) != m->dp_mark) {   // (a state shown since it became a copy)
                 m->dp_have = 1, m->dp_seen = w;
-                uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+                uint64_t eu = coop_eq_field(actor);
                 uint16_t here = atomic_load_explicit(&m->dp_here, memory_order_relaxed);
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!((w >> (2 * k + 1)) & 1) || ((here >> (2 * k + 1)) & 1) || !en_equip_held(eu, k)) continue;
@@ -6543,7 +6543,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             else if (m->dp_have && w != m->dp_seen) {
                 uint16_t was = m->dp_seen;
                 m->dp_seen = w;
-                uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+                uint64_t eu = coop_eq_field(actor);
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!(((w ^ was) >> 2 * k) & 3)) continue;
                     int mode = (w >> (2 * k + 1)) & 1 ? 1 : 2;
@@ -6560,7 +6560,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // EquipmentUserRequestSetVisible node, and the draw and put-away write the byte, made by the draw replay
             // above since the seventh survey, by its own Drawn and Sheathed actions before): each write it would have
             // made is logged instead, and check.py's "shown" judges it.
-            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+            uint64_t eu = coop_eq_field(actor);
             int replaced = -1;   // (looked up only once a slot differs)
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 uint8_t want = m->eq_state[k], own = 0;
@@ -6589,7 +6589,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t x3 = m->throw_x3, x4 = m->throw_x4;
             m->throw_drop = 0;
             atomic_store_explicit(&m->throw_due, 0, memory_order_release);
-            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             if (eu && held && dropped) {   // ("A dropped weapon, once": the copy's own falls where its owner's enemy let go)
                 char hn[40] = "";
                 uint64_t r = rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, (uint64_t)slot, x3, x4);
@@ -6612,7 +6612,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // deleted by request, as coop_ctn.c ctn_part_delete asks (a ready actor with its lock object). The owner's
             // dropped thing itself is a world object and the object mirror's.
             if (!(drop >> k & 1)) continue;
-            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             if (!held || !coop_actor_live(held) || !coop_rd_ptr(held + 0x1a8)) continue;
             if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
             char hn[40] = "";
@@ -6683,7 +6683,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 }
             }
             uint8_t want = m->show_hide & 1;   // (its owner's mask alone: its AI's hide is the drawn bit's, "The AI's hide")
-            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+            uint64_t who[1 + EN_EQ_N * 2], eu = coop_eq_field(actor);
             int nw = 0;
             who[nw++] = actor;
             for (int k = 0; eu && k < EN_EQ_N; k++) {
@@ -7124,7 +7124,7 @@ static void grass_drop_test(Cpu *c) {
         if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || (who && a != who) ||
             strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_Octarock", 14))
             continue;
-        uint64_t g = en_equip_held(coop_rd_ptr(coop_actor_comps(a) + 0x230), 7);
+        uint64_t g = en_equip_held(coop_eq_field(a), 7);
         if (!g) continue;
         if (!who) { who = a, first_ns = now; return; }
         if (now - first_ns < (uint64_t)at * SEC) return;
@@ -8088,7 +8088,7 @@ static void en_test_drop(Cpu *c, uint64_t actor) {
     if (k < 0) k = f, seen[k].actor = actor, seen[k].last = now - (int64_t)(period_s * 1e6) + 2000000;   // (each enemy's first 2 s on)
     if (now - seen[k].last < (int64_t)(period_s * 1e6)) return;
     seen[k].last = now;
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!eu || !held) return;
     static __thread _Alignas(16) uint8_t req[0x70];
     memset(req, 0, sizeof req);

@@ -546,7 +546,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
             uint64_t holder = coop_rd_ptr(c->x[1]);
             char hn[16] = "";
             if (holder && coop_char_is_standin(coop_actor_name(holder, hn, sizeof hn))) {
-                uint64_t eq = coop_rd_ptr(coop_actor_comps(holder) + 0x230);
+                uint64_t eq = coop_eq_field(holder);
                 // (one copy a stand-in, put in by the first of its items' calls and taken out by the last: with one a
                 // thread, two of its items placed at once could save and put back each other's copy for good)
                 static struct { uint64_t eq, saved; int n; _Alignas(16) uint8_t copy[0x800]; } held_c[16];

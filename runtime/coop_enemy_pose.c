@@ -437,13 +437,13 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
     // (the push builds the final matrices only for a model marked changed: bit 0 of model+0x240, which the actor's own
     // phase has just cleared; without it the copy kept its own animation's finals. Research R12b 3.A.)
     if (!push) {
-        if (model) ST8(model + 0x240, LD8(model + 0x240) | 1);
+        if (model) coop_model_mark(model);
         return 1;
     }
     float f0[16] = {0}, f1[16] = {0};   // (bone 0's final matrix before and after: how far the put moved the whole model)
     uint64_t wmx = coop_rd_ptr(sk + 0x20);
     if (wmx) coop_rd(wmx, f0, sizeof f0);
-    if (model) ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    if (model) coop_model_push(c, model);
     if (wmx) coop_rd(wmx, f1, sizeof f1);
     {
         static _Atomic int said;
@@ -1828,7 +1828,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     }
     memcpy((void *)(uintptr_t)(r + 8 * 4), m->show_brv, 16 * 4);
     ST32(r, LD32(r) & 0xf0ffffffu);
-    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    coop_model_push(c, model);
     atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
 }
 // ---- An owner's looks, on its copies (the Hinox's upper-body twist: research enemy/gaps/R54, R56) ---------------------
@@ -1979,7 +1979,7 @@ static int look_write(uint64_t a, EnCell *m) {
 static int look_put(Cpu *c, uint64_t a, EnCell *m) {
     uint64_t model = enemy_model(a);
     if (!model || !look_write(a, m)) return 0;
-    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    coop_model_push(c, model);
     return 1;
 }
 // The looks go in at the entry of the phase's own push (en_pose_push), as a streamed pose does: put after the phase,
@@ -2412,8 +2412,7 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     // (the finals cleared first, so a push that did not build them shows as a gap of the whole pose, not as a match:
     // the first version of this test read 0.000 m at every bone of every enemy, which a skipped push would also give)
     memset((void *)(uintptr_t)fins, 0, (size_t)n * 0x40);
-    ST8(model + 0x240, LD8(model + 0x240) | 1);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    coop_model_push(c, model);
     int ok = coop_rd(fins, built, (size_t)n * 0x40);
     memcpy((void *)(uintptr_t)fins, drawn, (size_t)n * 0x40);   // (the drawn finals back: the test changes nothing drawn)
     if (kind == 1) memcpy((void *)(uintptr_t)recs, raw, (size_t)n * 0x60), memcpy((void *)(uintptr_t)(model + 0x1f8), mraw, sizeof mraw);   // (and the owner's own records and model matrix, which the put wrote)
@@ -2867,7 +2866,7 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
     if (d < 0.005f) return;
     memcpy((void *)(uintptr_t)(model + 0x1f8), now, sizeof now);
     memcpy(s->last, now, sizeof now);
-    ST8(model + 0x240, LD8(model + 0x240) | 1);
+    coop_model_mark(model);
     uint32_t n = atomic_fetch_add(&n_mdl_far, 1) + 1;
     char nm[48];
     if (n <= 8 || !(n % 20000))
@@ -2915,7 +2914,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         // copy whose own clip moved nothing that frame was, and its tracked bodies kept older finals. In the fort run
         // build/talus-on12 a third of the Talus copy's frames in its attack had no push, and its deck lagged its owner's
         // by about a second. Nothing in the phase clears the bit before that gate [read])
-        if (lkp.model) ST8(lkp.model + 0x240, LD8(lkp.model + 0x240) | 1);
+        if (lkp.model) coop_model_mark(lkp.model);
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;

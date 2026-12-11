@@ -325,7 +325,7 @@ void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a
     if (!me_ch || channel != me_ch || (id != 0x7691000bu && id != 0x7691000cu)) return;
     if (id == 0x7691000cu) { atomic_fetch_add(&ew_end_n, 1); return; }
     // (the EquipmentUser at [comps+0x230], read without coop_eq_of_actor, which writes its cache: this may be another thread)
-    uint64_t me = me_ch - 0x378, eq = coop_rd_ptr(coop_actor_comps(me) + 0x230);
+    uint64_t me = me_ch - 0x378, eq = coop_eq_field(me);
     uint32_t r = 0;
     if (eq) coop_rd(eq + 0x4614, &r, 4);
     atomic_store(&ew_ratio, (uint8_t)(r > 3 ? 3 : r));
@@ -506,7 +506,7 @@ void ew_standin_tick(Cpu *c, int i) {
     int charge = (w ^ h) & 3, burst = (w ^ h) & 0xc, end = (w ^ h) & 0x30;
     if (s->ew_shot && burst) {
         s->ew_have = (uint8_t)((h & ~0xc) | (w & 0xc));
-        uint64_t eq = coop_rd_ptr(coop_actor_comps(s_actor) + 0x230);   // (the EquipmentUser the grave's ratio query reads)
+        uint64_t eq = coop_eq_field(s_actor);   // (the EquipmentUser the grave's ratio query reads)
         if (eq) ST32(eq + 0x4614, (uint32_t)(w >> 6 & 3));   // (the grave reads its parent's)
         ew_send(c, i, 0x7691000bu);
     } else if (s->ew_shot && end) {

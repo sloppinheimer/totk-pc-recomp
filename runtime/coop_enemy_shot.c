@@ -283,7 +283,7 @@ static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int co
 static void bf_add(uint64_t proj, uint64_t shooter, int copy, const char *bone);   // ("A held shot's bone follow", below)
 // An enemy's equipment: what slot k holds, and what is fused to it (the link at +0xb0 of the weapon's [comps+0x208]).
 static uint64_t held_of(uint64_t enemy, int k, int fused) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(enemy) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t eu = coop_eq_field(enemy), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!fused || !w) return w;
     uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
     return aref ? coop_rd_ptr(aref + 0x40) : 0;
@@ -618,7 +618,7 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
 // arrow it shoots, the fruit its EU's link holds then (the one its prepare woke) and bit 33, and the copy, at each shoot
 // it replays, what its own link holds. check.py pairs them.
 static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), a = eu ? coop_link_actor(eu + 0x15c0) : 0, w = 0;   // (its target link)
+    uint64_t eu = coop_eq_field(actor), a = eu ? coop_link_actor(eu + 0x15c0) : 0, w = 0;   // (its target link)
     *b33 = eu && coop_rd(eu + 0x4600, &w, 8) ? (int)(w >> 33 & 1) : -1;
     if (!a) return "-";
     return coop_actor_name(a, nm, n);
@@ -678,7 +678,7 @@ static _Atomic uint8_t fr_used[64], fr_fly[64];   // (its own shot replayed on i
 static _Atomic uint32_t fr_n;
 static uint32_t fr_key[64]; static int32_t fr_idx[64]; static _Atomic uint8_t fr_say[64];   // (the arrow's record; 1 new to charge_rec, 2 watched by it: "An arrow's charge")
 static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), a = eu ? coop_link_actor(eu + 0x15c0) : 0;   // (its target link)
+    uint64_t eu = coop_eq_field(actor), a = eu ? coop_link_actor(eu + 0x15c0) : 0;   // (its target link)
     if (a < 0x10000) return;
     en_held_add(a, actor);                               // fruit the object sync met first went out as this game's made one, and
                                                          // the owner's game showed a second beside its archer: build/rune2-1201/Lizalfos, 38046.26)
@@ -802,7 +802,7 @@ int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
 // 0 not made (the bare prepare follows)
 static _Atomic uint32_t n_eu_stale;
 static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, uint64_t *ret) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     uint32_t key = 0;
     static _Atomic int said;
     if (!eu || !coop_rd_ptr(eu + 0x1620) || !coop_rd(eu + 0x3ef8, &key, 4) || key != h->key) return 0;
@@ -2424,7 +2424,7 @@ static struct {
 static PlatMutex ch_lk = PLAT_MUTEX_INIT;   // (chq's cells, rings and words; the rest is the copy's own thread's)
 static _Atomic uint32_t n_ch_sent, n_ch_taken, n_ch_drawn, n_ch_full, n_ch_late, n_ch_drop;
 static float charge_of(uint64_t actor) {   // (its EU's rate; 0 none)
-    uint64_t eu = actor > 0x10000 ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0;
+    uint64_t eu = actor > 0x10000 ? coop_eq_field(actor) : 0;
     float r = 0;
     return eu && coop_rd(eu + 0x3f00, &r, 4) && isfinite(r) && r > 0 && r <= 1000 ? r : 0;
 }
@@ -2561,7 +2561,7 @@ static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     plat_mutex_unlock(&ch_lk);
     if (!have) return;
     if (stale) w.st = 0, w.r = 0;
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     if (!eu) return;
     float cur = charge_of(actor);
     if (!w.st) {
@@ -2605,7 +2605,7 @@ static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 }
 // (a change of owner, in both games: the copy taken over, and the enemy become a copy)
 static void charge_drop(Cpu *c, uint64_t actor, const char *why) {
-    uint64_t eu = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0;
+    uint64_t eu = actor ? coop_eq_field(actor) : 0;
     float r = eu ? charge_of(actor) : 0;
     if (r <= 0) return;
     charge_set(c, eu, 0);

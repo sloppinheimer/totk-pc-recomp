@@ -1159,7 +1159,7 @@ static void beh_window_cut(int n, const char *what, double ran_s, double min_s) 
 // Weapon_Shield_107+SpObj_FlameThrower_A_01; without one it is "", as before)
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     if (!eu) return 0;
     const char *plus = strchr(name, '+');
     int nl = plus ? (int)(plus - name) : (int)strlen(name);
@@ -1312,7 +1312,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             // +8 the reference cell, +0x10 the id (written last, -1 empty); valid when the id is not -1, the cell's +0x48 is
             // that id and its actor +0x40 is not in state 7..11; "in hand" is bit 1 of the byte EQ+0x4620+k, set by the draw
             // and cleared by the put-away after the row is filled: a weapon held in its row may not be drawn)
-            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+            uint64_t eu = coop_eq_field(actor);
             for (int s = 0; eu && s < EN_EQ_N; s++) {
                 uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, ea = 0;
                 int32_t id = -1, est = 0;

@@ -441,6 +441,13 @@ uint64_t coop_node_actor(uint64_t node) {
     uint64_t ctrl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0;
     return ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
 }
+// A model marked (its +0x240 bit 0) has its records made into final matrices by its next push (main+0x24cc30,
+// COOP_MODEL_PUSH, which builds none for a model not marked); coop_model_push marks it and pushes now.
+void coop_model_mark(uint64_t model) { ST8(model + 0x240, LD8(model + 0x240) | 1); }
+void coop_model_push(Cpu *c, uint64_t model) {
+    coop_model_mark(model);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
+}
 int coop_actors_teardown(void) {
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
     uint8_t b = 0;

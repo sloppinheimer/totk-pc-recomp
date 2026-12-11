@@ -556,7 +556,7 @@ int coop_mount_own_keep(const En *e) {   // (coop_enemy.c handover: not offered 
 
 // ---- Phase 0: read and send, take and show (coop_enemy_copy.c en_copy_phase0) ---------------------------------------------
 static void tack_read(uint64_t actor, uint32_t t[3]) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     for (int s = 0; s < 3; s++) {
         t[s] = 0;
         uint64_t ln = eu + 0x20 + (uint64_t)(TACK_SLOT0 + s) * 0x18, ref = eu ? coop_rd_ptr(ln + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -1072,7 +1072,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     uint32_t have[3];
     tack_read(actor, have);
     uint32_t fr = coop_sess_frame_no();
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eu = coop_eq_field(actor);
     int flying = 0;
     for (int s = 0; eu && s < 3; s++) flying |= tack_pending(eu, TACK_SLOT0 + s) << s;
     uint8_t body = 0;

@@ -328,7 +328,7 @@ void en_held_rebuild(void) {
             const char *want = cfg_get("TOTK_COOP_EN_TEST_GMC");
             char nm[48] = "";
             if (want && did != a && !strncmp(coop_actor_name(a, nm, sizeof nm), want, strlen(want))) {
-                uint64_t e0 = coop_rd_ptr(coop_actor_comps(a) + 0x230), w[9] = {0};
+                uint64_t e0 = coop_eq_field(a), w[9] = {0};
                 did = a;
                 if (e0) coop_rd(e0 + 0x20, w, sizeof w);
                 rt_log("coop: en: equip: %s equipment user %llx; +0x20: %llx %llx %llx | %llx %llx %llx | %llx %llx %llx", nm, (unsigned long long)e0, (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2],
@@ -337,7 +337,7 @@ void en_held_rebuild(void) {
         }
         if (a > 1) held_shooter(t, by, a, a);
         if (a > 1) held_blocks(t, by, a, NULL);   // (a Flux Construct's blocks: above)
-        if (a <= 1 || !(eu = coop_rd_ptr(coop_actor_comps(a) + 0x230))) continue;
+        if (a <= 1 || !(eu = coop_eq_field(a))) continue;
         // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
         // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
         // in the table past the Link test above, so coop_contact.c's own test is the only one left: tools/coop/held_test.ps1)

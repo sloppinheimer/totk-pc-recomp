@@ -721,7 +721,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x8) + 0x28);
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
-        ST8(model + 0x240, LD8(model + 0x240) | 1);
+        coop_model_mark(model);
     }
     {   // Jitter watch: the puppet's highest body bone (model space, skeleton +0x20, row 3) frame to frame; a jump
         // over 3 cm is logged with what this frame did (whether its body was teleported since, the pose's age).
@@ -1895,7 +1895,7 @@ uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? coop_eq_item(
 // A row that holds no actor by the game's test of a link (coop_gear_row_actor) gives 0, as coop_eq_item does: a row left on a
 // deleted actor would name another actor made at its address (coop_life.c's veto would keep that one off a contraption).
 uint64_t coop_eq_row_ref(uint64_t actor, int row) {
-    uint64_t eq = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
+    uint64_t eq = coop_eq_field(actor);
     return eq && row >= 0 && row < 24 && coop_gear_row_actor(eq, row) ? coop_rd_ptr(eq + COOP_GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
 // The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (coop_eq_item) in an alive actor state (2 to
@@ -1903,7 +1903,7 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
 // in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
 // away for two minutes (coop_check.c, the "sl" entries).
 uint64_t coop_eq_weapon(uint64_t actor) {
-    uint64_t w = coop_eq_item(coop_rd_ptr(coop_actor_comps(actor) + 0x230), 0);
+    uint64_t w = coop_eq_item(coop_eq_field(actor), 0);
     return w && coop_actor_live(w) ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (coop_gear_kind 1), or 0: a stand-in's bow, the
@@ -1954,8 +1954,7 @@ static void shield_place(Cpu *c, Slot *s) {
     uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(sh) + 0x8) + 0x28);
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
-        ST8(model + 0x240, LD8(model + 0x240) | 1);
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
+        coop_model_push(c, model);
     }
     // its physics body too: it wrote the actor's place back to where the body was (surf.txt, 2026-11-05)
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, sh, (uint64_t)(uintptr_t)m, 0, 0);
