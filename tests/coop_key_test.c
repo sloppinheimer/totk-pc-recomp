@@ -20,7 +20,7 @@ int coop_rd(uint64_t a, void *o, int n) {
     return 1;
 }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
-uint64_t coop_actor_hash(uint64_t a) { uint64_t p = coop_rd_ptr(a + 0x370), h = 0; if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0; return h; }
+uint64_t coop_actor_hash(uint64_t a);   // (coop_game.c's, taken out of it by tests/coop_units_check.py)
 uint64_t coop_resident_named(const char *n, uint64_t *ref) { (void)n; *ref = (uint64_t)(uintptr_t)pool; return 1; }
 static int seen_home(uint64_t a, float o[3]) { (void)a; memcpy(o, home_, 12); return have_home; }
 #include "coop_math.h"

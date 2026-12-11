@@ -48,11 +48,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) { (void)c, (void)s, (void)n; 
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 static uint64_t coop_actor_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }   // (as coop_game.h)
-static uint64_t coop_link_actor(uint64_t l) {   // (as coop_game.c)
-    uint64_t r = l ? coop_rd_ptr(l + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    return r && coop_rd(l + 0x10, &id, 4) && id != ~0u && coop_rd(r + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(r + 0x40) : 0;
-}
+uint64_t coop_link_actor(uint64_t l);   // (coop_game.c's, taken out of it by tests/coop_units_check.py)
 void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uintptr_t)a, p, n); }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
 #define COOP_ACTOR_STATE 0x24
