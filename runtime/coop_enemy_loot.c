@@ -50,7 +50,6 @@
 #include "coop_check.h"
 #include "coop_ctn.h"
 #include "coop_enemy_copy.h"
-#include "coop_enemy_fx.h"
 #include "coop_enemy_loot.h"
 #include "coop_ent.h"
 #include "coop_players.h"

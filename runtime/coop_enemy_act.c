@@ -70,13 +70,11 @@
 #include "coop_enemy_act.h"
 #include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
-#include "coop_enemy_pose.h"
 #include "coop_enemy_shot.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
-#include "coop_world.h"
 #define VERB_WAIT 40
 
 

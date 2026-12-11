@@ -48,7 +48,6 @@
 #include "host.h"
 #include "layout.h"
 #include "coop_dragon.h"
-#include "coop_enemy_copy.h"
 #include "coop_enemy_ride.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_shot.h"

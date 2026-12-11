@@ -6,7 +6,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "coop_game.h"
 #include "coop_net.h"
 #include "coop_notices.h"
 #include "coop_gamedata.h"

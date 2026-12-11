@@ -10,7 +10,6 @@
 #include "cfg.h"
 #include "host.h"
 #include "layout.h"
-#include "coop_spawn.h"
 #include "coop_watch_win.h"
 
 uint64_t rt_lifted_function(uintptr_t rip);

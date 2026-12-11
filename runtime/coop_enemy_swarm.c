@@ -47,7 +47,6 @@ enum { HP_GRAB_START = 14, HP_CATCH_WINDOW, HP_START_CATCH, HP_GRAB_LOOP, HP_GRA
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
-#include "coop_ctn.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_swarm.h"
 #include "coop_game.h"

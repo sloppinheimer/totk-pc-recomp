@@ -57,13 +57,11 @@
 #include "coop_ent.h"
 #include "coop_game.h"
 #include "coop_korok.h"
-#include "coop_life.h"
 #include "coop_mount.h"
 #include "coop_notices.h"
 #include "coop_players.h"
 #include "coop_sage.h"
 #include "coop_switch.h"
-#include "coop_world.h"
 
 #define FN_PICK 0x1068608           // (an animation's random selector's pick: "A random pick")
 static int pick_hook(Cpu *c);

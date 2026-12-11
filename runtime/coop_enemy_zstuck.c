@@ -52,7 +52,6 @@
 #include "coop_enemy_act.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_zstuck.h"
-#include "coop_ent_rec.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
 

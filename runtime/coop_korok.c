@@ -58,7 +58,6 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
-#include "coop_enemy_copy.h"
 #include "coop_korok.h"
 #include "coop_notices.h"
 #include "coop_players.h"

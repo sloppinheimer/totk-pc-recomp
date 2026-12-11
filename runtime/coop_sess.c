@@ -22,7 +22,6 @@
 #include "platform/platform.h"
 #include "coop_elem.h"
 #include "coop_enemy.h"
-#include "coop_enemy_fx.h"
 #include "coop_notices.h"
 #include "coop_players.h"
 

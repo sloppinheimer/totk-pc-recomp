@@ -45,7 +45,6 @@
 #include "coop_enemy_shot.h"
 #include "coop_enemy_swarm.h"
 #include "coop_ent.h"
-#include "coop_ent_rec.h"
 #include "coop_game.h"
 #include "coop_korok.h"
 #include "coop_mount.h"

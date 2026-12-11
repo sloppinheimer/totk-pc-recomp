@@ -19,7 +19,6 @@
 #include "coop_test_spawn.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_pose.h"
-#include "coop_enemy_shot.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_players.h"

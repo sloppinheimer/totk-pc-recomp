@@ -21,7 +21,6 @@
 
 #include "coop_math.h"
 #include "cfg.h"
-#include "coop_far.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_notices.h"

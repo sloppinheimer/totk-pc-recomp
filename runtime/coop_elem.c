@@ -30,7 +30,6 @@
 #include "platform/platform.h"
 #include "coop_check.h"
 #include "coop_elem.h"
-#include "coop_enemy_copy.h"
 #include "coop_enemy_shot.h"
 #include "coop_ent.h"
 #include "coop_ent_fuse.h"

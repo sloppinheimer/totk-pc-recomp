@@ -50,14 +50,12 @@
 #include "host.h"
 #include "layout.h"
 #include "coop_enemy.h"
-#include "coop_enemy_copy.h"
 #include "coop_ent_bench.h"
 #include "coop_ent_id.h"
 #include "coop_ent_log.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
-#include "coop_sess.h"
 #include "coop_enemy_held.h"
 
 

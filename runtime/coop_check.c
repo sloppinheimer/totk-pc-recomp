@@ -61,7 +61,6 @@
 #include "coop_enemy_copy.h"
 #include "coop_enemy_flock.h"
 #include "coop_enemy_fx.h"
-#include "coop_enemy_hitfx.h"
 #include "coop_enemy_pose.h"
 #include "coop_enemy_rel.h"
 #include "coop_enemy_shot.h"

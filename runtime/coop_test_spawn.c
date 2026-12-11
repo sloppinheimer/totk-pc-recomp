@@ -14,7 +14,6 @@
 #include "layout.h"
 #include "patches.h"
 #include "platform/platform.h"
-#include "coop_enemy_act.h"
 #include "coop_enemy_act_test.h"
 #include "coop_ent_id.h"
 #include "coop_players.h"
@@ -24,9 +23,7 @@
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_enemy.h"
-#include "coop_enemy_loot.h"
 #include "coop_ent.h"
-#include "coop_world.h"
 
 // The test spawns' places, where spawn made each (a NoGravity cannonball stays there): the move tour reads them.
 static float coop_test_spawn_pt[8][3];

@@ -25,7 +25,6 @@
 #include "coop_enemy_act.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_ride.h"
-#include "coop_enemy_fx.h"
 #include "coop_roll.h"
 #include "coop_enemy_hooks.h"
 #include "coop_enemy_loot.h"

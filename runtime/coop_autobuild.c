@@ -23,7 +23,6 @@
 #include <string.h>
 
 #include "cfg.h"
-#include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_game.h"
 #include "coop_net.h"

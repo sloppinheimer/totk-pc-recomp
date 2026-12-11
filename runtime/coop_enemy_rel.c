@@ -39,7 +39,6 @@
 #include "coop_enemy_act.h"
 #include "coop_enemy_rel.h"
 #include "coop_ent.h"
-#include "coop_ent_rec.h"
 #include "coop_game.h"
 #include "coop_players.h"
 #include "coop_spawn.h"

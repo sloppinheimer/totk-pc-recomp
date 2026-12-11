@@ -48,7 +48,6 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
-#include "coop_enemy_fx.h"
 #include "coop_enemy_loot.h"
 #include "coop_notices.h"
 #include "coop_players.h"

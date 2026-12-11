@@ -29,7 +29,6 @@
 #include "coop_contact.h"
 #include "coop_ctr.h"
 #include "coop_elem.h"
-#include "coop_enemy_act.h"
 #include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_hit.h"
