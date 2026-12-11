@@ -19,6 +19,7 @@ B/totk.log, A/check.jsonl, B/check.jsonl and check.txt. Printed per folder, read
             N waiting", which fills only once a stream's window and its waiting room are full)
 """
 import json, math, re, statistics, sys
+import record
 from pathlib import Path
 
 
@@ -54,10 +55,7 @@ def read_log(p):
 def read_s(p):
     out = []   # (t, me, own link, stand-in or None)
     if not p.exists(): return out
-    for l in p.open(encoding='utf-8', errors='replace'):
-        if not l.startswith('{"k":"s"'): continue
-        try: d = json.loads(l)
-        except ValueError: continue
+    for d in record.rows(p, prefix='{"k":"s"'):
         lk = d.get('links') or []
         if not lk or d.get('world', 0) < 1: continue
         out.append((d['t'], d.get('me'), lk[0], lk[1] if len(lk) > 1 else None))

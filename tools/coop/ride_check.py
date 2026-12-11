@@ -18,6 +18,7 @@ The stand-in's place against its owner's Link is check.py's own (mount_riders_ju
 """
 import bisect
 import json
+import record
 import math
 import re
 import sys
@@ -41,15 +42,7 @@ def short(mid):
 
 
 def frames_of(d):
-    out = []
-    with open(Path(d) / 'check.jsonl', encoding='utf8', errors='replace') as f:
-        for ln in f:
-            if ln.startswith('{"k":"f"') and '"rd":' in ln:
-                try:
-                    out.append(json.loads(ln))
-                except ValueError:
-                    pass   # (the file's last line may be cut)
-    return out
+    return list(record.rows(Path(d) / 'check.jsonl', prefix='{"k":"f"', has='"rd":'))
 
 
 def log_of(lines):

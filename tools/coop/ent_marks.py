@@ -17,6 +17,7 @@ A copy follows its owner's object by the network's delay, so a few centimetres a
 picture; a difference at rest, or one that grows, is the fault.
 """
 import json
+import record
 import math
 import os
 import re
@@ -68,12 +69,7 @@ def read_motion(path):
     out = []
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8-sig', errors='replace') as f:
-        for raw in f:
-            try:
-                out.append(json.loads(raw))
-            except ValueError:
-                pass   # (a line cut short by the game's end)
+    out.extend(record.rows(path, encoding='utf-8-sig'))
     return out
 
 

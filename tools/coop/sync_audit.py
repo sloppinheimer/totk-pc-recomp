@@ -71,6 +71,7 @@ what is not checked here, and exits 1 when there is any. --all prints every occu
 tools/coop/check.py (the mismatch checker).
 """
 import json
+import record
 import math
 import os
 import re
@@ -80,15 +81,7 @@ from collections import Counter, defaultdict
 
 def load(path):
     out = []
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass   # a line cut short when the game was closed
+    out.extend(record.rows(path))
     return out
 
 

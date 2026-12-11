@@ -9,17 +9,11 @@ A pass needs every rule; the limits were set before any record was judged:
 A's place is read between its two samples around each of B's. The first 5 s of following (the load's alignment) and the
 5 s after B starts to follow again (a menu, a load) are not judged. Exit 0 pass, 1 fail, 2 nothing to judge."""
 import bisect, json, math, os, sys
+import record
 
 
 def rd(p):
-    out = []
-    with open(p, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass
-    return out
+    return list(record.rows(p))
 
 
 def main(d):

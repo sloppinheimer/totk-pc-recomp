@@ -14,6 +14,7 @@ The run that asks it (one pair; its question: does game A's bomb, made 1.5 m abo
 then this on both games' records; "coop: contact: e17:" in the log (TOTK_COOP_DEBUG=1, set by run_pair.ps1) says what the blast met.
 """
 import json
+import record
 import re
 import sys
 from pathlib import Path
@@ -36,14 +37,8 @@ def read(d):
             if m and hits:
                 hits[-1] += f' {m[1]} from {m[3]}'
     snaps = []
-    with open(Path(d) / 'check.jsonl', encoding='utf8', errors='replace') as f:
-        for ln in f:
-            if ln.startswith('{"k":"s"'):
-                try:
-                    s = json.loads(ln)
-                except ValueError:
-                    continue
-                snaps.append((s['t'], s['a']))
+    for s in record.rows(Path(d) / 'check.jsonl', prefix='{"k":"s"'):
+        snaps.append((s['t'], s['a']))
     return offs, hits, snaps
 
 

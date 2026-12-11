@@ -14,6 +14,7 @@ that stood there and the other's (a run in which nothing is told has each game's
 Exit 1 with anything found, 2 with nothing to judge.
 """
 import json
+import record
 import re
 import sys
 from pathlib import Path
@@ -32,12 +33,7 @@ def devices(a):
 
 def lines(d):
     out = []
-    with open(Path(d) / 'audit.jsonl', encoding='utf8', errors='replace') as f:
-        for ln in f:
-            try:
-                a = json.loads(ln)
-            except ValueError:
-                continue
+    for a in record.rows(Path(d) / 'audit.jsonl'):
             if 'ents' in a and a.get('me', {}).get('p'):
                 out.append(a)
     return out

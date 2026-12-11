@@ -13,6 +13,7 @@ A drop picked up meanwhile is in no list any more: that is no loss past the firs
 Exit 1 with anything found, 2 when no game left while another went on for 12 s, or none of its drops was shown there.
 """
 import json
+import record
 import sys
 from pathlib import Path
 
@@ -24,15 +25,7 @@ def dist(a, b):
 
 
 def load(d):
-    out = []
-    with open(Path(d) / 'audit.jsonl', encoding='utf8', errors='replace') as f:
-        for ln in f:
-            if ln.startswith('{"t"'):
-                try:
-                    out.append(json.loads(ln))
-                except ValueError:   # (the last line of a game that was closed)
-                    pass
-    return out
+    return list(record.rows(Path(d) / 'audit.jsonl', prefix='{"t"'))
 
 
 def drops(line):

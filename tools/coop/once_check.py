@@ -17,6 +17,7 @@ Judged by what both games recorded, not by what the sync says of itself:
 Exit 1 with anything found, 2 when a record is missing or has no loot and no makes to judge.
 """
 import json
+import record
 import sys
 from pathlib import Path
 
@@ -28,13 +29,7 @@ def dist(a, b):
 
 
 def lines(p, want):
-    with open(p, encoding='utf8', errors='replace') as f:
-        for ln in f:
-            if want(ln):
-                try:
-                    yield json.loads(ln)
-                except ValueError:   # (the last line of a game that was closed)
-                    pass
+    yield from record.rows(p, keep=want)
 
 
 class Game:
