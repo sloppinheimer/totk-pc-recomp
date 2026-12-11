@@ -488,7 +488,8 @@ int coop_mount_other_rider(const En *e) {
     int ps = coop_sess_peer(rk[i].who - 1);   // (its game gone or in a load: its Link is off)
     return ps != COOP_SESS_LOADING && ps != COOP_SESS_GONE ? rk[i].who : 0;
 }
-// (coop_enemy.c en_apply_owner, before the owner is set and before coop_mount_forget)
+// (coop_enemy.c en_apply_owner, before the owner is set: its last rider kept, then the entry's and its cell's ride let go,
+// coop_mount_forget, which clears what the keep reads)
 void coop_mount_owner_changes(const En *e, uint64_t owner) {
     int i = (int)(e - en_tab);
     if (mt_have[i]) {
@@ -497,6 +498,7 @@ void coop_mount_owner_changes(const En *e, uint64_t owner) {
     }
     uint64_t me = coop_ctr_me();
     if (e->owner == me && owner != me && sit.i == i && enid_eq(sit.id, e->id) && sit.est && !sit.used) sit.back = 1;
+    coop_mount_forget(i, e->cell);   // (the cell's shown ride too)
 }
 
 // ---- A player's own horse (research: side-session notes horse-overrides-whistle.md, 2026-11-25) ---------------------------
@@ -1127,12 +1129,18 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
 // (an offset stated in the seat bone's frame, sbone set, is not one in the mount's: when this game does not place by the
 // bone the last place made here is held; the lead's
 // review of claude/merge-gloom)
+// The entry another game states that player on, a copy here with a cell (-1 none)
+static int ridden_by(int net_id) {
+    for (int i = 0; i < EN_N; i++)
+        if (mt_have[i] && mt[i].rider == 1 + net_id && en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner != coop_ctr_me()) return i;
+    return -1;
+}
 static float place_last[COOP_MAX_PLAYERS + 1][3];
 static uint8_t place_have[COOP_MAX_PLAYERS + 1];
 int coop_mount_place(int net_id, float out[3]) {
     if (net_id < 0 || net_id > COOP_MAX_PLAYERS) return 0;
-    for (int i = 0; i < EN_N; i++) {
-        if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
+    int i = ridden_by(net_id);
+    if (i >= 0) {
         EnCell *m = &en_map[en_tab[i].cell];
         float pos[3], q[4];
         int on = 0;
@@ -1186,8 +1194,8 @@ int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
 // The actor of this game's copy of the mount another game states that player on (the checker's riders, coop_check.c), 0 none.
 uint64_t coop_mount_rides(int net_id) {
     if (net_id < 0) return 0;
-    for (int i = 0; i < EN_N; i++)
-        if (mt_have[i] && mt[i].rider == 1 + net_id && en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner != coop_ctr_me()) return en_tab[i].actor;
+    int i = ridden_by(net_id);
+    if (i >= 0) return en_tab[i].actor;
     return 0;
 }
 // The whole matrix of a remote rider's stand-in seated on this game's copy of its mount: that copy's seat bone as drawn
@@ -1209,8 +1217,8 @@ static float seat_far(const char *name) { return !strncmp(name, "Enemy_LikeLike"
 static _Atomic uint32_t n_seat_far;
 int coop_mount_seat(int net_id, float out[12]) {
     if (net_id < 0) return 0;
-    for (int i = 0; i < EN_N; i++) {
-        if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
+    int i = ridden_by(net_id);
+    if (i >= 0) {
         MMount mmv;
         seat_mount(i, &mmv);   // (the rider's place in its seat bone at the copy's pose instant)
         const MMount *mm = &mmv;

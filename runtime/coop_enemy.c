@@ -907,8 +907,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
             rt_log("coop: en: own: %s %016llx claimed here as a part of %s %016llx and taken by another game within 2 s: not claimed as a part for 30 s (%u times so far)",
                    e->name, (unsigned long long)e->id.a, pk >= 0 && en_tab[pk].used ? en_tab[pk].name : "?", pk >= 0 && en_tab[pk].used ? (unsigned long long)en_tab[pk].id.a : 0ull, n_part_back);
     }
-    coop_mount_owner_changes(e, owner);   // (who sits on it outlives the change: coop_mount.c "One rider, one owner")
-    coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
+    coop_mount_owner_changes(e, owner);   // (who sits on it outlives the change, and its ride is let go: coop_mount.c "One rider, one owner")
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
