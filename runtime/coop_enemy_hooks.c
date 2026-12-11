@@ -11,6 +11,7 @@
 #include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"
+#include "coop_roll.h"
 #include "coop_enemy_hitfx.h"
 #include "coop_enemy_hooks.h"
 #include "coop_enemy_placed.h"
@@ -47,9 +48,9 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x260327c) { return en_two_camdir_hook(c); }   // (QueryCameraGetCameraWorldDirectionVector: the same)
     if (off == 0x1866bf4) { return en_two_adopt_hook(c); }   // (the battle switch's adopter: a player not the owner's choice refused, coop_enemy_copy.c "One owner, two targets")
     if (off == 0xd3438c) { return coop_sage_follow_hook(c); }   // (OneShotAddFollowPlayer's calc: a Sage copy not registered, coop_sage.c)
-    if (off == 0x62a574) { return coop_star_roll_hook(c); }   // (the world star object's roll: the test hook's star only, coop_enemy_fx.c "The shooting stars")
+    if (off == 0x62a574) { return coop_star_roll_hook(c); }   // (the world star object's roll: the test hook's star only, coop_roll.c "The shooting stars")
     if (off == 0x21c29c8) { return coop_star_choose_hook(c); }   // (the star's place chooser: held while a lower-id game drops stars for both)
-    if (off == 0xd58560) { return coop_sky_mgr_hook(c); }   // (JunkBoxMgr's update: its sky drop held while a lower-id game drops for both, coop_enemy_fx.c "The sky drops")
+    if (off == 0xd58560) { return coop_sky_mgr_hook(c); }   // (JunkBoxMgr's update: its sky drop held while a lower-id game drops for both, coop_roll.c "The sky drops")
     if (off == 0x2a1ba4) { return en_horse_model_hook(c); }   // (a horse copy's slope fit in its model phase, run with its slot-0 stop refused: coop_enemy_copy.c)
     if (off == 0xb008e8) { return en_horse_stop_hook(c); }   // (a slot's clip ended: refused only for that stop inside a horse copy's fit, coop_enemy_copy.c; every other call runs)
     if (off == 0x4be790) { return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)

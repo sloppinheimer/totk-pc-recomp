@@ -40,7 +40,7 @@ a make for it.
 The Black Moblin that caught and threw at the same moment (its Moriblin_Catch and Moriblin_Throw events, 62618.8 to
 62626.5) threw a Bokoblin_Junior, which the lift sync logged. It is not the block.
 
-## What changes (coop_enemy_fx.c, "The sky drops")
+## What changes (coop_roll.c, "The sky drops")
 
 This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the others get its block.
 
@@ -211,7 +211,7 @@ the star is still sent after a minute with both Links far: `-Wait 180` asks it (
 unload (LoadRadius 100100); the tower node (main+0x2455a08) ends it after 90 s with no ground found (a ray of 50 m that grows 0.5 m a
 frame, else the terrain's own height there, main+0x1f13eb8), after 90 s of something over it with the Link within 350 m, or at day's end.
 
-**What changes** (coop_enemy_fx.c, "The shooting stars"):
+**What changes** (coop_roll.c, "The shooting stars"):
 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
    (`COOP_CTR_HB_STAR`) stands within 600 m (xz) and its game runs (fresh heartbeat, not loading or paused). That is the
    chooser's own "no star this time". The guard: after 3 held rolls with no other game's star come by the mirror, the

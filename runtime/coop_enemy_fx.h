@@ -44,16 +44,6 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m);
 void en_fx_phase0(Cpu *c);
 void en_fx_owned(uint64_t actor, EnCell *m);
 void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m);
-int en_roll_confirm(Cpu *c);
-void coop_enemy_roll_create(Cpu *c);
-void coop_sky_copy_came(void);
-int coop_sky_mgr_hook(Cpu *c);
-void coop_sky_create(Cpu *c);
-// the stars' sync: these reaches only while it is on
-void coop_star_copy_came(void);
-int coop_star_roll_hook(Cpu *c);
-int coop_star_choose_hook(Cpu *c);
-void coop_star_create(Cpu *c);
 int en_fx_hook(Cpu *c, uint64_t off);
 void en_jav_sweep(Cpu *c);
 int en_jav_held(uint64_t client);

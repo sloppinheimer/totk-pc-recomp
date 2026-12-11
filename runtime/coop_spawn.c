@@ -25,6 +25,7 @@
 #include "coop_enemy_act.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"
+#include "coop_roll.h"
 #include "coop_enemy_hooks.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_physfx.h"
@@ -627,9 +628,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // entry comes back here, and each drop item was noted twice; code review, 2026-11-17)
         static __thread int depth;
         if (!depth) { coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
-        if (!depth) { coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
-        if (!depth) { coop_sky_create(c); }   // coop_enemy_fx.c: a block this game's sky drops make
-        if (!depth) { coop_star_create(c); }   // coop_enemy_fx.c: a shooting star this game's world makes
+        if (!depth) { coop_enemy_roll_create(c); }   // coop_roll.c: an item this game's auto placement makes
+        if (!depth) { coop_sky_create(c); }   // coop_roll.c: a block this game's sky drops make
+        if (!depth) { coop_star_create(c); }   // coop_roll.c: a shooting star this game's world makes
         depth++;
         int ran = coop_ent_hook(c, addr);
         depth--;

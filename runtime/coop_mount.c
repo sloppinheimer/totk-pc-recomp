@@ -85,7 +85,7 @@ int coop_is_horse_name(const char *nm) {
 // 2026-11-25: herons, little birds, fish), inside
 // the animals' budget. Every actor of the
 // classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
-// the area-made ones then go under the one roll (coop_enemy_fx.c roll_kind takes what the spawn sync announces), so one
+// the area-made ones then go under the one roll (coop_roll.c roll_kind takes what the spawn sync announces), so one
 // game rolls them. Since 2026-11-25 (the lead's word: all animals synced) also the insects, taken into the enemy table
 // only within AN_INSECT_M of a Link (coop_enemy.c, the cell's admission; 1,973 are placed, research animals/B Q6, more
 // than its EN_N entries hold where they gather), and the bird swarms (Animal_*_Swarm: one actor of up to 100 members,

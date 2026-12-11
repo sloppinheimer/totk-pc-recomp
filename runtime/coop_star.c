@@ -1,5 +1,5 @@
 // Co-op: a shooting star that has landed, and its Star Fragment, for every player (docs/coop/sky-drops.md "Shooting stars").
-// The star itself (one game rolls it, the others hold theirs, its copy) is coop_enemy_fx.c "The shooting stars".
+// The star itself (one game rolls it, the others hold theirs, its copy) is coop_roll.c "The shooting stars".
 //
 // What the game does [read: Ghidra and the code of 1.4.3, 2026-11-30]:
 // - The star object O = [world+0x230] (the roll's x0, main+0x62a574) has the stage of its star at +9 (1 flying; 2, 3, 4

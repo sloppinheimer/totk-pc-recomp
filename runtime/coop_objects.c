@@ -30,6 +30,7 @@
 #include "coop_enemy_carry.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"
+#include "coop_roll.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_rel.h"
 #include "coop_enemy_shot.h"
@@ -99,7 +100,7 @@ int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piec
 // "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
 // build\net-stop). said_why: the reason it was not sent, said once.
 #define LOOT_SEND_M 100.0f
-// A sky drop's block (coop_enemy_fx.c "The sky drops"), and a shooting star ("The shooting stars"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
+// A sky drop's block (coop_roll.c "The sky drops"), and a shooting star ("The shooting stars"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
 // SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
 // mid-fall near the ground.
 #define SKY_SEND_M 800.0f   // (STAR_SEND_M, a shooting star's alone, is at the far rule below)
@@ -1041,7 +1042,7 @@ void arrow_copies(Cpu *c, Slot *s) {
                 static int said;
                 if (MIRS(s)[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name);
                 coop_census_maker(MIRS(s)[k].actor, 1);   // (the census: the mirror's copy, coop_check.c)
-                if (MIRS(s)[k].actor && !strncmp(MIRS(s)[k].name, "Obj_SkyFallenBox", 16)) { coop_sky_copy_came(); }   // (coop_enemy_fx.c: the hold's guard)
+                if (MIRS(s)[k].actor && !strncmp(MIRS(s)[k].name, "Obj_SkyFallenBox", 16)) { coop_sky_copy_came(); }   // (coop_roll.c: the hold's guard)
                 if (MIRS(s)[k].actor && !strcmp(MIRS(s)[k].name, "FldObj_ShootingStar")) { coop_star_copy_came(); }   // (the same, for the stars)
                 if (MIRS(s)[k].actor && coop_chest_name(MIRS(s)[k].name)) coop_chest_copy_made(slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].actor);
             }
@@ -2387,7 +2388,7 @@ int obj_finite(const CoopObj *o) {
     return 1;
 }
 int coop_obj_name_sent(const char *nm) { return !prop_skip(nm); }   // a made object of this name is sent to the others (coop_enemy_loot.c "A drop once")
-// A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
+// A name the object mirror sends as a made object (not prop_skip): coop_roll.c's one roll holds and notes only these.
 int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
 // Whether an actor is another player's object here: a placed object this game forces to another game's report
 // (props_receive, is_driven), or the copy of an object another player made (a mirror slot, copy_of). The contact

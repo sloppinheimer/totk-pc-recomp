@@ -685,7 +685,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         if (deep) return 0;
         {   // A shooting star the object mirror made here as another game's copy dies at its landing as its owner's does,
             // and its death drops a Star Fragment (its drop table, 100 %): not made here, so this game has the owner's
-            // fragment only, sent as its drop (coop_enemy_fx.c "The shooting stars").
+            // fragment only, sent as its drop (coop_roll.c "The shooting stars").
             uint64_t d = c->x[1];
             char dn[40];
             int own = 0;

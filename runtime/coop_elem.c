@@ -414,7 +414,7 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 // without a target actor); both call the strike main+0x21c43b4, from main+0x21c3fd8 and main+0x21c40cc [read: research
 // elements/E3-lightning-weather-areas.md 1a, 1c]. Each game sent its own and showed the other's, so two players in one
 // storm saw both rolls (the tester's play of 2026-11-22, build/sessions/20261122-204837: 5 and 4 strikes in 43 s, all 9
-// in both games). Now, as the sky drops are rolled once (coop_enemy_fx.c "The sky drops"):
+// in both games). Now, as the sky drops are rolled once (coop_roll.c "The sky drops"):
 // 1. The hold: a strike whose caller is one of the storm's two (the strike's return address main+0x21c3fdc or
 //    main+0x21c40d0; arrows and nodes come by the chemical component's request through main+0x21c4358, which tail-calls
 //    the strike with its own caller's return address, so they stay each game's own) is not made here while a lower-id

@@ -39,6 +39,7 @@
 #include "coop_enemy_copy.h"
 #include "coop_enemy_flock.h"
 #include "coop_enemy_fx.h"
+#include "coop_roll.h"
 #include "coop_enemy_hit.h"
 #include "coop_enemy_hitfx.h"
 #include "coop_enemy_loot.h"
@@ -5082,7 +5083,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x24f40d0: { return en_holdkid_hook(c, 0); }   // coop_enemy_rel.c: an owner's holder child made, carried
     case 0x24f30fc: { return en_holdkid_hook(c, 1); }   // coop_enemy_rel.c: and its delete
     case 0x25aafec: case 0x25216a4: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { return en_fx_hook(c, off); }   // coop_enemy_fx.c
-    case 0x53c7f0: { return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_enemy_fx.c)
+    case 0x53c7f0: { return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_roll.c)
     case 0xd7ff68: { return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
     case 0x21cd650: { en_moon_local(); return 0; }   // the blood moon begins here (coop_enemy.c)
     case 0x1c78060: case 0x1b738e4: case 0x1b73be4: case 0xb28394: { return en_loot_hook(c, off); }   // coop_enemy_loot.c

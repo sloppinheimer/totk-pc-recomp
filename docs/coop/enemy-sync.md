@@ -27,7 +27,8 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_enemy_copy.c` | The copy switch (`en_copy_hook`), placing and animating copies (`en_copy_precalc`), STATE both ways (`en_copy_phase0`), equipment, AI memory, attention, the brain hold. |
 | `runtime/coop_enemy_hit.c` | Life, hits, death, tombstones, the outcome of a copy's blow on this game's Link. |
 | `runtime/coop_enemy_shot.c` | Shots (prepare and shoot replayed on the copy), a Shooter put to sleep, the "foreign address" log. |
-| `runtime/coop_enemy_fx.c` | Effects started by AI nodes, magic weather, a weapon picked up, the ambient-spawn veto. |
+| `runtime/coop_enemy_fx.c` | Effects started by AI nodes, magic weather, a weapon picked up. |
+| `runtime/coop_roll.c` | The one roll of the ambient spawns, the sky drops and the shooting stars, made once for players together. |
 | `runtime/coop_enemy_arm.c` | Attacks armed by AI nodes. |
 | `runtime/coop_enemy_pose.c` | Ragdoll poses sent as bones. |
 | `runtime/coop_enemy_zstuck.c` | A Gibdo's stuck arrows and weapon, stated by its owner and made or taken over on its copies (ENM_ZSTUCK); its owner says which slots are empty too, and a new owner gives up its own roll there; each entry knows its Gibdo by address and id (actor +0x10). |
@@ -599,7 +600,7 @@ it.
 
 A game's auto placement makes no member of a record whose point is within that record's own make radius (rec+0x14,
 xz, and 150 m in height) of a lower-id player's Link: that game rolls there (the confirm step main+0x53c7f0,
-`coop_enemy_fx.c en_roll_confirm`). Only names another game gets are held: the spawn sync's, and the items the object
+`coop_roll.c en_roll_confirm`). Only names another game gets are held: the spawn sync's, and the items the object
 mirror announces, which are noted at their create (`coop_enemy_roll_create`, `coop_enemy_loot.c`
 coop_enemy_loot_note_auto) and sent as this game's made objects. Wild horse herds are made in one game only
 (`coop_mount.c coop_mount_herd_hook`).

@@ -1077,7 +1077,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         float p[3];
         int32_t st = 0;
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
-        // (a sky drop's block, coop_enemy_fx.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
+        // (a sky drop's block, coop_roll.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
         // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
         // (a shooting star, which only a star makes, by its name; a Star Fragment only when the mirror's take gave it, so
         // an ordinary Item_Ore_J lying 150 to 1500 m off is not noted: the lead's review of d0b018f00)
