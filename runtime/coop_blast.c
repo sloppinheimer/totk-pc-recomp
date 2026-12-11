@@ -149,7 +149,7 @@ void blast_tick(Cpu *c) {
             // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
             // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
             if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
-            else if (!strcmp(bmk[k].name, "Obj_CannonBall_A_01")) {   // ("A cannon's ball", below)
+            else if (!strcmp(bmk[k].name, CANNON_BALL)) {   // (coop_objects.c, own_ball)
                 static const float none[3] = {NAN, NAN, NAN};
                 uint64_t t = coop_actor_comps(bmk[k].actor), ch = t ? coop_rd_ptr(t + 0x180) : 0;
                 if (ch) coop_guest_call(c, MOD_MAIN_BASE + 0x1b34b0c, ch, 2, 0xffffffffull, (uint64_t)(uintptr_t)none);

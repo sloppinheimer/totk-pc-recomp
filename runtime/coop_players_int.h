@@ -172,8 +172,6 @@ typedef struct { const char *name; float p[3], best; uint64_t actor; } TargetNea
 #define KIND_NAMES 0x366f8b0
 #define COLUMN_DATA 0x2bfaf12
 #define GLOG_MSG_N 8   // (one message: COOP_CTR_PAYLOAD)
-#define CANNON_BALL "Obj_CannonBall_A_01"
-// A cannon's ball goes the same way: a ball shot by a cannon fused to this Link's gear, or by one of a build this game runs, is in
 // ---- Two games and one placed thing (a barrel, a crate, a boulder: every game has its own, its key alike). ----------------
 // The game whose Link moved it states it (props[].touched) while it has it loaded and any Link is within 20 m, at rest too.
 //   - Stated by two, the one in which it moves now has it: a thing one player moved and left could not be lifted or pushed by

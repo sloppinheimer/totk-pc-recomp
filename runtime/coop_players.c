@@ -656,7 +656,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     in = 0;
     {   // the physics body's own position (main+0x45ce70's [[actor+0x228]+0x50]+0x20 -> +0x150; its mLastTransform at
         // +0x98, 3x4 rows, main+0x25a91c), for snap's distance check
-        uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+        uint64_t body = coop_main_body(actor);
         float bm[12];
         if (body && coop_rd(body + 0x98, bm, sizeof bm)) {
             s->body_pos[0] = bm[3], s->body_pos[1] = bm[7], s->body_pos[2] = bm[11], s->have_body = 1;
@@ -2163,8 +2163,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
             rt_log("coop: test: fanset: arrow %llx", (unsigned long long)arrow);
         }
         if (ast == 2 && av++ < 6) {
-            uint64_t phys = coop_rd_ptr(coop_actor_comps(arrow) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
-            uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+            uint64_t body = coop_main_body(arrow);
             _Alignas(16) float v[4] = {0, 0, -30, 0};
             if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
             float q[3] = {0};
@@ -2759,9 +2758,8 @@ void coop_players_tick(Cpu *c) {
             }
         }
         coop_chars_seen(id, st.character[sizeof st.character - 1] ? "" : st.character, st.char_mod);
-        int32_t ast = 0;   // (a live actor: one going away, or another at its address, gets no call; code review)
-        if (s->state == LIVE && s->actor && age < COOP_STATE_FRESH_NS && coop_rd(s->actor + COOP_ACTOR_STATE, &ast, 4) &&
-            ast >= 2 && ast <= 6 && coop_actor_named(s->actor, s->standin[0] ? s->standin : "PlayerPuppet")) {   // (the name too: another actor at a freed one's address)
+        // (a live actor: one going away, or another at its address, gets no call; code review)
+        if (s->state == LIVE && s->actor && age < COOP_STATE_FRESH_NS && coop_actor_live(s->actor) && coop_actor_named(s->actor, s->standin[0] ? s->standin : "PlayerPuppet")) {   // (the name too: another actor at a freed one's address)
             static uint64_t y_was[COOP_MAX_PLAYERS];   // its owner's attack button down: logged (the suite's tour case)
             uint64_t y_now = st.buttons >> 3 & 1;
             if (y_now && !y_was[s - slots]) {
@@ -3031,7 +3029,7 @@ void coop_players_tick(Cpu *c) {
             // main+0xae4300 from 1.2.1's 0xe8be30, the same code; TotK Online does it, read for behaviour only), so
             // the physics does not push it about.
             if (s->state == LIVE && s->actor) {
-                uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(s->actor) + 0x50) + 0x20) + 0x150);
+                uint64_t body = coop_main_body(s->actor);
                 if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_holds_standin(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")

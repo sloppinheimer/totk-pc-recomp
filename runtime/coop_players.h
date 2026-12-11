@@ -7,6 +7,8 @@
 #include "cpu.h"
 #include <stddef.h>
 
+#define CANNON_BALL "Obj_CannonBall_A_01"   // a cannon's ball (coop_objects.c own_ball, coop_blast.c)
+
 // ---- name tags over the other players' Links (drawn by ui/coop_tags.cpp with the overlay).
 // The camera: PlayerCamera's position is the eye, its rotation's columns right, up and back (it looks along -Z);
 // the vertical field of view is TOTK_COOP_TAG_FOV degrees (50 until it is found in the game).
