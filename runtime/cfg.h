@@ -23,6 +23,8 @@ unsigned cfg_version(void);
 int cfg_from_env(const char *name);
 // 1 when the player set name (the environment or totk.ini), 0 when cfg_get gives a device profile's default or NULL.
 int cfg_is_set(const char *name);
+// An on/off setting turned off: 1 when cfg_get gives "0" or "off", 0 otherwise (unset is on).
+int cfg_off(const char *name);
 // The folder size of w x h's shape (cfg.c SHAPED: the closest aspect ratio within 1%, the first of equal ones), the
 // one romfs-patches-<w>x<h> the setup writes for it. 0 for 16:9 and for a shape without a UI layout.
 int cfg_shape_size(unsigned w, unsigned h, unsigned out[2]);

@@ -384,6 +384,7 @@ static uint32_t enemy_of(int cell, uint64_t a, char *nm, size_t n) {
 }
 
 // Every live enemy here, refreshed each world tick (dup_count): coop_enemy_within, and the spawn sync's scan.
+#define COOP_WORLD_ENEMIES_MAX 512
 static uint64_t coop_world_enemies[COOP_WORLD_ENEMIES_MAX];
 static int coop_world_n_enemies;
 int coop_world_enemy_n(void) { return coop_world_n_enemies; }

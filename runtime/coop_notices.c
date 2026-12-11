@@ -60,11 +60,10 @@
 #include "coop_sess.h"
 #include "coop_world.h"
 #include "coop_enemy_held.h"
-#include "coop_markers.h"
 
 
 int coop_notices_on(void) {
-    return !coop_setting_off("TOTK_COOP_NOTICES");
+    return !cfg_off("TOTK_COOP_NOTICES");
 }
 
 // ---- the notices shown

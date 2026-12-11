@@ -7,7 +7,6 @@
 #include <math.h>
 #include <float.h>
 #include <stdio.h>
-#include <string.h>
 
 #include "imgui.h"
 #include "coop_colour.h"
@@ -26,7 +25,7 @@ static_assert(sizeof(ImDrawVert) == sizeof(VkTagVert) && sizeof(ImDrawIdx) == 2,
 
 // Something to draw: a session with others in it.
 extern "C" bool coop_tags_wanted(void) {
-    if (coop_setting_off("TOTK_COOP_TAGS")) return false;
+    if (cfg_off("TOTK_COOP_TAGS")) return false;
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     return *coop_net_target() && coop_net_players(ids, names, COOP_MAX_PLAYERS) > 0;

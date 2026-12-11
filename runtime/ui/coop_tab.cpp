@@ -20,7 +20,6 @@ extern "C" {
 #include "platform/platform.h"
 #include "coop_relay.h"
 #include "coop_upnp.h"
-#include "coop_markers.h"
 void menu_page_modal(bool on);   // ui/menu.cpp: B and the tab keys stay with the keyboard while it is open
 }
 
@@ -348,7 +347,7 @@ extern "C" void tab_coop(float scale) {
         if (!g_addr[0] && ImGui::GetTime() - need_at < 4) opt_text(UI_MENU_COOP_JOIN_NEED);
     }
     // Show player names (coop_tags; drawn by ui/coop_tags.cpp): on unless set to off.
-    bool tags_on = !coop_setting_off("TOTK_COOP_TAGS");
+    bool tags_on = !cfg_off("TOTK_COOP_TAGS");
     if (opt_toggle_text("##coop_tags", menu_text(UI_MENU_COOP_TAGS), menu_text(UI_MENU_COOP_TAGS_DESC), tags_on)) {
         cfg_set("TOTK_COOP_TAGS", tags_on ? "off" : "on");
         opt_save_soon();

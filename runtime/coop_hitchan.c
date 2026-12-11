@@ -15,6 +15,11 @@
 #include "coop_spawn_sync.h"
 #include "coop_switch.h"
 
+// The packets this channel carries fit one HIT packet
+_Static_assert(sizeof(GroundPacket) <= COOP_HIT_MAX, "GroundPacket fits a HIT packet");
+_Static_assert(sizeof(WavePacket) <= COOP_HIT_MAX, "WavePacket fits a HIT packet");
+_Static_assert(sizeof(SpawnPacket) <= COOP_HIT_MAX, "SpawnPacket fits a HIT packet");
+
 
 // Once a frame while another player is in the session (coop_world.c peer_tick): each packet to its sync.
 void coop_hitchan_tick(Cpu *c) {

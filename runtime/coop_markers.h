@@ -15,8 +15,6 @@ extern "C" {
 int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v);
 void coop_markers_screen(uint64_t screen);
 int coop_markers_on(void);
-// An overlay's on/off setting (TOTK_COOP_MARKERS, _TAGS, _NOTICES): off when set to "0" or "off", on otherwise.
-int coop_setting_off(const char *name);
 int coop_markers_my_layer(void);
 int coop_markers_map_open(void);
 

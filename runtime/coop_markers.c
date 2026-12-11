@@ -66,11 +66,7 @@ void coop_markers_screen(uint64_t screen) {
     if (was != screen) rt_log("coop: markers: the map screen was set up (%#llx)", (unsigned long long)screen);
 }
 
-int coop_setting_off(const char *name) {
-    const char *v = cfg_get(name);
-    return v && (!strcmp(v, "0") || !strcmp(v, "off"));
-}
-int coop_markers_on(void) { return !coop_setting_off("TOTK_COOP_MARKERS"); }
+int coop_markers_on(void) { return !cfg_off("TOTK_COOP_MARKERS"); }
 
 static int name_is(uint64_t pane, const char *name) {
     char b[25];

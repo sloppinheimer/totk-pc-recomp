@@ -468,6 +468,10 @@ const char *cfg_get(const char *name) {
 
 // Whether name's value comes from the player (the environment or totk.ini), not a profile or the table.
 int cfg_is_set(const char *name) { return raw_get(name) != NULL; }
+int cfg_off(const char *name) {
+    const char *v = cfg_get(name);
+    return v && (!strcmp(v, "0") || !strcmp(v, "off"));
+}
 
 unsigned cfg_version(void) { return __atomic_load_n(&version, __ATOMIC_ACQUIRE); }
 
