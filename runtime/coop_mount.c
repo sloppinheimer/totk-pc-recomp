@@ -81,7 +81,7 @@ static int seatable_enemy(const char *nm) { return nm && ((!strncmp(nm, "Enemy_L
 int coop_is_horse_name(const char *nm) {
     return nm && !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
-// Birds and fish, as one animal each in every game (PLAN.md "Animals: one world", design item 1; the lead's queue of
+// Birds and fish, as one animal each in every game (history/PLAN.md "Animals: one world", design item 1; the lead's queue of
 // 2026-11-25: herons, little birds, fish), inside
 // the animals' budget. Every actor of the
 // classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
@@ -444,7 +444,7 @@ int coop_mount_ridden(const En *e) {
 int coop_mount_claim(const En *e) {
     if (e->cell < 0) return 0;
     // (a Gloom hand this game's Link sits on is its owner's hold, the Link put there by that owner's word: gate D of
-    // PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
+    // history/PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
     if (en_is_gloom_hand(e->name)) return 0;
     int i = (int)(e - en_tab);
     uint8_t who = sitter_of(e->actor, NULL, NULL);

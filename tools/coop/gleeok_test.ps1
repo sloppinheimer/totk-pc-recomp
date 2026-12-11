@@ -1,4 +1,4 @@
-# The King Gleeok test (docs/coop/PLAN.md, "A fight's owner held steady"): both Links at the Drake_Mix place (Depths F-1,
+# The King Gleeok test (docs/coop/history/PLAN.md, "A fight's owner held steady"): both Links at the Drake_Mix place (Depths F-1,
 # tools\coop\survey_places.ps1) strike the King Gleeok for five minutes, each game pausing twice (tools\coop\gleeok_a.txt,
 # gleeok_b.txt). tools\coop\gleeok_check.py judges the changes of owner, the offers' attack state and the blows.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\gleeok_test.ps1 [-Keep build\gleeok-x]

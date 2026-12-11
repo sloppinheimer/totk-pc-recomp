@@ -1,4 +1,4 @@
-// Co-op: what an enemy drives (PLAN.md "What an enemy carries or drives").
+// Co-op: what an enemy drives (history/PLAN.md "What an enemy carries or drives").
 //
 // A Yiga rider sits at the ControlStick of a built vehicle: its Rider component ([comps+0x410]) holds the ridable
 // (rider+0x28 a reference, its actor at +0x40, valid while rider+0x38 is 1 and the ids at rider+0x30 and ref+0x48 agree,
@@ -86,7 +86,7 @@ static uint64_t ridden_by(uint64_t enemy) {
     if (!a || synced_enemy(a)) return 0;
     return a;
 }
-// What the enemy's Lifter holds, 0 none (PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
+// What the enemy's Lifter holds, 0 none (history/PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
 // is [comps+0x308] (a Moblin's, coop_enemy_copy.c lift_let_go; the same component slot for every enemy [guess]), its
 // phase +0x98 (2 lifting, 3 holding), and its held reference an actor link at +0xc8: the actor's id at +0xc8 (its
 // +0x3f0), the link's holder at +0xd8 and the id it was made with at +0xe0, valid while the holder's +0x48 is that id;
@@ -429,7 +429,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             coop_actors_all(key_scan_fn, &ks);
         }
         // (after the scan: a part it finds was noted a frame late, so the test above dropped it as another actor and the next scan
-        // found it again a second on. Between, nothing moved it: a barrel over a copy's head fell, and blew up in this game alone, PLAN.md D76)
+        // found it again a second on. Between, nothing moved it: a barrel over a copy's head fell, and blew up in this game alone, history/PLAN.md D76)
         for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey, cs[s].pkey[i] = part_key(cs[s].part[i]);
         cs[s].n = cs[s].m.n;
         uint64_t root = cs[s].part[0];

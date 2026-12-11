@@ -1,4 +1,4 @@
-"""The moves of an enemy, for the move tour (TOTK_COOP_TEST_MOVES, tools/coop/survey.ps1 -Moves; PLAN.md "The move
+"""The moves of an enemy, for the move tour (TOTK_COOP_TEST_MOVES, tools/coop/survey.ps1 -Moves; history/PLAN.md "The move
 tour"): the action verbs its action root answers that are attacks or special moves, not locomotion, waits or
 reactions, with their ids in the action verb enum.
 
@@ -114,7 +114,7 @@ def moves(romfs, verbs, actor):
     return ', '.join(n for _, n, _ in roots) or 'no action root found', out
 
 
-# ---- Action sequences: what the scheduler starts (PLAN.md "The move tour", the sequences) -------------------------
+# ---- Action sequences: what the scheduler starts (history/PLAN.md "The move tour", the sequences) -------------------------
 # A brain verb's scheduler container is the actor's Game/BSA/ActionSeqContainer/<Family>_<BrainVerb>.bgyml: its
 # ActionSeqs in order, each an action sequence graph (AinPath) or a Simple one (ActionVerb, ActionVerbVariation), with
 # the conditions the picker tests (ConditionsRef). The runtime's container for brain verb v holds the same records in the

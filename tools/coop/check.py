@@ -1,8 +1,8 @@
-"""The mismatch checker (docs/coop/PLAN.md step 1): what two co-op games on this PC show of the enemies near the Links.
+"""The mismatch checker (docs/coop/history/PLAN.md step 1): what two co-op games on this PC show of the enemies near the Links.
 
     python tools/coop/check.py build/v143 build/v143b [--all] [--animals]
 
---animals judges the horses and animals (the section "Horses and animals", PLAN.md "Animals: one world") though
+--animals judges the horses and animals (the section "Horses and animals", history/PLAN.md "Animals: one world") though
 neither game logged "coop: mount: on": a control run of the animal gates.
 
 Reads each game's logs/check.jsonl (runtime/coop_check.c) and logs/totk.log. Both games stamp with the PC's
@@ -69,7 +69,7 @@ both games:
               from its owner's, two seconds running
 Held two seconds in a row, as the differences above.
 
-What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
+What is drawn (records from 2026-11-20 on: "b0", "bn"; history/PLAN.md "The hand play's shared causes", cause E), per enemy
 shown in both games:
   drawn-pose  of an enemy one game runs and the other shows as its copy (an enemy no game runs, "r", or not
               yet synced, "l", is drawn by each game's own idle), in a second the frame rows do not judge with
@@ -147,29 +147,29 @@ A copy standing while its owner's game stands (a menu or a load), which the chec
 stands too: its place, turn, command and clock held for over 1 s in its own game's frames (beyond 40 m of every
 Link, its seconds' lines), beginning in a stand of the owner's game. It counts (a FAIL) within 40 m of its own game's Link,
 when that game did not sit in a menu then and did not leave the owner's offer of it untaken (an enemy that game does
-not run); the others are listed. PLAN.md step 4a item 8 has the limit.
+not run); the others are listed. history/PLAN.md step 4a item 8 has the limit.
 
 An enemy that moves with its clip standing, in the game that runs it, which the compare cannot see either, since its
 copy shows the same clip standing: its slot-0 command and clock held over 1 s while it moves faster than 0.5 m/s
 (horizontal, over each last quarter second of its frames). Each owner change splits the frames at its logged moment,
 so the frames just after a take-over count as the new owner's. A FAIL, except in a ragdoll state or not alive (listed).
 The count of take-overs of an enemy moving in its new owner's first 3 s is printed: a run with none judged nothing
-here. PLAN.md step 4a item 9.
+here. history/PLAN.md step 4a item 9.
 
 Deaths: every death of an enemy one game ran and the other showed, from the owner's last second alive to the removal,
 each copy frame drawn there against its owner's at the moment it shows: the three probe bones in world places (each
 frame from its own actor place and turn), p95 over DEATH_POSE_P95 or a stretch over DEATH_RUN_M longer than DEATH_RUN_S
-a FAIL, and the copy's last frame within DEATH_VANISH_S of its owner's (PLAN.md "The tester's construct deaths").
+a FAIL, and the copy's last frame within DEATH_VANISH_S of its owner's (history/PLAN.md "The tester's construct deaths").
 
 Held projectiles and the model's enabled flag: every second both games list an enemy one runs and the other shows, the
 copy's model enabled flag against its owner's, and every projectile its owner's Shooter holds held in the copy's game by
 name, within HELD_M and equally hidden (the Mucktorok's shark); under HELD_SHARE of the seconds or HELD_RUN_S running a
-FAIL (PLAN.md "The tester's Mucktorok").
+FAIL (history/PLAN.md "The tester's Mucktorok").
 
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
 
-Targets (PLAN.md step 1) are checked and printed. Exit 1 when any is missed, a FATAL line is in a log, a record has
+Targets (history/PLAN.md step 1) are checked and printed. Exit 1 when any is missed, a FATAL line is in a log, a record has
 lines that cannot be read (beyond a last one cut short), or nothing was compared; exit 2 (not judged) when nothing
 failed but no copy moved enough to measure lag and stutter, or when fewer than JUDGED_SHARE of the enemies whose copy
 had frames paired with its owner's had them measured ("judged N of M enemies", printed under "Every frame").
@@ -201,7 +201,7 @@ UNKEYED_S = 3            # an actor listed by its address is not counted unpaire
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
 MISS_NEAR = 60.0
-GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
+GAIT_STX = 0.05   # a quadruped's StickX alike within this (history/PLAN.md "Animals: one world", gate 1)
 gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
 GAIT_FRAMED = set()   # ids the record's every-frame "g" lines give in both games: judged there, at the copy's lag
 FITTED_LAG = {}       # id -> the copy's fitted lag in seconds (motion(): the least place error, refined between 10 ms steps)
@@ -816,7 +816,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 x, other = (a, 1) if a else (b, 0)
                 lk = own_link[other]
                 # (a dying enemy left in the one game whose world stood, its death standing with it, while the other's
-                # copy ran its own death on to its end: PLAN.md step 6.2's moblin run, a Middle dying in A from
+                # copy ran its own death on to its end: history/PLAN.md step 6.2's moblin run, a Middle dying in A from
                 # 57807.6, its copy in B given the signal at its owner's phase 4 (57809.96) and gone, A paused from
                 # 57810 and its actor gone at 57812.4, when A ran again. A world that stands keeps its actors)
                 if x.get('r') == 'o' and (x.get('ds') or 0) & 1 and any(t0 <= s <= t1 for t0, t1 in stood[1 - other]):
@@ -878,7 +878,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             own, cop = (a, b) if a['r'] == 'o' else (b, a)
             pv = prev[0 if own is a else 1].get(i) if prev_s == s - 1 else None
             # (a copy whose own game stood that second, in a menu or a load, stands with its world: not judged for
-            # place, turn, life, command or holding, as the frames are not (motion); PLAN.md step 6.1's cliff run)
+            # place, turn, life, command or holding, as the frames are not (motion); history/PLAN.md step 6.1's cliff run)
             kc = 0 if cop is a else 1
             if roles.count('o') == 1 and roles.count('c') == 1 and any(x <= snap[kc]['t'] <= y for x, y in stood[kc]):
                 in_stand.append((i, s))
@@ -901,7 +901,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     drawn_cmp(a, b, roles)
                 continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
-            # (a quadruped's gait, PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
+            # (a quadruped's gait, history/PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
             # choose the clip inside a command, alike within GAIT_STX in both games; coop_check.c "gq")
             if 'gq' in a and 'gq' in b:
                 ga, gb = a['gq'], b['gq']
@@ -924,7 +924,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             if ang > 25 and roles.count('o') == 1 and roles.count('c') == 1:
                 # (the copy shows its owner about 70 ms late, and a Turn clip spins several hundred degrees a second: a
                 # copy whose turn is its owner's of a moment within the lag target before (the owner's own frames) is
-                # not apart. PLAN.md step 6.1's tower run at the defaults: the Armor_Senior's Turn read 35 and 27
+                # not apart. history/PLAN.md step 6.1's tower run at the defaults: the Armor_Senior's Turn read 35 and 27
                 # degrees apart in two seconds, the copy's clock 2.3 units (75 ms) behind, the places within 0.2 m)
                 ko = 0 if own is a else 1
                 rows = ser[ko].get(i, [])
@@ -963,7 +963,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             drawn_cmp(a, b, roles)
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
-            # the sync, which runs only what a game runs, carries nothing of it (R30 2, PLAN.md step 3). In the eighth
+            # the sync, which runs only what a game runs, carries nothing of it (R30 2, history/PLAN.md step 3). In the eighth
             # survey's Bokoblin run the camp's three Juniors at the start spot, 93 m from both Links before the puts and
             # run by neither game, stood in A at Squat 3.593 and in B at WaitBattleLODMgr_WaitAtCamp, its clock moving
             # 0 to 1 unit a second; the fourth survey's run had them turn from one to the other in each game at its own
@@ -1010,7 +1010,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
                     seen[('equip', i)].append((s, f"slot {k}: A {a['eq'][k][0] or '-'} ({a['eq'][k][1]}) B {b['eq'][k][0] or '-'} ({b['eq'][k][1]})"))
-            # (the slot's visible byte, PLAN.md step 5 removal 3: only where both games hold the same thing there, so a
+            # (the slot's visible byte, history/PLAN.md step 5 removal 3: only where both games hold the same thing there, so a
             # missing or different thing is the 'equip' line's alone)
             sa, sb = a.get('sh'), b.get('sh')
             for k in range(min(len(sa or []), len(sb or []), len(a['eq']), len(b['eq']))):
@@ -1159,7 +1159,7 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                 end = 'taken over' if tk else 'its owner ran again or the record ends'
                 of = [x for x in offers[other].get(i[1:], []) if t0 - 0.5 <= x <= t1]
                 # (a dying enemy is never offered at a stand, coop_enemy.c own_pass, "e->life != EN_LIVE": its death
-                # is its owner's, so its copy stands with its owner's world. PLAN.md step 6.2's moblin run: four
+                # is its owner's, so its copy stands with its owner's world. history/PLAN.md step 6.2's moblin run: four
                 # Middles struck down at 57807.6 in A, their death words set from 57808, stood in B through A's pause
                 # at 57810 and went when A's actors did, at 57812.4 to 57812.7)
                 dying = owner_dying(other, i, t0)
@@ -1243,7 +1243,7 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
     """An enemy that moves with its clip standing, in the game that runs it: its slot-0 command and clock held over
     STUCK_S while it moves faster than STUCK_SPEED. The compare above sets a copy against its owner, and a copy shows
     its owner's clip, standing as it stands, so it cannot see this. It is what a copy taken over kept of its copy days
-    (PLAN.md step 4a item 9: slots_apply's rate 0 left in the slot; the tester's replay, build/play5). Frames are the
+    (history/PLAN.md step 4a item 9: slots_apply's rate 0 left in the slot; the tester's replay, build/play5). Frames are the
     owner's from the logged moment of each owner change (takeovers_of), so the second of a take-over is judged on
     both sides of it; with no moment logged for a second that changed, that second is left out. Not counted (listed): a
     stretch in a ragdoll state or with the enemy not alive in that game's seconds' lines about then. Also prints how
@@ -1863,7 +1863,7 @@ LOSS_BLAST = re.compile(r"coop: contact: a blast on the copy (\S+)(?:, a part of
 
 
 def blasts_judged(args, fail):
-    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; PLAN.md "A blast is counted where
+    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; history/PLAN.md "A blast is counted where
     its enemy runs"): an explosive or fused material goes off in every game, the owner's enemy takes it there, and a
     copy's game that sent its copy's loss to it counted it twice (the tester's King Gleeok fight, 2026-11-22: B sent the
     40 its copy of player 1's bomb arrow took, and A took it on top of its own). A copy's blast entries are taken out
@@ -2169,7 +2169,7 @@ HITFX_MIN = 5      # reactions needed to judge one direction
 
 
 def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
-    """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
+    """A blow's spark and hit sound in the other game (history/PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
     or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
     on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
@@ -2251,7 +2251,7 @@ BB_PLACE_M = 0.5   # the wake's base place and the sand offset, copy against own
 BB_SHARE = 0.95    # the share of frames they must match in
 
 
-RIDER_P95_M = 0.10   # a rider's stand-in on its mount against its owner's Link (PLAN.md "Animals: one world", gate 6)
+RIDER_P95_M = 0.10   # a rider's stand-in on its mount against its owner's Link (history/PLAN.md "Animals: one world", gate 6)
 RIDER_MAX_M = 0.25
 
 
@@ -2313,7 +2313,7 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
 
 
 def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None, jitter_m=None):
-    """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
+    """A swarm's members on its copy (history/PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
     game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
     members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
     lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
@@ -2509,7 +2509,7 @@ def bb_judged(SA, SB, FA, FB, fail):
 BB_SEEN_S = 10       # seconds
 TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
-TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
+TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (history/PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
 TAKE_FOLLOW_M = 0.5   # m: a jump of the old owner's view its new owner's own frames made too, from and to within this of its ends
 
@@ -2545,7 +2545,7 @@ def nodes_off(lines, stood):
     """the enemy copies whose clip nodes stood NODES_OFF units or more off their owner's, at most NODES_SHARE of them within
     half a unit, in NODES_S motion lines running with the copy's game running: [(id, name, seconds, largest error, first at)].
     What a copy's clip arms comes at its nodes' times, whatever its clock says: the Treant_E of build/night-moves/Treant_D
-    struck a Link in game B at 201307.33 with its clock its owner's and its nodes 44.5 units behind (PLAN.md O16)"""
+    struck a Link in game B at 201307.33 with its clock its owner's and its nodes 44.5 units behind (history/PLAN.md O16)"""
     runs, out, t = {}, {}, None
     for l in lines:
         m = CLOCK_LINE.search(l)
@@ -2572,11 +2572,11 @@ def nodes_judged(args, stood, fail):
         bad = nodes_off(log_lines(d), stood[g])
         print(f"Clip nodes in game {'AB'[g]}: {len(bad)} runs of {NODES_S} seconds or more in which an enemy copy's stood {NODES_OFF:.0f} units or more off its owner's")
         for i, n, k, e, t in bad:
-            fail.append(f"{n} {i} (a copy in {'AB'[g]}): its clip nodes stood up to {e:.1f} units off its owner's for {k} s from {t:.0f}, so what its clip arms comes that far off (PLAN.md O16)")
+            fail.append(f"{n} {i} (a copy in {'AB'[g]}): its clip nodes stood up to {e:.1f} units off its owner's for {k} s from {t:.0f}, so what its clip arms comes that far off (history/PLAN.md O16)")
 
 
 def takeovers_judged(args, SA, SB, FA, FB, fail):
-    """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (PLAN.md "The take-over resumes
+    """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (history/PLAN.md "The take-over resumes
     the owner's step", cause D; judged in every run, cause E):
     - the copy, now in the game that ran the enemy: its drawn pose (the frame rows' probe, TOTK_COOP_EN_TEST_POSE=1)
       against its owner's frames at the instant it shows (the frame line's "x", coop_enemy_pose_shown_at) or, without
@@ -2725,7 +2725,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 fail.append(f'game {"AB"[g]}: {c["first pick NOT given it"]} first picks after a take-over not given the owner\'s step')
 
 
-DEATH_POSE_P95 = 0.3     # the copy's drawn bones through a death, in world places, p95 metres (PLAN.md, the constructs' deaths)
+DEATH_POSE_P95 = 0.3     # the copy's drawn bones through a death, in world places, p95 metres (history/PLAN.md, the constructs' deaths)
 DEATH_RUN_M = 1.0        # a stretch of frames over this far apart...
 DEATH_RUN_S = 0.25       # ...longer than this is a FAIL
 DEATH_VANISH_S = 0.5     # the copy's last frame this near its owner's
@@ -2767,7 +2767,7 @@ def life_end(rows, t0):
 
 
 def deaths_judged(SA, SB, FA, FB, fail):
-    """the copy's drawn pose through every death of an enemy one game ran and the other showed as its copy (PLAN.md "The
+    """the copy's drawn pose through every death of an enemy one game ran and the other showed as its copy (history/PLAN.md "The
     tester's construct deaths"): from the owner's last second alive (its seconds' life over 0, then 0) to the last frame
     of either game, each copy frame drawn there (the probe's view 3) against its owner's at the moment the copy shows
     (the frame line's "x", or the copy's own delay before the death, or NOMINAL_LAG), its owner's two frames around that
@@ -2849,7 +2849,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
                 nm = f'{name.get(i, "?")} {i} (run by {"AB"[og]}), its death at {s1 % 1000}'
                 vanish = end_c - end_o
                 # (the owner's bones at its frame line against where they stood at the stream's sample after its own model
-                # phase, the probe's 23rd value since 2026-11-22: a stage writing them after the sample; PLAN.md, the measure's b)
+                # phase, the probe's 23rd value since 2026-11-22: a stage writing them after the sample; history/PLAN.md, the measure's b)
                 aft = sorted(x[5][22] for x in own if len(x[5]) > 23 and x[5][22] >= 0)
                 rows.append(f'  {nm}: {len(ds)} copy frames, {sum(1 for g in gaps if g[2])} of them streamed; '
                             + (f'bones p50 {pct(ds, 0.5):.3f} p95 {p95:.3f} max {ds[-1]:.2f} m, ' if p95 is not None else 'not judged (under 30 frames), ')
@@ -2885,7 +2885,7 @@ PREP_COPY = re.compile(r"shot: the copy \S+ prepares its projectile \S+ as its o
 def held_judged(SA, SB, fail, stood=None, logs=None):
     """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
     ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
-    and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
+    and the other shows (history/PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
     when the copy's flag is its owner's and every projectile its owner holds (state 1) is held in the copy's game by the
     same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
     matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field.
@@ -3351,7 +3351,7 @@ def of_actors(xs):
 
 def series(frames):
     out = defaultdict(list)   # id -> [(t, pos, quat, cmd, clock, armed, frame)]
-    # (a record since PLAN.md step 6.2 writes its frame line once a game frame at actor phase 0, stamped with that
+    # (a record since history/PLAN.md step 6.2 writes its frame line once a game frame at actor phase 0, stamped with that
     # frame's time, and gives the frame's number, "fr" (runtime/coop_check.c coop_check_frame); an older one wrote it at
     # the input poll, about twice a frame, each line stamped when it read the places, and has no "fr": its rows carry
     # None and are judged as before. A second line of one frame is not taken)
@@ -3414,7 +3414,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     cop = [r for r in cop if not any(t0 <= r[0] <= t1 for t0, t1 in skip)]
     # (the copy's frames while its own game stood, in a menu or a load, are left out of place, command, phase and
     # stutter: that game's world, its copies with it, does not move, whatever their owners do (the arming below keeps
-    # them and leaves its own out). PLAN.md step 6.1's cliff run at the defaults: B woke the Golem fort and it threw the
+    # them and leaves its own out). history/PLAN.md step 6.1's cliff run at the defaults: B woke the Golem fort and it threw the
     # three lookouts while A still sat in the load after its travel; A's copies stood at their places for 2 s, up to
     # 7.8 m off their rising owners, and caught up as A ran again: the three's place, turn, stutter and command fails)
     # (nor while the owner's game stood: its states stopped at one clock and the copy played on, which the freezes
@@ -3618,7 +3618,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     def jerk(ser):
         # (a step over TELEPORT_M in one frame is a teleport, not motion: the sync takes an owner's such jump as one,
         # coop_enemy_copy.c en_copy_phase0, and a copy's first frame puts it at its owner's place from where its game
-        # made it. PLAN.md step 6.2's moblin run: three copies in A, made as A's Link came, went 1.97, 4.20 and 4.91 m
+        # made it. history/PLAN.md step 6.2's moblin run: three copies in A, made as A's Link came, went 1.97, 4.20 and 4.91 m
         # in their first frame and nothing after it, and those two samples alone made them 2.6, 3.1 and 1.5 times
         # their owners'. A copy's is left out only in its first TELEPORT_FIRST_S: one later is a copy torn between
         # two places, a fault a player sees, as in 6.2's plateau run, a copy held by its game's own Moblin; or when it
@@ -3676,7 +3676,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # values is taken as drawn). A streamed copy (its owner's pose put on it the frame before) is judged against its
     # owner's frames at view 1 too, outside the owner's cameras: there the owner still evaluates its pose, which is what
     # it sends. With the owner at view 1, its copies' bones stepped p50 70 to 102 mm a frame, as at view 3, none
-    # standing, and matched their owner as closely as at view 3, at 2 to 20 m (PLAN.md, the owner's pose for every
+    # standing, and matched their owner as closely as at view 3, at 2 to 20 m (history/PLAN.md, the owner's pose for every
     # family, "answered from the records"; build/fix-ragt, fix-hyst, pack-flip, pack-flip3). Leaving them out left a
     # Lynel's flinches unjudged whenever its owner's camera looked away. Those frames are split out in the report.
     lag0 = (res.get('lag_ms') or (NOMINAL_LAG + NET_ADDED_S) * 1000) / 1000.0
@@ -3718,7 +3718,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # (a streamed frame whose probe carries its root's moment T, the probe's 21st value in ms before the line: judged
     # against its owner's bones blended between the owner's two frames around T, not the nearest frame at the fitted lag.
     # In whole frames at a lag fitted to the root, a Moblin whose bones move 160 mm a frame read p95 0.311 m where its
-    # pose blended at that moment read 0.158 m (PLAN.md, the Moblin's FAIL). Kept beside it: the old pairing's numbers,
+    # pose blended at that moment read 0.158 m (history/PLAN.md, the Moblin's FAIL). Kept beside it: the old pairing's numbers,
     # T's lag against the fitted one, and the drawn pose's own moment against T, where a stale pose shows)
     pd_old, pd_new, lag_dt, drawn_dt = [], [], [], []
     def own_blend(t):
@@ -3791,7 +3791,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # (pops: the copy's largest step of its three probe bones from one frame to the next, in its root frame, split by the
     # frame's kind: streamed or not)
     # (and, of the streamed steps whose two root moments T are in its owner's record, the owner's step between the same two
-    # moments, blended as the drawn pose's pairing is: the copy's p99 is to be no larger than that, PLAN.md E22)
+    # moments, blended as the drawn pose's pairing is: the copy's p99 is to be no larger than that, history/PLAN.md E22)
     steps = {'streamed': [], 'unstreamed': []}
     own_steps, mine = [], []
     prev = None
@@ -4086,7 +4086,7 @@ part_sits_n = [0]   # (seconds a relation-keyed part was compared, both games aw
 
 
 def animal_class(n):
-    # (PLAN.md "Animals: one world": its classes, by name)
+    # (history/PLAN.md "Animals: one world": its classes, by name)
     if n.startswith('GameRomHorse'):
         return 'horse'
     if not n.startswith('Animal_'):
@@ -4106,7 +4106,7 @@ def animal_class(n):
 
 
 def animals_line(SA, SB, kinds, names, u_held):
-    # Per class of animal (PLAN.md "Animals: one world"): how many were listed, in both games or one, how many the sync
+    # Per class of animal (history/PLAN.md "Animals: one world"): how many were listed, in both games or one, how many the sync
     # took ("o" or "c" somewhere) or not ("u"), the gait's share alike, and which findings held: of the synced ones (also
     # counted above), and apart of those the sync did not take ("u" in both records: not counted above, the control's).
     ids = [defaultdict(set), defaultdict(set)]
@@ -4121,7 +4121,7 @@ def animals_line(SA, SB, kinds, names, u_held):
     classes = sorted(set(ids[0]) | set(ids[1]))
     if not classes:
         return
-    print('  animals (PLAN.md "Animals: one world"), by class:')
+    print('  animals (history/PLAN.md "Animals: one world"), by class:')
     for c in classes:
         both, one = ids[0][c] & ids[1][c], ids[0][c] ^ ids[1][c]
         allc = ids[0][c] | ids[1][c]
@@ -4143,7 +4143,7 @@ def animals_line(SA, SB, kinds, names, u_held):
               f'{len(allc) - synced} not taken ("u"){gs}; findings held: synced {fs}; not taken {us}')
 
 
-# ---- Horses and animals (PLAN.md "Animals: one world", gate 1) ---------------------------------------------------------
+# ---- Horses and animals (history/PLAN.md "Animals: one world", gate 1) ---------------------------------------------------------
 AN_NEAR = 60.0       # an animal is judged in a second it stands within this of both games' own Links (horizontal)
 AN_SHARE = 0.02      # pos and anim: under this share of the class's paired seconds
 GAIT_SHARE = 0.95    # the gait alike (GAIT_STX, compare_snaps' "gait") in this share of the seconds both games read it
@@ -4221,7 +4221,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
     of animals): the main count leaves those out, judged here or not at all. judge False (an enemy run: neither game
     logged "coop: mount: on" and --animals was not given): every animal is listed, as information, and fails nothing;
     since 2026-11-23 the record lists each game's own animals, which differ by design while the setting is off."""
-    print('Horses and animals (PLAN.md "Animals: one world"):' + ('' if judge else
+    print('Horses and animals (history/PLAN.md "Animals: one world"):' + ('' if judge else
           ' information only, not judged (no "coop: mount: on" in either log and no --animals: a control run takes --animals)'))
     if not judge:
         fail = []   # (listed, not counted)
@@ -6355,7 +6355,7 @@ def main():
     if not compared:
         fail.append('nothing compared once a second')
     # (an animal or a horse the sync does not take, listed as role "u" in every second of
-    # both records: what the animal settings leave out, PLAN.md "Animals: one world". Its findings are the animals
+    # both records: what the animal settings leave out, history/PLAN.md "Animals: one world". Its findings are the animals
     # line's, by class, and not this run's differences: a run about something else near animals is not failed by them)
     u_only = set()
     roles_of = defaultdict(set)
@@ -6490,7 +6490,7 @@ def main():
             cop = [r for r in ser[1 - who].get(i, []) if secs.get(int(r[0])) == who and before_take(r[0])]
             # (only where the copy's game's own Link is within OWN_NEAR: the per-frame record lists an enemy near any
             # Link shown, a stand-in too, but a copy that game's player is far from may have its calc parked by that
-            # game. PLAN.md step 6.1's cliff run at the defaults: A's copy of a Cliff lookout stood at one clock for a
+            # game. history/PLAN.md step 6.1's cliff run at the defaults: A's copy of a Cliff lookout stood at one clock for a
             # second near B's stand-in while A's Link was 257 m off, before A's travel; 118 of its 176 command misses)
             cop = [r for r in cop if (lk := own_links[1 - who].get(int(r[0]))) is None or hdist(r[1], lk) <= OWN_NEAR]
             if not own or not cop:
@@ -6669,7 +6669,7 @@ def main():
     rides_judged(enemy_mounts(args), SA, SB, FA, FB, names, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
-    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: history/PLAN.md "What an enemy carries or drives")
     nodes_judged(args, stood, fail)
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
@@ -7465,7 +7465,7 @@ def shot_rests(S, C, o, x):
     two lay SHOT_END_M or less apart at frame 90: each world's own small bounce, whose direction is not judged. Struck: the
     level speed under SHOT_STRUCK_SHARE of the first sample's (a thrown body's does not change in the air). Both, and the
     end: an owner's that struck and a copy's that flew on, or the two that came to rest apart, stay findings (the report
-    checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, PLAN.md E27)"""
+    checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, history/PLAN.md E27)"""
     def at(L, e, fr):
         n = [y for y in L if bool(y.get('c')) == bool(e.get('c')) and y['a'] == e['a'] and y['rec'] == e['rec'] and y['fr'] == fr
              and (y.get('no') == e.get('no') if e.get('no') is not None else True)
@@ -7591,7 +7591,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     the life all games sent for it against the life its owners took. Less taken is a lost hit (a FAIL), unless the
     enemy died, after which a hit is not applied by design. More taken than sent is an owner's own damage and is not
     judged here. A sent loss with no blow of that player's in the 2 s before (the hit line says so) is listed as a
-    likely double: the element sync's burning or freezing of the copy, or the copy's own world (PLAN.md, the eighth
+    likely double: the element sync's burning or freezing of the copy, or the copy's own world (history/PLAN.md, the eighth
     survey's follow-ups). The flinch, ragdoll and death of the copy after the hit are the per-second checks above
     ("ragdoll", "dead", "anim")."""
     sent, taken, dbl, died, hot = defaultdict(int), defaultdict(int), defaultdict(int), set(), defaultdict(int)
@@ -7921,7 +7921,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     def owner_at(g, e):
         # Whose the enemy was at the event: the seconds' lines say it by the whole second. But a draw or put-away
         # by the AI's own node outside any action or replay (src empty, "from" the node) is that game's AI running the
-        # enemy, which no copy does: that game ran it then, whatever its second's line said. PLAN.md step 6.1's second
+        # enemy, which no copy does: that game ran it then, whatever its second's line said. history/PLAN.md step 6.1's second
         # tower run: B took a lookout over at 50841.9 and its own AI put the horn away at 50842.35, while the 50842 line
         # still named A; it was counted as the copy's extra.
         ow = owner.get(e['a'], {}).get(int(e['t']))
@@ -8064,7 +8064,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     e['used'] = 1
                     continue
                 # (a put-away by the AI's node in the second after this game took the enemy over, that the copy did not
-                # make: the new owner's graph starting, which puts away a slot already away. PLAN.md step 6.1's cliff run
+                # make: the new owner's graph starting, which puts away a slot already away. history/PLAN.md step 6.1's cliff run
                 # at the defaults: A took the lookout pb62de over at 52148.46 and its AI put slot 5 away twice, at
                 # 52149.13 and 52149.14, the horn shown in both games before and after; B, the copy, made none)
                 if g == ow and e['w'] == 'p' and any(0 <= e['t'] - x <= TAKE_S for x in takes[g].get(i[1:], [])) \
@@ -8291,7 +8291,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         print(f"  at a copy's start: {at_copy_start[0]} made by a copy in its first second after it appeared or became the copy "
               f"(an action its owner began before, started by the copy's first AS poll: not a gap)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
-    # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
+    # makes them for the action layer's names, the sync's replay for others; history/PLAN.md step 5 item 8)
     print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
@@ -8346,12 +8346,12 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # A blow by a body an enemy threw (a Moblin's thrown Bokoblin): the striking object is an enemy's body, not the
         # attacker the contact names, and the contact's byte +0x92 is 0, the value of every thrown thing in the records
         # (rocks, arrows, bombs, fire fruit), where every armed body blow reads 3. The body is in flight or just down,
-        # not attacking: its blow is the thrower's, and the lift and throw are the thrower's family's to sync (PLAN.md
+        # not attacking: its blow is the thrower's, and the lift and throw are the thrower's family's to sync (history/PLAN.md
         # step 6.1's plateau run, the Moblin step). From the record ("nam", "b92", since 2026-11-19) or its log line.
         # (a record that has "b92" decides alone: an empty "nam" there is no thrower. The survey's Golem run: a Talus's
         # blow on B's Link read b92 0 and nam "", and its contact line named no attacker ("-") and the Talus's own body
         # as the striking object, so the log's test below took the Talus for a body it had thrown itself)
-        # (a record whose frame lines carry the bodies' Liftable state, since PLAN.md step 6.2's survey 6 round: a body
+        # (a record whose frame lines carry the bodies' Liftable state, since history/PLAN.md step 6.2's survey 6 round: a body
         # is taken as thrown only if it was in the thrown state, 6, in either game within 3 s before its blow. Survey 5's
         # Zombie_Boss run: an electric Chuchu, a placed enemy never lifted, struck B's Link 48 times with its own body,
         # +0x92 at 0, the contacts naming the Zombie_Boss_Junior, whose bullet had struck that Link 50 ms before)
@@ -8412,7 +8412,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # (a copy's swing on a clip that ran through its own game's stand, a menu or a load: its events came late
             # by about how long that game stood, facts/enemies.md 5.3, so its blow may land after its owner's ended.
             # In the third step 4a run game B's arrow strip stood its world 2 s; a Bokoblin Junior copy's swing begun
-            # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (PLAN.md O16): a blow of
+            # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (history/PLAN.md O16): a blow of
             # such a clip while its owner had an attack armed, as any blow, is right; one its owner's attack was over for
             # landed late, and fails. Left out only where its owner's frames do not say)
             # (not a fire, ice or electric touch, which no arming makes: its own rule below judges it, stand or none. A Keese's

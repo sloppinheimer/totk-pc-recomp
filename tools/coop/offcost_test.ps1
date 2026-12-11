@@ -1,4 +1,4 @@
-# What the Sequential hook costs (docs/coop/PLAN.md, the Chuchu section's item 8, "What the hook
+# What the Sequential hook costs (docs/coop/history/PLAN.md, the Chuchu section's item 8, "What the hook
 # costs"): the survey's Bokoblin west camp (tools\coop\survey_places.ps1), -Perf, the same settings, twice back to back:
 # the same tree built without the hook (build\v143-nohook, made with --runtime build\rt-nohook\runtime, whose
 # coop_hooks.h alone lacks main+0xa82ffc), then with it (build\v143). One slot claimed

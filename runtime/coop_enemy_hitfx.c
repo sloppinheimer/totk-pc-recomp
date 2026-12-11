@@ -1,4 +1,4 @@
-// Co-op: a blow's spark and hit sound in the other game (PLAN.md step 3 part 8, "A Link's hit effects in the other
+// Co-op: a blow's spark and hit sound in the other game (history/PLAN.md step 3 part 8, "A Link's hit effects in the other
 // game"; research R35).
 //
 // The spark and the hit sound of a blow are one "Hit" request (type 0xfd30db51) to the game's reaction system,

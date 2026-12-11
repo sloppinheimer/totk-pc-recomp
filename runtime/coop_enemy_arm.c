@@ -217,7 +217,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
 // A node arms its attack by calling again every frame, so the copy is told every frame. Told as reliable messages
 // (ENM_ARM, retired), one each frame for each armed request, they filled the enemies' one reliable stream to each player.
 // That stream keeps 64 messages in flight, so at a 200 ms round trip it carries about 300 a second, and a camp of
-// armed Bokoblins asked for more (PLAN.md, "The pose stream over an internet link"; build/net-100b): its queue held
+// armed Bokoblins asked for more (history/PLAN.md, "The pose stream over an internet link"; build/net-100b): its queue held
 // seconds of backlog, a claim behind it came 10 s late and both games ran the Boss Bokoblin for those 10 s, and 541
 // messages were dropped with the queue full. A lost packet also held the stream until it was sent again, about 0.35
 // s, and a copy's arming stopped after 4 frames without a message: the Lynel's copies armed in 79 and 82 % of their
@@ -322,7 +322,7 @@ void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
 
 // The copy's pre-calc: the two held values of its SensorHit component, and with queue 1 its owner's node-armed attacks
 // made here (0: not this frame, the copy runs its owner's action; -1: never for this copy, its family's actions
-// replace the queue, PLAN.md step 5, and each told request is logged and let go of). The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
+// replace the queue, history/PLAN.md step 5, and each told request is logged and let go of). The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
 // that sets the layer (OneShotSensorHitRequestChangeAtLayer) is only in Enemycommon.brain.confusionbattle, a brain
 // graph a copy never runs (research R19's node table), so with the layer on nothing else would write it.
 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {

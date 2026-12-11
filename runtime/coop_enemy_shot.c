@@ -328,7 +328,7 @@ static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key
     return 0;
 }
 
-// A copy's beam rains nothing of its own (PLAN.md D42). Refusing its calls is not all: the beam's AI still runs its node.
+// A copy's beam rains nothing of its own (history/PLAN.md D42). Refusing its calls is not all: the beam's AI still runs its node.
 //   - The King Gleeok's ice beam (ExecuteDrakeBurstBeamLargeIce, vtable main+0x375e7d8) marks the ground (Fall_Point, by
 //     main+0x2292464) where it would have rained, whether or not its prepare was made (main+0x22903c4), so the copy's
 //     marks stood where no pillar falls and none where one does.
@@ -534,7 +534,7 @@ static int texts_foreign(const uint8_t *q, uint64_t here, int co) {
 static void foreign_note(const Shot *h, int co, const char *who) {
     static _Atomic uint32_t seen[24];
     // (a cell's value itself, of the five types whose value is not read: its own net, by type and name. The one below logs
-    // each place once, so a place taken first by what lies past a value hid it; PLAN.md D139)
+    // each place once, so a place taken first by what lies past a value hid it; history/PLAN.md D139)
     static _Atomic uint32_t seen5[32];
     int32_t cnt5 = 0;
     if (co) memcpy(&cnt5, h->q + co - 8, 4);
@@ -614,7 +614,7 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
 // held fruit (main+0x9d5414) and asks for the next one; EU+0x4600 bit 33 (set by the owner's utility graph,
 // OneShotInvalidateArrowAttachment) drops it instead. The fruit fuses itself to the arrow in its own attachment update.
 // No random roll. A copy's shot replay calls the bare prepare main+0x1bf9af8, so its arrow is never given its fruit.
-// Stated here so far (the record and check.py; the copy's wake is NOT done, see PLAN.md): the owner logs, at each
+// Stated here so far (the record and check.py; the copy's wake is NOT done, see history/PLAN.md): the owner logs, at each
 // arrow it shoots, the fruit its EU's link holds then (the one its prepare woke) and bit 33, and the copy, at each shoot
 // it replays, what its own link holds. check.py pairs them.
 static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
@@ -1294,7 +1294,7 @@ static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replay
     static _Alignas(16) const float zero[4] = {0};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);
 }
-// ---- Where a held throw starts (PLAN.md E27) ---------------------------------------------------------------------------
+// ---- Where a held throw starts (history/PLAN.md E27) ---------------------------------------------------------------------------
 // A held rock's body moves with the hand by its velocity, so as it is shot it stands a physics step behind its actor, and
 // its launch takes the actor's place as the start (main+0x1d2df0c, component +0x100) but leaves the body where it is: over
 // 578 shots of the kept records an owner's held one was 0.54 to 0.87 m from its launch place a frame on, a copy's 0.00 to
@@ -2673,7 +2673,7 @@ static void charge_rec(void) {
     }
 }
 
-// ---- For the record: the projectiles an enemy's Shooter holds or has shot (the Mucktorok's shark: PLAN.md "The tester's
+// ---- For the record: the projectiles an enemy's Shooter holds or has shot (the Mucktorok's shark: history/PLAN.md "The tester's
 // Mucktorok") ------------------------------------------------------------------------------------------------------------
 // Every record of the Shooter's first table whose state byte (+0xdf, the flight log's "record state": 1 prepared, 2 shot)
 // is set, with its projectile ([[record+0x28]+0x40]) alive (state 2..6): the projectile's actor name, the record's state,
@@ -2724,7 +2724,7 @@ int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out)
     }
     return 0;
 }
-// ---- A held shot's aim (the tester's King Gleeok fight, 2026-11-22; PLAN.md "A held beam aimed as its owner's") ----------
+// ---- A held shot's aim (the tester's King Gleeok fight, 2026-11-22; history/PLAN.md "A held beam aimed as its owner's") ----------
 // While a beam is held, its graph moves the shot's aim every frame with ExecuteShooterUpdateTargetPos: main+0x1bfa320(S,
 // &name hash, index, &place) finds the record of that name and index in the Shooter's table (S+0x20, 0x38 a slot, records
 // of 0xf8), writes the place to the record's +0xac and sets bit 0x40 of its +0xd9 [read: Ghidra]. A copy's graph does
@@ -3125,7 +3125,7 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // pre-calc until it answers true, for at most FX_REFILL_MAX pre-calcs, ended by the next regenerate (which starts its
 // own). Its three float arguments the node does not set (it passes whatever its float registers hold; only a block in
 // state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
-// And the blocks it waits for are made here (PLAN.md D74). Its step main+0x1c3cfb8 asks the slot's entry whether its child lives
+// And the blocks it waits for are made here (history/PLAN.md D74). Its step main+0x1c3cfb8 asks the slot's entry whether its child lives
 // (vtable +0x30, main+0x4a246c) and answers false with none; it makes none. The owner's are made within 0.1 s of the regenerate
 // (five mk lines a tenth of a second after each of four, build/night-moves/Zonau_BlockMaster_D, the create node never run for
 // them), by its holder's own update [inferred], which a copy's reduced calc does not run: the copy made none and each refill stood

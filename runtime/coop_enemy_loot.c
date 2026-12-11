@@ -135,7 +135,7 @@ static void made_put(uint64_t a) {   // (its own entry again, a free one, or the
 }
 static __thread uint64_t tl_dropper;
 // Weapons an owned enemy let go of or threw (thrown: taken once it rests), each with the loot record's events as a noted
-// drop has (PLAN.md "Drops in both games wherever they lie"): noted at the let-go, made with its object's number once the
+// drop has (history/PLAN.md "Drops in both games wherever they lie"): noted at the let-go, made with its object's number once the
 // mirror makes it, or lost, with why, when the mirror has not taken it within LETGO_WAIT frames of the let-go (or has
 // taken it and not made it). taken: the mirror's candidate, not made yet. The fields past actor and frame are written
 // under pend_lock.
@@ -763,7 +763,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
     for (int i = 0; i < 16; i++) if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a && is_still(a, atomic_load(&thrown[i].id))) return 1;
     return 0;
 }
-// ---- A thrown thing breaks once (PLAN.md W9) ----
+// ---- A thrown thing breaks once (history/PLAN.md W9) ----
 // What a copy throws flies in each game by that game's own physics, so a Hinox's trunk broke 0.09 s after the throw on one screen,
 // as if in the hand, and 0.8 s after it on its owner's (sessions/20261130-012910, game 1's log 5904 and 5909, game 2's 5646 and
 // 5706). So a break of it here (a death of kind 1, 8 or 16) waits for its owner's: for HOLD_F frames it is refused, and it is

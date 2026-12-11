@@ -33,7 +33,7 @@ A joiner misses what is sent once and not kept. Each sync, read:
   (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_objects.c prop_fn`, its touched entries
   kept). Once the mover's game has unloaded it, loads or has left, the game that still has it states it where it stands, so
   the mover's own, made again as it loads at its place in the map [inferred: main+0x5993d0's callers all take the
-  placement], goes where it was left ("Two games and one placed thing"; loose bodies alone, no pick-ups: PLAN.md F10).
+  placement], goes where it was left ("Two games and one placed thing"; loose bodies alone, no pick-ups: history/PLAN.md F10).
 - **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
   with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
   (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
@@ -180,7 +180,7 @@ INDEX_END answer it.
    above its place (the lift `ctn_make_wait` gives `ctn_make_start`). It is not used when a member
    may be bound to an actor of the object mirror's, or when a member's name is one no statement makes. Every player has the
    build object it needs, with or without the ability (facts/zonai.md 7, measured 2026-11-09); without it the island would wait. An
-   island whose runs of the maker fail is given back to it, 2 to 30 s apart, and tried no other way (PLAN.md D46).
+   island whose runs of the maker fail is given back to it, 2 to 30 s apart, and tried no other way (history/PLAN.md D46).
 4. Otherwise each missing member is made by a plain create (`coop_request_create`, or `_autobuilt` for a green part),
    or bound to the actor the object mirror has for it.
 5. Bonds: an edge here that the statement lacks is broken (main+0x1cf54d4, `rec_break`); a stated bond with no edge
@@ -195,7 +195,7 @@ What another game states is checked before it is made: a member named as a playe
 chest, dungeon object, armor or one of the game's helpers is not made (`coop_game.c coop_create_refused`), nor one
 whose place is not a finite number; a recipe's bonds must name parts it has, and each part's name must be its
 member's and allowed. A far end never changes the owner of an entity this game owns. Ownership taken by a statement
-or a GRANT is otherwise trusted from any player (claims of a paused or loading owner's entities use them; PLAN.md
+or a GRANT is otherwise trusted from any player (claims of a paused or loading owner's entities use them; history/PLAN.md
 step 0).
 
 Copies are marked `ENT_COPY`. A green (Autobuilt) copy is made by the Autobuild create, so it looks green as the
@@ -451,7 +451,7 @@ compiled or run.** The node numbers are derived from the name getter's slot, che
 | Device | On the stand-in | What its nodes do, and how each is held [read] | Not shown, and the missing fact |
 |---|---|---|---|
 | Flame | its fire | FirePillarSwitchModule runs (main+0x249cf7c, the emitter main+0x1b3882c): attack sensors off by the emitter's +0x20 bit 0 (main+0x1b3a908, main+0x1b3aa30), reactions and ground by class | - |
-| Frost | its ice breath | the flame's node, reactions and ground by class. Ice: its pieces make it here as the holder's do there, each game its own and none sent (PLAN.md F15), by the piece's own cast and the emitter's look ahead (main+0x1b383b0). Both are held back while the object mirror would send a block (coop_ent_fuse.c ice_held) | where a piece's shot falls otherwise here, its ice does. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
+| Frost | its ice breath | the flame's node, reactions and ground by class. Ice: its pieces make it here as the holder's do there, each game its own and none sent (history/PLAN.md F15), by the piece's own cast and the emitter's look ahead (main+0x1b383b0). Both are held back while the object mirror would send a block (coop_ent_fuse.c ice_held) | where a piece's shot falls otherwise here, its ice does. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
 | Shock | lit, its sparks: "Chemical_Electricity", which the chemical system plays on what is electrified (main+0x6ebd00 kind 5) and the device's ELink2 and SLink2 users have, played here by key (coop_ent_fuse.c look_tick) | OneShotChemicalSwitchGenerator not run: no element of it is electrified | `Chemical_ElecConnect`, the arc to what it touches: nothing it touches is electrified by it here |
 | Light, hover stone | whole | as before (ExecuteFlashLightAI, main+0x23096e8; main+0x230a3fc, main+0x2309b88) | - |
 | Rocket | its flame | ExecuteRocketMotion's calls read: body writes refused, it lets go of its own bonds (main+0x455e10), no kick node is on its graph; its end (death kind 16) refused, its owner's comes | - |
@@ -514,8 +514,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     more than 4 going in one scan is an area going away, for the struck objects below.
   - A whole tree or a stump first seen near this Link is never taken as its made object (prop_fn): a tree runs only once it
     is touched, so it was "new" then, and the other game was sent a second one.
-  - Both players cutting one tree in the same moment: PLAN.md W5. A tree back in one game while another game's gone
-    log still has it cut: PLAN.md F12.
+  - Both players cutting one tree in the same moment: history/PLAN.md W5. A tree back in one game while another game's gone
+    log still has it cut: history/PLAN.md F12.
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
@@ -641,7 +641,7 @@ by reading only):
   - player arrays: per-slot arrays hold 8 and per-id arrays 9 (`coop_players.c`, `coop_elem.c`, `coop_enemy.c`).
     The only "first other player" uses are test hooks (`TOTK_COOP_EN_TEST_OFFER_*`, `TOTK_COOP_TEST_FAR_COPY`, the
     spawn tests).
-- **Not covered** (PLAN.md O15, with the go for more than two players):
+- **Not covered** (history/PLAN.md O15, with the go for more than two players):
   - the census and the checker pair game A against game B only (`tools/coop/check.py`);
   - the relay itself;
   - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
@@ -689,4 +689,4 @@ Read 2026-11-25, without new runs.
 
 ## Leftovers in the code
 
-- `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`, which nothing reads now (PLAN.md F11).
+- `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`, which nothing reads now (history/PLAN.md F11).

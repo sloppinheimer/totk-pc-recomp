@@ -1,4 +1,4 @@
-# The enemy survey's places (docs/coop/PLAN.md, "Survey"): each family's place, puts, names and settings, and the
+# The enemy survey's places (docs/coop/history/PLAN.md, "Survey"): each family's place, puts, names and settings, and the
 # families left out with why. Dot-sourced by tools\coop\survey.ps1 (which says how the places were chosen) and by
 # tools\coop\play_family.ps1, so both use the one table.
 # "reach": how far from the nearest of the family's enemies each Link is put before each swing (tools\coop\survey.ps1's
@@ -71,7 +71,7 @@ $families = @(
     # (the Gloom Hands: MiasmaSwarm is the Phantom Ganon, one map actor whose hidden Swarm body holds up to five MiasmaTentacle
     # hands; research enemy/gaps R74. This F-4 placement has no PlacementType, Presence flag or logic group, so it stands
     # at any time of day [read there]. The swarm and its hands are kinds of the enemy
-    # sync (PLAN.md, "The Gloom Hands"); the ground under the put is a guess)
+    # sync (history/PLAN.md, "The Gloom Hands"); the ground under the put is a guess)
     @{f = 'Gloom'; place = 'F-4 127 137 -954: a MiasmaSwarm (the Gloom Hands), no Presence flag; both Links put 3 m south of it (at 8 m no hand reached a Link: build/run-gloom2)'; a = '127.0,138.0,-951.0'; b = '129.0,138.0,-951.0'; names = 'MiasmaSwarm*'; counted = 'MiasmaSwarm'; env = 'TOTK_COOP_EN_TEST_POSE=1'}
     # (the Gloom Hands' gate A: the same place, the hands taken into the enemy sync as the swarm's children, copies drawn
     # from their owner's pose stream with their bones' scale, which a hand animates up to 0.67 off 1 (build/gate-a-scale);
@@ -194,7 +194,7 @@ $families = @(
     # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
     # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
     # and the guest follows the host's clock [guess: the Stalnox rises at its placement at night])
-    # (the animals, PLAN.md "Animals: one world", gate 1, run with the record's animals. Places from the
+    # (the animals, history/PLAN.md "Animals: one world", gate 1, run with the record's animals. Places from the
     # map's placements (research horses/H1's placements; "counted": the land animals placed within 120 m): the Links
     # put 6 m above a placed animal's height 10 to 12 m from the group [guess: the ground under the put is not read; a
     # Link falls to it, and a FELL line says so]. The wolves attack the Links; the deer flee from them)
@@ -215,10 +215,10 @@ $families = @(
     # 2.5 m off at the same height)
     @{f = 'Bokoblin_Archer'; nostand = 'a'; place = '3908 219 -2953 (the tester''s Talus play): Bokoblin_Guard_Middle pcdd92863e86f0854 on a lookout, its arrows fused with an ElectricalFruit (its placement''s EquipmentUser_Attachment_Arrow, research enemy/gaps R46); both Links 12 m west of it, put 6 m above its height [guess: the ground under the put is not read; a Link falls to it, and a FELL line says so]'; a = '3895.9,209.2,-2950.5'; b = '3899.3,210.2,-2950.4'; names = 'Enemy_Bokoblin_Guard_Middle'; counted = 'Enemy_Bokoblin_Guard'; nofight = 'an archer on a lookout: its blows on a Link are arrows, and the Links swing at it only if the strike put reaches its lookout'; moved = '2026-11-26 from 3896.0,225.4,-2953.3 and 3896.0,225.4,-2950.8'}
 )
-# Left out of this pass, and why (PLAN.md "Survey" has the same list).
+# Left out of this pass, and why (history/PLAN.md "Survey" has the same list).
 $leftOut = @(
     # (the coverage pass, 2026-11-22: the Depths' types, the night Stalnox and the types with no reachable placement have
-    # places or spawn cases above; PLAN.md "Survey", the census, lists every type with its status)
+    # places or spawn cases above; history/PLAN.md "Survey", the census, lists every type with its status)
     'Lizalfos_Bone (Stalizalfos): no placement anywhere (a night or Depths spawner makes it): the stalizalfos-night case makes one'
     'Keese_Swarm: the 43 placed swarms are Keese_Swarm_Cave (judged at the Chuchu place); the plain Keese_Swarm has no placement: the keese-swarm-spawn case makes one'
     "Kohga, Assassin_Senior (Master Kohga): his four Depths fights and the two boss vehicles are an event's: each placement has a BSA_ForbidCalcEventName or a StartEvent, and at B-3 an Npc_Assassin_Senior_01 stands on his spot; not reached by a put, and a test spawn of a boss whose fight an event starts is not tried"
@@ -246,7 +246,7 @@ $leftOut = @(
 # notes (the research repository's enemy\moves) and the eleventh survey's records; where one is a guess it says so.
 $specials = @(
     @{s = 'newcopy-moving'; of = 'Lynel'; extraB = 'TOTK_COOP_TEST_TRAVEL=60,-1563.2,215.4,-115.9'; logproof = 'new, another game.s: put at its owner.s place';
-      note = 'game B''s Link travels to the Lynel place''s B put at 60 s, not 26 (on a recorded floor with no drop near; the old spot, -1552.6 215.6 -130.5, stood 1.1 m above its floor, build/ease-lynel): A''s Link has stood at its put in front of the Lynel since 26 s, so B''s copy is made while its owner moves (PLAN.md "A new copy''s first frame"; the put, coop_enemy_copy.c new_copy_put). A travel away and back put B back where it stood before its one travel, its start, not the place (build
+      note = 'game B''s Link travels to the Lynel place''s B put at 60 s, not 26 (on a recorded floor with no drop near; the old spot, -1552.6 215.6 -130.5, stood 1.1 m above its floor, build/ease-lynel): A''s Link has stood at its put in front of the Lynel since 26 s, so B''s copy is made while its owner moves (history/PLAN.md "A new copy''s first frame"; the put, coop_enemy_copy.c new_copy_put). A travel away and back put B back where it stood before its one travel, its start, not the place (build
 ewcopy-mv, the first try)'}
     @{s = 'lynel-charge'; of = 'Lynel'; extra = 'TOTK_COOP_TEST_VERB=66,84,6000,2000,Enemy_Lynel,0x85,0,both'; proof = 'HornAttackStart|HornAttackLoop|HornAttackEnd'; nostrike = '1';
       a = '-1555.1,214.6,-123.47'; b = '-1552.1,214.6,-123.47';
@@ -269,7 +269,7 @@ ewcopy-mv, the first try)'}
       note = 'verb RangedAttack 0x8a every 9 s, held 3 s (its arm throw, research enemy/moves Talus.md), the Links put 9 m off: the Talus throws by itself only at 14 m or more, or with its target over 1 m below it, and punches nearer (research enemy/gaps R67 2), so the verb is its own request rewritten to the throw, with this Link''s place as AttackPos; before that rewrite it was never answered, and the Talus throws by itself at range (153 throw and repair commands with the Links 15 m off, none at the family''s 4 m; at 15 m both Links fell 165 m off the place); the throw plays Throw_R or Throw_L and the regrow RepairArm_R or RepairArm_L'; reach = '9'}
     @{s = 'evermean-death'; of = 'Treant'; extra = 'TOTK_COOP_EN_TEST_KILL=60'; logproof = 'part tomb: .*Treant.*Dummy';
       note = 'each game kills the enemy it runs nearest its Link at 60 s (TOTK_COOP_EN_TEST_KILL), an Evermean at this place: its Dummy (the tree) is deleted with it and tombed for the other game (coop_enemy.c "A placed part"); judged by the tomb line and by no Evermean or tree left in one game only'}
-    # (the drops repro, 2026-11-22: PLAN.md "Drops in both games wherever they lie"; passes when sync_audit.py has no
+    # (the drops repro, 2026-11-22: history/PLAN.md "Drops in both games wherever they lie"; passes when sync_audit.py has no
     # loot-missing finding and no drop is left unjudged for range)
     @{s = 'drops-far'; of = 'Bokoblin_Boss'; extra = 'TOTK_COOP_EN_TEST_KILL=15,Enemy_Bokoblin_Boss'; nostrike = '1';
       a = '602.5,195.2,2410.5'; b = '597.3,195.2,2411.6'; logproof = 'is made to lose all its life';
@@ -280,7 +280,7 @@ ewcopy-mv, the first try)'}
       proof = 'GroggyStart|GroggyLoop|GroggyEnd'; logproof = 'BombEat';
       note = 'three cannonballs at the first eat update from 62 s, in the game that runs the Molduga: at its actor''s x and z and y + 0.4, and 3 m to each side, 0.2 s apart (TOTK_COOP_TEST_SPAWN_AT=enemyat,...; the eat the runs saw is its jump''s, whose rising head passes the actor''s place: research enemy/moves Molduga.md, the fourth reading; 5 m ahead of its front bone, the ball hung 8 m under the sand, build\survey-force11), while its eat node runs, the only frames its mouth can eat (TOTK_COOP_TEST_SPAWN_AT=enemy,...,eatnode; keyed to Tackle, no ball was made: it played SwimNormal, SwimFast, JumpAttack, JumpAttackDive and Turn, build\survey-force8; they have no gravity and stay where made; set 3 m beside the Link, no Molduga bone came within 8.8 m of one, build\survey-force7; the mouth''s EatCheck sensor is a 6 m sphere 2 m before the Head bone, research enemy/moves Molduga.md "The eat, second reading"), the eat probe logging each update''s EatCheck index, contacts and how near the Molduga''s bones come to each ball; each Link put 10 m from the Molduga before each swing, the distance hand-over off so the game that runs the Molduga keeps it with its own cannonballs: it charges (Tackle) by itself, and only its charge eats, only what its mouth''s attack sensor touches that frame, free and accepted (research enemy/gaps R67 4; enemy/moves Molduga.md "The eat"); TOTK_COOP_EN_TEST_EAT logs each touched actor the eat node tests and its answer, so a run that does not eat names the refusing step. The eat shows as its bomb''s stun, GroggyStart, Loop and End (InterruptDown), and the BombEat effect by key: the first run that ate (build\survey-force13) played them in both games, owner and copy, which the old proof Eat|InsideBomb|Confus|Down did not match. The cannonball is the one thing tagged MogurudoEatAsBomb (R67 4, the tags); with Zonai time bombs (tagged MogurudoStunActor only) beside both Links, both games'' Molduga reached its choice ten times and played BombNotEat each time (build\survey-force2, 2026-11-21); in the survey gate the bombs were made in A only and lay 17 m or more off, and the verb RushAttack 0x85 it was asked never took'}
 )
-# Types with no placement a run can reach (the coverage pass, 2026-11-22; PLAN.md "Survey", the census): each made by
+# Types with no placement a run can reach (the coverage pass, 2026-11-22; history/PLAN.md "Survey", the census): each made by
 # game A beside both Links (TOTK_COOP_TEST_SPAWN, as likelike-swallow makes its Like Like) at a place both Links stood
 # on, and judged as a family is, on its own names. No proof: the case asks the family's judged copy, blows and fight.
 # The Yiga (F19, F33): every surface and cave placement waits on a DisguiseAssassinLv* flag (Presence) or stands with an
@@ -306,14 +306,14 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
-    # (the flock carry, PLAN.md "A copy's flock": the same swarms with TOTK_COOP_EN_FLOCK=1, judged by check.py's flock
+    # (the flock carry, history/PLAN.md "A copy's flock": the same swarms with TOTK_COOP_EN_FLOCK=1, judged by check.py's flock
     # test; the cases above, without it, show the fault the test sees. The Keese cases turn each Link's camera onto the
     # swarm from 32 s (TOTK_COOP_TEST_AIM), so the shots of both games show its bats)
     @{s = 'keese-swarm-flock'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
-    # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle,
+    # (what an enemy drives, history/PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle,
     # judged by check.py's carry test)
     @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_TEST_AIM=20,400,Enemy_Assassin_Junior_Rider,60,0';
       note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
@@ -403,7 +403,7 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
       note = 'Ganondorf made at 30 s 4 m before the Links in the night Stalnox''s clearing by day; at the Aerocuda place, with the candidate settings, he knocked both Links 24 m down its drop (build\survey-cand5)'}
     @{s = 'gloom-spring'; of = 'Gloom'; extra = 'TOTK_COOP_TEST_GLOOM_KILL=50'; logproof = 'coop: swarm: the copy .* body from 1 to 0';
-      note = 'the Gloom Hands swarm springs out into its Phantom Ganon body: at 50 s the game that runs it gives each of its hands life 0 (PLAN.md, "The Gloom Hands", stage 2); proved when the copy''s game swaps its body to the Ganondorf one with its owner''s state 5'}
+      note = 'the Gloom Hands swarm springs out into its Phantom Ganon body: at 50 s the game that runs it gives each of its hands life 0 (history/PLAN.md, "The Gloom Hands", stage 2); proved when the copy''s game swaps its body to the Ganondorf one with its owner''s state 5'}
     @{s = 'yiga-rider-spawn'; of = 'Giant_Bone_Night'; names = 'Enemy_Assassin_Junior_Rider'; counted = 'Enemy_Assassin_';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Junior_Rider@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
       note = 'a Yiga rider made with no vehicle at 30 s 4 m before the Links in the night Stalnox''s clearing by day: the Depths one (Assassin_Rider) stayed at its vehicle''s stick and never fought [guess: with no vehicle it fights on foot]'}
@@ -418,7 +418,7 @@ $specials += @(
       note = 'a Stalizalfos (F72, no placement at all) made at 30 s, 4 m before the Links at the night Stalnox place, at 23:00'}
     # (the element touch with its owner's Condition state, TOTK_COOP_EN_COND, given as the run's extra setting: in the
     # tester's play of 2026-11-22 a copy of a buried Electric Lizalfos shocked a Link 62 times while its owner's touch
-    # bits were clear, PLAN.md "The element touch")
+    # bits were clear, history/PLAN.md "The element touch")
     @{s = 'cond-lizalfos'; of = 'Lizalfos'; names = 'Enemy_Lizalfos_*'; counted = 'Enemy_Lizalfos_';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Electric@30;TOTK_COOP_TEST_SPAWN_AT=3803.9,435.0,1673.0';
       note = 'an Electric Lizalfos made in A at 30 s, 2 to 6 m from the Links at the Lizalfos place'}

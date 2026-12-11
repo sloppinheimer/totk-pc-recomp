@@ -195,7 +195,7 @@ static void spawn(Cpu *c, int k) {
 // only in its owner's game: contacts_filter), so a test can tell whom it noticed and went for; and its brain verb
 // ([BSA+0x58], BSA = component +0x158) and its home pose (actor+0x284, the place QueryEnemyGetHomeOrNestPosition-
 // AndRotation main+0x262f020 returns for an actor with no nest; research R23): why a test-spawned Bokoblin leaves
-// after about 5 s (PLAN.md step 0). coop_life.c logs its delete and death requests (coop_spawn_test_foe).
+// after about 5 s (history/PLAN.md step 0). coop_life.c logs its delete and death requests (coop_spawn_test_foe).
 uint64_t coop_spawn_test_foe(void) { return foe; }   // (any thread: a stale value only names an actor that is gone)
 
 // Each poll (coop_tick): the test spawn's settings, its claim and its status.

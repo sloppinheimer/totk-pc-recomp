@@ -1,7 +1,7 @@
 # The enemy sync, as built
 
 This page says what the enemy sync does now, read from the code on `main` (2026-11-17). The plan for
-where it goes next is [PLAN.md](PLAN.md). The older design and spec pages were removed on 2026-11-17 (their game facts are in
+where it goes next is [history/PLAN.md](history/PLAN.md). The older design and spec pages were removed on 2026-11-17 (their game facts are in
 [facts/](facts/README.md); the pages themselves are in git history, commit 2604efb8); a "B.NN" or "S n.n" in a code
 comment names one of their sections.
 
@@ -117,7 +117,7 @@ blend clocks), what each equipment slot holds, what is fused to it, whether it i
 ragdoll state, the model's hidden mask and looks, the brain verb and target player, the battle-info words, the swift
 attack bit, the character controller's move state and velocity (and whether its main body is static), its AI's draws and put-aways (`dp`: a 16-bit word,
 two bits per equipment slot k: bit 2k turned at each one, bit 2k + 1 set when the last was a draw), the Liftable's state (`lift`, 0x80 | [comps+0x300]
-+0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; PLAN.md step 6.2), the attack layer bytes, the
++0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; history/PLAN.md step 6.2), the attack layer bytes, the
 magic weather type, two AI memory bools. A Liftable state change is logged (`coop: en: lift: <name> <id> (run here)`),
 so a run shows every lift and throw in the game that made it. It is sent every frame while a player is within 40 m or the enemy moved, for 3 frames after a change,
 else once a second. A jump of over 1.5 m in a frame counts as a teleport and is not smoothed.
@@ -154,14 +154,14 @@ Before each calc, `en_copy_precalc`:
   the matrix (COOP_FORCE_MATRIX) and the actor's own transforms. The clocks then run on from the newest state at its
   stated rate (a standing enemy is stated once a second), except a slot whose clock stood between the two newest
   states (same command, play and controller, under 0.05 units in 20 ms or more): the owner's game held that clip
-  still (its own LOD of a far enemy), and the copy's is shown at the stated clock (PLAN.md step 6.1's plateau run).
+  still (its own LOD of a far enemy), and the copy's is shown at the stated clock (history/PLAN.md step 6.1's plateau run).
   Run on, a clock moves at the pace its owner's game moved it (`slots_pace`: each frame's clock step against the
   stated rate's, averaged over 16 frames, stated in the slot's `pace` byte): that game may step a far enemy's clip on
   some frames only, its rate staying 1, and the seventh survey's Keese copy, run on at the stated rate, went 15 units
   ahead each second.
 - **Animation.** `slots_apply` plays the owner's command in each slot by the game's own play request (main+0x4dc628)
   when it differs, at once; a command the slot did not take (read back after the play) is asked again 12 frames later
-  at the soonest. Clocks more than 1.5 units behind or 3 units ahead are written, and since PLAN.md step 6.2 the slot's clip nodes go with
+  at the soonest. Clocks more than 1.5 units behind or 3 units ahead are written, and since history/PLAN.md step 6.2 the slot's clip nodes go with
   them (`nodes_follow`): each active node of the slot (the list at [G+0xf8], the node records at [S+0x178]) has its
   time, its time before the step and its time played moved by the jump times its speed, at once for the clip in
   hand and for 3 frames after a play, whose nodes the next update makes; on a copy also for the 3 AS updates (G+0xd8)
@@ -188,7 +188,7 @@ Before each calc, `en_copy_precalc`:
   partial slot, and the copy, which runs no AI, played the constructs' `Mat_EyeOff` on for 20 s and more. A copy behind by more than half a unit is caught up by up
   to 10 % of the rate; one ahead by more than half a unit has its next step cut so its clock lands half a unit ahead
   (the rate down to 0, never below), so an owner's clip that stands (hit-stop) holds the copy's too (research R34 4).
-- **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7 and step 6.1). The calc
+- **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, history/PLAN.md step 3 part 7 and step 6.1). The calc
   may skip AS_update (main+0x432fa0) for a copy; AS_update adds 1 to G+0xd8 on every run (G the animation player).
   The mod acts for a copy within 40 m (horizontal) of any Link shown here in two states read at the calc's entry:
   the reduced body (actor+0x3fc bit 0 or 1), and the 0xc4 pause masks of actor+0x3fc without the exemption of
@@ -202,25 +202,25 @@ Before each calc, `en_copy_precalc`:
 - **A lift left over** (`lift_let_go`, after `clip_drive`). A copy whose Lifter ([comps+0x308]) is found holding
   (phase +0x98 2 or 3, a valid reference +0xc8) is asked to let it fall, once a second while it holds,
   main+0x1ba756c(lifter): a lift made while this game ran the lifter outlives the hand-over that made it a copy, and
-  kept the held enemy's copy in its hand against its owner's states (PLAN.md step 6.1's plateau run). What consumes
+  kept the held enemy's copy in its hand against its owner's states (history/PLAN.md step 6.1's plateau run). What consumes
   that request is not read (research enemy/gaps/R20-lifter-state 6.2); the line `coop: en: lift:` gives the phase,
   reference and release mode before and after, and a copy's Liftable state (+0x34: 2 to 4 bound, 6 thrown) at each
-  change. Read since (PLAN.md step 6.2): the release block of the lifter (+0x168 to +0x1b0: mode +0x174, throw type
+  change. Read since (history/PLAN.md step 6.2): the release block of the lifter (+0x168 to +0x1b0: mode +0x174, throw type
   +0x178, vector +0x1a0) is copied into the held body's Liftable (+0x120 to +0x168; mode +0x12c, throw kind +0x130) by
   the start of the Liftable state that follows a bound one (main+0x1ce015c), in the held body's own calc; what ends the
   bound state on a fall request is still not read.
-- **No lift of a copy by this game until it is handed here, and none by a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter,
+- **No lift of a copy by this game until it is handed here, and none by a copy** (`en_copy_hook`, history/PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter,
   &body, reference, by purpose), which every lift entry makes first, answers false when the body is an enemy that is a
   copy here, whoever the lifter is, and when the lifter ([lifter+0x18]) is a copy here; the entry then writes nothing,
   as for a body that cannot be lifted. Logged
   (`coop: en: lift: the lift of ... refused`). The body's owner's game never lifted it: in step 6.2's
   plateau run a Moblin game B ran lifted B's copy of a Middle game A ran, held it 15 m off its owner's place and threw
   it. A lift with lifter and body run in one game is left to the game; the other game sees the body only by its
-  owner's states. **A copy body is handed to the lifter's game at the lift** (PLAN.md 6.2's design item): its setup
+  owner's states. **A copy body is handed to the lifter's game at the lift** (history/PLAN.md 6.2's design item): its setup
   is let through, the body's owner is asked for it (ENM_LIFT) and offers it as a hand-over does, and by the lift itself
   the body is this game's; one still a copy then is refused and the lift module cancels its setup. No hand-over by
   distance while the body is lifted, carried or thrown.
-- **A thrown copy's attack** (`lift_let_go`, PLAN.md step 6.2). A copy whose Liftable is in the thrown state (6) while
+- **A thrown copy's attack** (`lift_let_go`, history/PLAN.md step 6.2). A copy whose Liftable is in the thrown state (6) while
   its owner states a Liftable that is not (`show_lift`, from STATE's `lift`, taken only as 0x80 | 0 to 15) has its
   thrown attack ended once, by the game's own main+0x1ba5718(liftable), the call the thrown state's end makes. The
   thrown state arms that attack once at its start (attack type 0x17 in the body slot of the SensorHit, main+0x1ba555c)
@@ -239,7 +239,7 @@ Before each calc, `en_copy_precalc`:
   (main+0xaf100c), at most once in 2 s and twice per slot, tried again 10 s after the last try; the log line of each
   create shows the equipment user's create-failed bit (+0x4600, 0x200000000000) before and after. A thing with the
   wrong fused attachment is let go of and made again, twice per slot, again 10 s on. No attachment is stated or
-  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's AI by event (PLAN.md step 6.2): in the owner's game each
+  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's AI by event (history/PLAN.md step 6.2): in the owner's game each
   call of main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe) from OneShotEquipmentUserRequestChangeState (the
   call returning to main+0x25260ac) on an enemy run here, not the sync's, raises a sequence (`en_dp_owner`, from the
   hook at main+0x4f59ec), turns its slot's bits in STATE's `dp` word; the copy makes the same call once for each slot
@@ -257,7 +257,7 @@ Before each calc, `en_copy_precalc`:
   game (`dp_here`, every call here whoever made it) was no draw is drawn then, if it holds a thing: the seventh survey's
   Boss_Middle owner drew its horn 0.17 s before the copy's game made the enemy, and its copy made no draw for 2.9 s
   (`f` leaves it). A copy's replay calls turn its own word too, so the word it states after a take-over is its last. The slot's shown byte follows the
-  owner's, except for the action layer's default names (PLAN.md step 5 item 6): the draw and put-away write it (the
+  owner's, except for the action layer's default names (history/PLAN.md step 5 item 6): the draw and put-away write it (the
   replay's since the seventh survey, their own Drawn and Sheathed actions' before), and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
   owner's hidden: not written"). A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's
   own delete (`coop_objects.c coop_deleted_here`), never told to the others as destroyed: told, the owner's game
@@ -296,13 +296,13 @@ Before each calc, `en_copy_precalc`:
   game's own setter (main+0x4e603c), every 8 frames.
 - **Effects.** `coop_enemy_fx.c en_fx_precalc`: effects and sounds an AI node started by key, one-shot or held, made
   on the copy's own effect and sound users (not for the action layer's default names, whose graphs have no such node:
-  PLAN.md step 5; each stated one dropped is logged "fx: step 5: ... not made here"). Effects that the animation starts happen on the copy by themselves and
+  history/PLAN.md step 5; each stated one dropped is logged "fx: step 5: ... not made here"). Effects that the animation starts happen on the copy by themselves and
   are not sent. The owner's magic weather is asked of the weather manager for the copy.
 - **Node-armed attacks.** `coop_enemy_arm.c en_arm_precalc`: while the owner keeps sending ARM, the copy calls the arm
   function (main+0x1bf20cc) once a frame with the owner's request (not while the copy runs its owner's action, and
-  never for the action layer's default names, whose graphs arm by the clip only: PLAN.md step 5), and
+  never for the action layer's default names, whose graphs arm by the clip only: history/PLAN.md step 5), and
   writes the attack layer and hit-receive bytes whatever it runs: a Bokoblin's layer node is in a brain graph
-  (`Enemycommon.brain.confusionbattle`), which a copy never runs [read, R19's node table]. Until PLAN.md step 5 both
+  (`Enemycommon.brain.confusionbattle`), which a copy never runs [read, R19's node table]. Until history/PLAN.md step 5 both
   were left out while an action ran.
   Attacks armed by the animation (main+0x42ec98) happen on the copy by itself, since its clip plays.
 - **Looks.** The model controller's looks (ice, the death effect, the fade, the hidden mask, model enabled) and the
@@ -438,7 +438,7 @@ over 35 m from it while the other Link is within 15 m of it ("kept from player N
 alone let a Molduga that leaps and swims 20 to 50 m between two Links 20 m apart change owner 4 times in 60 s
 (build/pass-lyn/Sandworm in the survey's worktree, 2026-11-22). A stand's offers go to every game and are not counted;
 a lifter's are. In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged
-from one Link to the other changed owner 5 times in 60 s (PLAN.md).
+from one Link to the other changed owner 5 times in 60 s (history/PLAN.md).
 
 Never in the middle of an interrupt action, never while the enemy is not drawn (a Wizzrobe in its unseen flight), and
 never while a hit or a flinch is under way here: a hit received and not yet applied (`pend_dmg`, applied by
@@ -455,7 +455,7 @@ last moved: each enemy no graph runner of which was entered since the stand was 
 game's actor sits on, and not in the pass that applies another game's hit (`pend_dmg`). Neither the ragdoll hold
 nor the 10 s after a take (below) keeps it back: a standing world's ragdoll does not move on. Its copies in the other
 games should then stand about 0.8 s before they are taken (derived, not yet run); a stand under 0.75 s changes no
-owner (14 of the 48 stands timed in the camp plays, PLAN.md step 4a item 8). The offer is withdrawn when this game
+owner (14 of the 48 stands timed in the camp plays, history/PLAN.md step 4a item 8). The offer is withdrawn when this game
 runs the enemy again.
 
 When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone, not
@@ -475,7 +475,7 @@ nearest takes it (`take_far`; counted in its "not taken ... beyond its keep rang
 the first game in range.
 
 Neither offer waits for a ragdoll. Only an AI node ends a full ragdoll (the Recover module calls the recovery start
-main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of PLAN.md
+main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of history/PLAN.md
 step 4a item 7 ran to its bound. Instead, this game's actor that becomes a copy in its own full ragdoll (state 3) or
 its get-up (state 1) has it ended in its next pre-calc (`en_apply_owner` marks `EnCell.rag_end`,
 `coop_enemy_hit.c en_hit_precalc` acts on it). It takes the Recover module's three steps, with no get-up clip between
@@ -507,7 +507,7 @@ and leaves it: 0 while the owner's clip stands (its game in a menu, its states s
 off while it catches up. Only a play that takes writes the rate again, and the AI asking the command the slot already
 has, with ignore_same, changes nothing (facts/enemies.md 5.1; that the run node asks so is a guess). Before this, a
 copy taken over at a pause ran its Run clip at rate 0, sliding over the ground, until its AI changed command: 2.1 to
-2.9 s in the tester's replay, 1.4 to 5.6 s in the step 4a run on 37bb75ef (PLAN.md step 4a item 9). Each rate put
+2.9 s in the tester's replay, 1.4 to 5.6 s in the step 4a run on 37bb75ef (history/PLAN.md step 4a item 9). Each rate put
 back is logged ("plays at rate ... again"). Not built or run yet. After that the hold
 goes on for up to 600 frames, until the brain's own start has come and gone, no longer putting the verb and target back.
 In both forms only what the brain's own start asks is turned away, a verb or the target slots' reset made while the
@@ -648,7 +648,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 
 73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
 reliable stream keeps 64 messages in flight per round trip, about 300 a second at a 200 ms round trip, and every-frame
-reliable messages filled it at a camp (PLAN.md, "The pose stream over an internet link"). SPAWN and SPAWN_GONE (the spawn sync) and the contact filter use the HIT channel instead.
+reliable messages filled it at a camp (history/PLAN.md, "The pose stream over an internet link"). SPAWN and SPAWN_GONE (the spawn sync) and the contact filter use the HIT channel instead.
 
 What a message may do is checked against who sent it: ATTN, EQUIP and PICK are taken only from the game that owns
 that enemy here, DEATH and DEATH_END never from another game than its owner here (an enemy with no entry yet is taken
@@ -682,9 +682,9 @@ For finding a fault (tests):
 | `TOTK_COOP_TEST_VERB=<from>,<to>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>]` | from world second `<from>` to `<to>`, every `<period>`, each enemy this game runs whose name begins with `<prefix>`, within 40 m of this Link, is asked for action verb `<verb>` (a number: `build/re/enemy/verbs/action_verbs_ids.tsv`) on slot `<slot>` (0 Main) with the game's own action request, mode 1 and the force bit, then again each frame for `<hold>` ms (`coop_enemy_act_test.c en_test_verb`): `tools/coop/survey.ps1 -Cases` forces a family's special move with it |
 
 **Built in, with no setting** (2026-11-30):
-- What an enemy drives is its enemy's: the build its Rider's ridable belongs to (the ridable and every part glued to it) is put in the enemy-held set in both games, so the object sync neither sends it nor takes reports for it (nor for anything else an enemy holds), and the enemy's owner states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY, 102), toward which the other game moves its own build's root (the ridable) by speed each tick, its glue carrying the rest (from 0.2 m low until within 0.02 m every part of it by the root's one rigid motion: a build that hangs in the air drags a root moved alone), and puts the whole build at once when the root is over 0.5 m or 0.35 rad off (`coop_enemy_carry.c` coop_enemy_carry_tick). A part destroyed in the game that runs the enemy is told in the message's gone list (its key, for 3 s, when its life was 0 or the enemy was within 60 m of that game's Link) and the copy's game destroys its own part of that key; a destroy notice for a held part is applied only by the game that runs its holder, whose gone list then tells the rest (`coop_enemy_carry.c` "A part destroyed"). An enemy that rides nothing has what its Lifter holds ([comps+0x308], not an enemy) taken the same way, and at the let-go its owner states an empty build so the copy's game lets go at once. First run shook (history/plan-steps.md "The first carry run"); the root-only drive hung 2.4 m low in the play of 2026-11-27 (D35); PLAN.md "What an enemy carries or drives" has its pass.
+- What an enemy drives is its enemy's: the build its Rider's ridable belongs to (the ridable and every part glued to it) is put in the enemy-held set in both games, so the object sync neither sends it nor takes reports for it (nor for anything else an enemy holds), and the enemy's owner states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY, 102), toward which the other game moves its own build's root (the ridable) by speed each tick, its glue carrying the rest (from 0.2 m low until within 0.02 m every part of it by the root's one rigid motion: a build that hangs in the air drags a root moved alone), and puts the whole build at once when the root is over 0.5 m or 0.35 rad off (`coop_enemy_carry.c` coop_enemy_carry_tick). A part destroyed in the game that runs the enemy is told in the message's gone list (its key, for 3 s, when its life was 0 or the enemy was within 60 m of that game's Link) and the copy's game destroys its own part of that key; a destroy notice for a held part is applied only by the game that runs its holder, whose gone list then tells the rest (`coop_enemy_carry.c` "A part destroyed"). An enemy that rides nothing has what its Lifter holds ([comps+0x308], not an enemy) taken the same way, and at the let-go its owner states an empty build so the copy's game lets go at once. First run shook (history/plan-steps.md "The first carry run"); the root-only drive hung 2.4 m low in the play of 2026-11-27 (D35); history/PLAN.md "What an enemy carries or drives" has its pass.
 - A copy's build that nothing holds up in its game (the Yiga rider's vehicle, which its owner's rider holds in the air by its own AI): the root is driven by speed between two puts at once too, its pull at most 15 m/s, and a put gives each part its owner's speed, so the build no longer falls between puts and through the rider's copy (`coop_enemy_carry.c` coop_enemy_carry_tick; move-tour-findings.md Assassin_Rider).
-- What an enemy wears (an Octorok's grass, a horn, a greave, a held weapon), gone by a blow in one game, goes in the other by its enemy's identity and slot (coop_destroys.c destroy_watch, worn_apply; PLAN.md "What an enemy wears, gone by a blow").
+- What an enemy wears (an Octorok's grass, a horn, a greave, a held weapon), gone by a blow in one game, goes in the other by its enemy's identity and slot (coop_destroys.c destroy_watch, worn_apply; history/PLAN.md "What an enemy wears, gone by a blow").
 - A fort Talus's boards stated and held in its deck body's frame, not its actor's.
 - A board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_objects.c fix_held_release).
 - A hidden Korok found in one game is told to the others by its placement hash (ENM_KOROK, 113, reliable) when its blackboard IsChecked or its logic plug Appear turns true (`coop_korok.c`; docs/coop/puzzles-and-shrines.md "G").
@@ -711,7 +711,7 @@ line has "v":2 since "r" came). The per-frame line also has each stand-in's weap
 quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`); every
 frame a line "g" gives each synced horse's and animal's RequestGear and StickX within 40 m of a Link, which check.py
 compares at the copy's lag.
-check.py's section "Horses and animals" judges them per class (PLAN.md "Animals: one world", gate 1) when a game
+check.py's section "Horses and animals" judges them per class (history/PLAN.md "Animals: one world", gate 1) when a game
 logged `coop: mount: on`, or with `--animals` (a control); findings of an actor "u" in both records stay out of the
 run's differences.
 `tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
@@ -731,13 +731,13 @@ arrow or the like, is counted apart, as a stand-in has no contact for it: the re
 game whose blows on enemies include none by its own Link id, other than the other game's stand-in contacts, leaves
 the run not judged), and each copy that stood over 1 s in its own game while its owner's game stood in a menu or a
 load (its place, turn, command and clock held from a moment in that stand; counted within 40 m of its game's Link,
-when that game ran and did not leave the owner's offer of it untaken; PLAN.md step 4a item 8), and each enemy that
+when that game ran and did not leave the owner's offer of it untaken; history/PLAN.md step 4a item 8), and each enemy that
 moved over 0.5 m/s for over 1 s with its first slot's command and clock held, in the game that runs it, from the
 logged moment of a take-over on (a FAIL, unless in a ragdoll state or not alive; it prints how many take-overs of a
-moving enemy it judged; PLAN.md step 4a item 9). An actor missing in a game that sat in a load, or in the menu stand
+moving enemy it judged; history/PLAN.md step 4a item 9). An actor missing in a game that sat in a load, or in the menu stand
 a load began, is not judged: that game lets its copies go there. The arming check leaves out a copy's frames while
 its owner's game stood;
-PLAN.md step 1 has the targets. `run_pair.ps1`,
+history/PLAN.md step 1 has the targets. `run_pair.ps1`,
 `run_session.ps1` and `play_two.ps1` run it at the end. `run_pair.ps1 -Nudge <t>,<s>,<m>` plants a desync to show
 it is found (`TOTK_COOP_TEST_NUDGE`: game B shows its first enemy copy m metres off for s seconds).
 
@@ -746,14 +746,14 @@ it is found (`TOTK_COOP_TEST_NUDGE`: game B shows its first enemy copy m metres 
 enemy standing and 12 cm moving (95th percentile, measured where the copy's actor stands, `en_copy_precalc`'s
 `coop: en: pos:` lines, `TOTK_COOP_DEBUG=1`), the same animation command in 95 % of samples. A FATAL line fails a
 case; a case whose event did not happen is "not judged", and a run with nothing judged exits 2. The tables and the
-shot counts are the sync's own records, kept for finding a fault; a test passes on the checker's report (PLAN.md,
+shot counts are the sync's own records, kept for finding a fault; a test passes on the checker's report (history/PLAN.md,
 rule 3), which en_bench does not run yet.
 
 ## Built but off or not confirmed
 
 ### The action layer (on for the Bokoblin line's judged names)
 
-`coop_enemy_act.c`. On by default since PLAN.md step 5, with every verb (`act_default`, exact names), for the names the
+`coop_enemy_act.c`. On by default since history/PLAN.md step 5, with every verb (`act_default`, exact names), for the names the
 checker judged as copies: step 5's `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and `Enemy_Bokoblin_Dark`
 [read: role "c" in play1 to play6 and the step 4a runs], and since step 6.1's switch-over `Enemy_Bokoblin_Middle`,
 `Enemy_Bokoblin_Guard_Middle`, `Enemy_Bokoblin_Guard_Junior_Cliff`, `Enemy_Bokoblin_Senior` and
@@ -763,7 +763,7 @@ hold for all eight. The rest of the line (Guard_Middle_Cliff, told at the platea
 the Ambush, Golem_Fort and TreeHouseTop forms, NoSleep_Junior, Sniper_Junior, Armor_Junior, Armor_Middle and
 Armor_Dark, no placement a run reached) and every other enemy stay off by default. Every game of a session must
 have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own. A name the
-prefixes let in that is not one of `act_default`'s keeps every replay of the mod's (`en_act_replaces`): PLAN.md step 6
+prefixes let in that is not one of `act_default`'s keeps every replay of the mod's (`en_act_replaces`): history/PLAN.md step 6
 runs a family's actions that way before its replays come out
 (`tools/coop/step6_run.ps1`). The first-action line says which setting let the name in and whether its replays are
 kept.
@@ -798,7 +798,7 @@ holds a started request other than None; in the game that now owns it that None 
 slot's stop. A cell's queues are also dropped when `map_touch` starts the cell for another actor, and a queue whose
 copy has had no calc for 5 s is taken as free by `en_act_msg`. While a copy runs an action the
 ARM replay is skipped and an effect its own node started is not started again. For the default names the ARM replay
-is left out whatever the copy runs (`en_act_replaces`, PLAN.md step 5), and so are the stated effects by key and held
+is left out whatever the copy runs (`en_act_replaces`, history/PLAN.md step 5), and so are the stated effects by key and held
 effects (B.17, B.23): each stated request or effect dropped is logged ("arm: step 5:" or "fx: step 5: ... not made
 here"). The swift-attack bit, the magic weather and the pick-up, which share
 `coop_enemy_fx.c`, stay.
@@ -819,7 +819,7 @@ the per-call line counts the refusals. The calls are routed as before: `en_copy_
 `COOP_HOOKED_EN` addresses, `coop_spawn.c coop_hook` for the creates, `coop_life.c` for the deaths and the prepare, each
 asking `en_act_refuse` first. The mod's own replays run before the action call, outside the mark.
 
-The five slots, the light interrupts and the form key (PLAN.md step 3, parts 1 to 3) are built and not yet run. PLAN.md lists what was measured with it.
+The five slots, the light interrupts and the form key (history/PLAN.md step 3, parts 1 to 3) are built and not yet run. history/PLAN.md lists what was measured with it.
 
 ### An arrow's charge
 
@@ -853,7 +853,7 @@ Runs since commit 6287624e (see above). Not confirmed in play.
 
 `coop_mount.c`. Horses and animals become kinds of this sync, with their gait values, a horse's tack and riders in
 MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mount_keep`, `coop_mount_ridden` in
-`own_pass`). PLAN.md "Animals: one world" is the plan; gate 1 turns the setting on. Built, not run:
+`own_pass`). history/PLAN.md "Animals: one world" is the plan; gate 1 turns the setting on. Built, not run:
 - **One rider, one owner** (`coop_mount.c`, changed 2026-11-29 after the hand play of that day; not compiled, not run). The
   rider's game runs the mount. The mount's owner settles who that is:
   - A game whose Link sits on another game's mount claims it once (`coop_mount_claim`): not while another player's Link
@@ -885,7 +885,7 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   | A horse an enemy rides | a Link's seat on it is refused in the other game (rider 0xff) | the copy rider sits by the game's own ride call |
   | Bear, deer | the horses' path, never seen | the horses' path, never seen |
   | Like Like, Frox (the mouth) | the same rules; the seat is refused while another is in it | the seat bone, as above, up to 15 m from its root (a Like Like's stood 4.0 to 6.9 m out, refused over 700 frames by the 4 m of the other mounts, build/sessions/20261127-151139; since 2026-12-01, not run) |
-  | Donkey, wagon seat | no Link takes either (PLAN.md E9) | - |
+  | Donkey, wagon seat | no Link takes either (history/PLAN.md E9) | - |
   | Sand seal; its quest's sled | towed, type 3, no seat bone: at its place in the seal's frame; on the sled: the sled is mirrored and the stand-in put on its copy, the seal kept (E9) | read, not seen |
   | Kohga, Yiga and construct seats | enemy riders: carried with the build (`coop_enemy_carry.c`) | the same |
   | Control sticks, dragons | the entity sync and `coop_dragon.c`, not this | not this |

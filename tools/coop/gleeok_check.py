@@ -1,4 +1,4 @@
-"""The King Gleeok test's judge (tools/coop/gleeok_test.ps1, docs/coop/PLAN.md "A fight's owner held steady").
+"""The King Gleeok test's judge (tools/coop/gleeok_test.ps1, docs/coop/history/PLAN.md "A fight's owner held steady").
 Prints and judges:
   - every change of owner of the Gleeok (f337052fe9b2958d) in either game, by its cause (a stand's, by distance, by a
     blow, other); at most 4 beyond the four pauses' own;

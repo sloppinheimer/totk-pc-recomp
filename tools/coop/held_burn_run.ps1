@@ -1,4 +1,4 @@
-# A held item's burn shown on its stand-in (coop_elem.c links_phase0, PLAN.md "Survey 11's stand-in gear"): two games on
+# A held item's burn shown on its stand-in (coop_elem.c links_phase0, history/PLAN.md "Survey 11's stand-in gear"): two games on
 # the camp save stand at its start spot (tools\coop\idle.txt), each Link with its wooden Weapon_Shield_004. At 30 s of
 # its world game A asks its own Link's shield to burn (TOTK_COOP_ELEM_TEST_HELD=30,2,ignite, the game's own ignite
 # request on the shield's chemical component). It passes when:

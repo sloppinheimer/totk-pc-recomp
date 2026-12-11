@@ -130,7 +130,7 @@ static _Atomic uint32_t n_said, n_rel, n_gone, n_taken, n_made, n_fail, n_att, n
 // ---- The owner: its slots stated ----
 static struct { uint64_t actor; Enid id; char name[40]; uint32_t gen, life, dw, end_at; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[EN_MAP_N];
 static uint32_t zo_lives;
-// An owner's slots with nothing in them (PLAN.md E44). A Gibdo with nothing stuck in it, or whose items were taken, left
+// An owner's slots with nothing in them (history/PLAN.md E44). A Gibdo with nothing stuck in it, or whose items were taken, left
 // no word at its copies, so a new owner's node kept the roll its enter makes: items came out of nothing in both games. No
 // word is no proof of that (an owner whose enemy is skipped says nothing either), so the owner says it: a gone of one of its
 // empty slots, pad ZS_EMPTY | a bit a slot, at each change and every 10 s. Not while it dies, nor before its node has ticked

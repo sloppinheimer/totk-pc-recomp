@@ -1,7 +1,7 @@
 # Korok puzzles and shrines in co-op: what they're made of and what we sync
 
 The coverage builder's study of 2026-11-25, read-only, with its five follow-up reads and the build plan the tester
-approved ("Yes, go ahead", and both players get the Korok seed). [PLAN.md](PLAN.md) has where it stands.
+approved ("Yes, go ahead", and both players get the Korok seed). [history/PLAN.md](history/PLAN.md) has where it stands.
 
 Read-only study, no runs. Marks used below:
 - **[read]**: counted from the game's map data, or read in our code.
@@ -294,7 +294,7 @@ code that I found [estimate].
     Korok of that placement, if loaded. Its brain then sets Appear, and the Korok stands there found: no event, no seed,
     no save write. A Korok not loaded then is told nothing; it shows as not found until that player finds it or a "both"
     reward sets its flag. Counted: sent, applied, not loaded.
-  - **Reward (both, the tester's choice of 2026-11-25; "Only if there" of 2026-11-30 narrows it, PLAN.md). The
+  - **Reward (both, the tester's choice of 2026-11-25; "Only if there" of 2026-11-30 narrows it, history/PLAN.md). The
     Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
     cutscene), with nothing doubled for the solver.** with both, the other game also answers
     QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
@@ -615,7 +615,7 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
   - The bit asked is the generic component's: those that take Recall (AcceptReverseRecorder: the Octoroks' rocks,
     Enemy_MiddleBoss_Goron_Bullet, the Taluses' arms) have it, and Enemy_Octarock's own AI asks it of its rock by that
     very query (OctarockWater.interruptseq).
-  - What sets that bit is not found (PLAN.md D106): the first "recall:" line shows it.
+  - What sets that bit is not found (history/PLAN.md D106): the first "recall:" line shows it.
   - The rewind runs on the caster's own actor, which no other game drives: nothing is handed over.
 
 ## One fight, not one story: boss phase flags (2026-11-25, read; built, not run)

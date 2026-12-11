@@ -60,7 +60,7 @@ static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int fi
 #define VERB_HIDE 105u
 #define VERB_APPEAR 108u
 static _Atomic uint32_t tv_verb, tv_slot, tv_both;
-// TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
+// TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, history/PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
 // its verb and slot stepped through the list, one each period from <from>, once round, each held at +0x28 and +0x4c
 // (",both"). This Link's life is kept at its value at the first ask, so an attack

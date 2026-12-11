@@ -371,7 +371,7 @@ static void phx_foot_landed(uint64_t actor) {
     uint32_t q = atomic_fetch_add_explicit(&n_foot_land, 1, memory_order_relaxed);
     if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a copy's own landing refused, kept for its feet: %llx's foot component's last step set to its clock %.2f (%u so far)", (unsigned long long)actor, clk, q + 1);
 }
-// Its owner's landing made on the copy (PLAN.md E40). No copy's own landing came in any kept record (the line above is in
+// Its owner's landing made on the copy (history/PLAN.md E40). No copy's own landing came in any kept record (the line above is in
 // none): its body is not a falling one, so its feet knew of no landing, and the two steps came all the same. The carried one
 // comes ahead of the copy's own touch-down by what the copy trails its owner (build/pose58b/Bokoblin, pb7e0b287bfe7c1d8,
 // copy in A: the owner's Land at 11741.77, made here at 11741.78, the copy's two FootSteps at 11741.86; the same at every

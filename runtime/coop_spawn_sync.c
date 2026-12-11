@@ -313,7 +313,7 @@ static struct { _Atomic uint64_t actor; _Atomic uint32_t used; uint32_t key, id;
 static void made_held_drop(int k, uint64_t a) { entry_drop(&made_held[k].actor, &made_held[k].used, a); }
 // The key of the enemy TOTK_COOP_TEST_SPAWN made (coop_test_spawn.c), in the game that made it (set when it is announced)
 // and in the others (its SPAWN carries a mark: SpawnPacket.pad 1). coop_life.c keeps that enemy from its own AI's far
-// delete in every game, so the session test does not bounce it between games (PLAN.md step 3 part 5).
+// delete in every game, so the session test does not bounce it between games (history/PLAN.md step 3 part 5).
 static _Atomic uint32_t test_foe_key;
 int coop_spawn_is_test_foe(uint64_t a) {
     uint32_t k = atomic_load_explicit(&test_foe_key, memory_order_relaxed);
@@ -360,7 +360,7 @@ static uint64_t dep_parent(uint64_t a) {
 // switched off, so its own body made it, and the owner's game, whose enemy makes its own, sends that one; its SPAWN
 // gives this one its key (spawn_make). Sent from here, the owner's game made a second one, standing free where this one
 // was announced: the enemy survey's Golem run, 2026-11-19, where A's Talus made its four arms and sent them, B made the
-// four for A, then B's own Talus made its four (PLAN.md "Survey", item 1's follow-up).
+// four for A, then B's own Talus made its four (history/PLAN.md "Survey", item 1's follow-up).
 static uint64_t part_of_copy(uint64_t a) {
     uint64_t p = dep_parent(a);
     return p && coop_enemy_is_copy(p) ? p : 0;
@@ -1047,7 +1047,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 // name there. A re-make (remake 1) adopts none: it is placed at the owner's live place, which in a camp of enemies of
 // one name can be within 3 m of an unrelated one of this game's, and that one would then carry the key (no copy made,
 // and a later SPAWN_GONE of the key would delete this game's own enemy).
-// ---- SPAWN and SPAWN_GONE acknowledged (PLAN.md "Every reliable message, audited") -----------------------------------
+// ---- SPAWN and SPAWN_GONE acknowledged (history/PLAN.md "Every reliable message, audited") -----------------------------------
 // They go on the HIT channel, single datagrams nobody acknowledged, so over a lossy link one in a hundred was lost at
 // 1 %: a lost SPAWN left the other game without the enemy until the enemy sync's re-make, a lost SPAWN_GONE left its
 // copy standing. Each is now kept until every other player here has answered it with SPAWN_ACK, and sent again 0.25,

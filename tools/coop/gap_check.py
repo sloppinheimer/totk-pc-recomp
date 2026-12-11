@@ -1,4 +1,4 @@
-"""One row of PLAN.md's Known gaps answered on one record: is the thing the row names still there.
+"""One row of history/PLAN.md's Known gaps answered on one record: is the thing the row names still there.
 
     python tools/coop/gap_check.py ROW A B            (two games' record folders; runs check.py on them)
     python tools/coop/gap_check.py ROW A B --text F   (check.py's output already there, as a survey's check.txt)

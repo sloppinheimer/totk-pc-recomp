@@ -17,7 +17,7 @@ It believes nothing it cannot see, and what it cannot see counts against the run
   or says it judged nothing: NOT JUDGED at best.
 - A gap is seen only when the tester types "seen E13" (or "seen E13, E19") themselves, after the build they play was made. A button's
   label is not typed, nor what they quote. A row has one of four states; another word is printed as an error.
-- A row whose planned run did not pass says so. A row that was in PLAN.md and is gone without the tester's "seen" is listed.
+- A row whose planned run did not pass says so. A row that was in history/PLAN.md and is gone without the tester's "seen" is listed.
 Its output goes to the tester as it is.
 """
 import argparse
@@ -35,7 +35,8 @@ import record
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'build' / 'status'
-GAPS = 'docs/coop/PLAN.md'
+GAPS = 'docs/coop/history/PLAN.md'
+OLD_GAPS = 'docs/coop/PLAN.md'   # (the list's place until the fresh start of 2026-12-11, for commits before it)
 ORDER = {'PASS': 0, 'NOT JUDGED': 1, 'VOID': 2, 'FAIL': 3}
 STATES = ('open', 'read', 'written', 'blocked')
 PLAY = ('v143', 'v143b', 'v143c', 'v143d', 'v143play', 'status', 'sessions')
@@ -622,8 +623,9 @@ def report(since, plans=None, runs=None, said=None, rows_text=None):
         L.append(f'\n**ERROR: {len(odd)} lines of the list that cannot be read as a row**')
         L += [f'- {x}' for x in odd]
     ever = set()
-    for h in git('log', '--all', '--format=%h', f'--since={START}', '--', GAPS).split():
-        ever |= {k for k in rows_of(git('show', f'{h}:{GAPS}', ok=False)) if k != '?'}
+    for p in (GAPS, OLD_GAPS):
+        for h in git('log', '--all', '--format=%h', f'--since={START}', '--', p).split():
+            ever |= {k for k in rows_of(git('show', f'{h}:{p}', ok=False)) if k != '?'}
     lost = sorted(r for r in ever - set(rows) if r not in seen)
     L.append(f'\nRows that were in the list and are not, without the tester\'s word: {", ".join(lost) if lost else "none"}.')
     un = unreviewed(START)
@@ -653,7 +655,7 @@ def cmd_known_bad(_):
     """The lead's report of 2026-11-30 05:12 said the copies' bodies match, the bomb works, the lightroot and the star work.
     What those runs were to answer is taken from what stood in the tree before them, not from here."""
     B = 'deba0f924'   # main as the runs began
-    fam = re.search(r'survey\.ps1 -Families ([\w,]+) with TOTK_COOP_EN_TEST_POSE=1', git('show', f'{B}:{GAPS}'))[1].split(',')
+    fam = re.search(r'survey\.ps1 -Families ([\w,]+) with TOTK_COOP_EN_TEST_POSE=1', git('show', f'{B}:{OLD_GAPS}'))[1].split(',')
     saves = 'different' if 'two saves that differ in nearly everything' in git('show', f'{B}:tools/coop/gamedata_test.ps1') else 'one'
     D = DATA / 'checks' / 'known-bad'   # (the checks as they were that night)
     D.mkdir(parents=True, exist_ok=True)

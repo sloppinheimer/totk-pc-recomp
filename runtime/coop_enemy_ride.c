@@ -46,7 +46,7 @@
 // [guess: whether an enemy's controller runs the ground carry extension; the normal's sign (either taken)]
 #define RIDE_HOLD_NS 300000000ull
 static PlatMutex bc_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, PLAN.md A8)
+static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, history/PLAN.md A8)
 static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an actor's bodies, read again each second)
     uint32_t fr = coop_sess_frame_no();
     int k = -1, old = 0;
@@ -197,7 +197,7 @@ uint64_t en_support_any(void) {
     atomic_store(&sup_any_want_ns, now);
     return now - atomic_load(&sup_any_ns) < 200000000ull ? atomic_load(&sup_any) : 0;
 }
-// ---- What this Link stands on or climbs (PLAN.md "A Link flung off the fort Talus at a take-over", design (a)) ------
+// ---- What this Link stands on or climbs (history/PLAN.md "A Link flung off the fort Talus at a take-over", design (a)) ------
 // The game whose Link stands on or climbs an enemy runs it (coop_enemy.c own_pass, en_touched_here): only that game has
 // its Link's controller and the enemy's bodies in one physics world, and a copy's bodies are teleported each frame, so
 // they carry no one. Standing: the listed enemy whose body this Link's controller touches with the most upward normal
@@ -522,7 +522,7 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
     int n = bodies_cached(NULL, talus, b, 64);
     return n > FORT_DECK && coop_body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
 }   // (either role: its boards' frame)
-// ---- A take-over throws no one (PLAN.md "A Link flung off the fort Talus at a take-over", design (b); research R76) ---
+// ---- A take-over throws no one (history/PLAN.md "A Link flung off the fort Talus at a take-over", design (b); research R76) ---
 // A copy is put each frame, and its calc's own warp block (main+0x426c60, after its animation and ragdoll drive) warps
 // its tracked bodies; the new owner's slot 50 then drives them by velocity, (next - curr) / dt (main+0x25fd6c ->
 // main+0x40e490, R57 0.3), from the copy's last pose to its own bone pose. In the Talus play that first step crossed the
@@ -582,7 +582,7 @@ void en_take_warp_hook(Cpu *c) {
         return;
     }
     // (with v0 to v7: the hooked main+0x257310, run after this, takes its step in s0 [read: 0x257344, fmov s12, s0], and
-    // a guest call keeps x0 to x30 alone; PLAN.md A11. Of the 230 hooked functions 15 take a float so, and this is the one
+    // a guest call keeps x0 to x30 alone; history/PLAN.md A11. Of the 230 hooked functions 15 take a float so, and this is the one
     // hook of the enemy files that calls the game first and then lets the function run)
     uint64_t x[31], sp = c->sp, pc = c->pc;
     __uint128_t v[8];

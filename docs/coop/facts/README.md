@@ -3,7 +3,7 @@
 What is known about *Tears of the Kingdom* 1.4.3 itself: addresses, structures, what a game function does, and
 game behaviour measured in a run. Nothing here describes our co-op code, a plan, or a setting of ours. How the
 co-op works is in [../enemy-sync.md](../enemy-sync.md), [../entity-sync.md](../entity-sync.md) and the code's own
-header comments; what is planned is in [../PLAN.md](../PLAN.md).
+header comments; what is planned is in [../history/PLAN.md](../history/PLAN.md).
 
 ## Files
 

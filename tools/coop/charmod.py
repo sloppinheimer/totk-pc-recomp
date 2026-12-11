@@ -68,7 +68,7 @@ PLAYER_ONLY = ('PlayerRef', 'PlayerCameraTargetRef', 'RiderRef', 'LifterRef', 'S
                'WorldInfoRef', 'GameBalanceClientRef', 'EventPerformerRef', 'PathFindingRef', 'PerimeterAnalyserRef',
                'ActiveCameraAlphaRef', 'AttentionReceiverRef', 'LifeRef', 'AIInfoRef')
 # Of those, the ones the stand-ins keep: --keep, as make_puppet_pack.py's, RiderRef unless given (--keep "" keeps none).
-# The Gloom hands' hold of a stand-in needs its Rider (docs/coop/PLAN.md "The Gloom Hands", gate B, and step 5, which
+# The Gloom hands' hold of a stand-in needs its Rider (docs/coop/history/PLAN.md "The Gloom Hands", gate B, and step 5, which
 # made it the play's default).
 KEEP = ('RiderRef',)
 API = 'https://gamebanana.com/apiv11'

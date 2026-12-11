@@ -1,4 +1,4 @@
-# The lift pass's put-down case, game B (PLAN.md "A Link's lift of a copy enemy", Pass; the tester at the Pebblits,
+# The lift pass's put-down case, game B (history/PLAN.md "A Link's lift of a copy enemy", Pass; the tester at the Pebblits,
 # 2026-11-22): this game's Link lifts a Pebblit this game runs, puts it down (B, not thrown) and walks off, and A's Link
 # presses lift at it at once (survey_a_putdown.txt). Run at the Golem_Little place:
 #   survey.ps1 -Families Golem_Little -ScriptA tools\coop\survey_a_putdown.txt -ScriptB tools\coop\survey_b_putdown.txt

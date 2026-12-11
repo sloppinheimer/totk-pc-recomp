@@ -1,4 +1,4 @@
-# The fort Talus test (docs/coop/PLAN.md, "A Link flung off the fort Talus at a take-over"): B runs the sleeping fort
+# The fort Talus test (docs/coop/history/PLAN.md, "A Link flung off the fort Talus at a take-over"): B runs the sleeping fort
 # Talus at the Golem_Fort place (tools\coop\survey_places.ps1, E-5 -110 145 798), A's Link is put on its deck, takes it
 # by its touch, and A's two pauses hand it to B and back, each take-over under A's standing Link
 # (tools\coop\talus_a.txt, talus_b.txt). tools\coop\talus_check.py judges the logs and the mismatch checker's report;

@@ -105,7 +105,7 @@ static int dtick;
 // An actor this code deletes (a copy, a part made from another player's record, an enemy copy's gear): never told as
 // destroyed, so the other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test,
 // 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
-// of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
+// of them, were told as destroyed, and the owner's game took the life of its own dropped loot (history/PLAN.md step 4a).
 int coop_dkilled_has(uint64_t a) {
     uint32_t no = a ? coop_actor_id(a) : 0;
     for (int i = 0; no && i < 64; i++)

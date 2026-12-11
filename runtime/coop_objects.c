@@ -116,7 +116,7 @@ int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piec
 // one, which is how a copy was taken before, stays under).
 #define ARROW_FLY_M 0.3f
 #define ARROW_STILL 6
-// LOOT_SEND_M of a Link, not 20 m: a drop exists in both games wherever it lies within the enemy sync's reach (PLAN.md
+// LOOT_SEND_M of a Link, not 20 m: a drop exists in both games wherever it lies within the enemy sync's reach (history/PLAN.md
 // "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
 // build\net-stop). said_why: the reason it was not sent, said once.
 #define LOOT_SEND_M 100.0f
@@ -2203,7 +2203,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
             // drop is; one listed only so is sent all the same, and says so once. (In build/drops-far2 and drops-far3
             // a boss's dropped horn was taken as in the hand, by this test too, of the one archer that had fused an
             // ElectricalFruit to its arrow and never picked the horn up, and the other game never showed it [guess: a
-            // link left to the fruit, whose memory the horn took]; open, PLAN.md "Drops in both games wherever they lie")
+            // link left to the fruit, whose memory the horn took]; open, history/PLAN.md "Drops in both games wherever they lie")
             uint64_t lh = props[e].loot && coop_enemy_holds(props[e].actor) ? coop_enemy_holder(props[e].actor) : 0;
             int loot_shot = lh && !coop_enemy_in_hand(props[e].actor, lh);
             if (loot_shot && !(props[e].said_why & 4)) {

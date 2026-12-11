@@ -619,7 +619,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     }
     // TOTK_COOP_TEST_PUT=<s>,x,y,z: at that world time this Link is put at x y z, held there as a travel's put is
     // (travel_keep), and not told as a travel (a put under TRAVEL_JUMP_M is none). For a place an enemy must see this
-    // Link from: a run may put both Links before a camp lookout, so that it sounds its horn (PLAN.md
+    // Link from: a run may put both Links before a camp lookout, so that it sounds its horn (history/PLAN.md
     // step 5 item 9). Once, after any travel above.
     static int put_done;
     const char *pv = put_done ? NULL : cfg_get("TOTK_COOP_TEST_PUT");
@@ -848,7 +848,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // from its put at 69.0 s in build/survey-v34-frox, starting at 11.9 m/s down at once: the ground 8 m off stands
     // higher than both, it was taken then. So it is put 2.5 m over that and lands on the ground there. That was not
     // the cause: put so in build/survey-frox2, A's Link was driven down at 111 then 195 m/s to 3 m under the floor at
-    // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
+    // 68.2 s, the second the Frox was handed over, and fell 2498 m; history/PLAN.md "The Frox and a Link through the floor")
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     // TOTK_COOP_TEST_STRIKE_FLOORS=<file>: the floors Links stood still on near the place, "x y z" a line (survey.ps1
@@ -1121,7 +1121,7 @@ static void travel_send(int64_t now, const float p[3], const char *label, uint8_
 // by. Only while the world runs: not in a load (coop_sess_loading), not while phase 0 stands (a menu), once the world
 // clock has run half a second since the last of those, and not while an earlier put is still held; until then the
 // request waits, and says why every 5 s. (A load matters: the weather pin crashed the game when it acted in one,
-// PLAN.md.) The world clock moves at the game's presents (frame_rate.c world_clock), not at this Link's ticks, so two
+// history/PLAN.md.) The world clock moves at the game's presents (frame_rate.c world_clock), not at this Link's ticks, so two
 // ticks may read one value: the first version counted 30 ticks running and started again at any repeat, and in the
 // tester's play (build/sessions/20261122-203932) neither game acted on a request in 15 s of a running world.
 static void travel_file(Cpu *c, uint64_t me, int64_t now) {

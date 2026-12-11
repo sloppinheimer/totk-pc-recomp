@@ -1,17 +1,17 @@
-// Co-op: the mismatch checker's record (docs/coop/PLAN.md step 1; tools/coop/check.py reads it).
+// Co-op: the mismatch checker's record (docs/coop/history/PLAN.md step 1; tools/coop/check.py reads it).
 //
 // Each game writes what it shows of the enemies near the Links, read from the game's own memory and never from the
 // enemy sync's tables, to logs/check.jsonl:
 // - Once a second, at the turn of a second of plat_now_ns (the performance counter, one clock for every game on this
 //   PC; the sync audit's turn too), a line "s": every actor of the enemy sync's listed kinds (enemies, and horses and
 //   animals when that sync is on) within 120 m of any Link shown here, synced or not, and every animal and horse the
-//   sync does not take (role "u", PLAN.md "Animals: one world"): its name, place, rotation, life,
+//   sync does not take (role "u", history/PLAN.md "Animals: one world"): its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
 //   equipment slot's held thing and state, and whether what it holds is shown ("sh").
 // - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
 //   and draws and put-aways of what a slot holds ("d", "p").
 // - Every frame, a line "f": place, rotation and the first animation slot's command and clock of those within 40 m,
-//   for lag, stutter and the animation's phase. Since PLAN.md step 6.2 it is made once a game frame at actor phase 0
+//   for lag, stutter and the animation's phase. Since history/PLAN.md step 6.2 it is made once a game frame at actor phase 0
 //   (coop_check_frame, from GameDataMgr::calc main+0xa72b00, after coop_sess_phase0's stamp), where the previous frame's
 //   parallel actor update has ended, stamped with that frame's phase-0 time ("t") and number ("fr"). Before, it was
 //   made at the input poll (coop_check_tick), about twice a game frame at varying points of it, each line stamped when
@@ -34,7 +34,7 @@
 // judges neither side's first moments of it.
 // On with TOTK_COOP_DEBUG=1 (the pair scripts set it); TOTK_COOP_CHECK=0 turns it off, =1 on alone.
 //
-// TOTK_COOP_TEST_NUDGE=<t>,<s>,<m> (a test of the checker, PLAN.md step 1): from t world seconds, the first enemy copy
+// TOTK_COOP_TEST_NUDGE=<t>,<s>,<m> (a test of the checker, history/PLAN.md step 1): from t world seconds, the first enemy copy
 // this game shows is put m metres east (+x) of where its owner's state places it, for s seconds, through the copy's
 // own shown place (coop_enemy_copy.c, en_copy_phase0), so the game draws it there. check.py must list that enemy and
 // that time and no other.
@@ -174,7 +174,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         fprintf(f, ",\"cnd\":%u", coop_enemy_cnd_bits(a));
         fprintf(f, ",\"cna\":%u", coop_enemy_cnd_armed(a));
     }
-    {   // (a quadruped's gait, PLAN.md "Animals: one world": its Quadruped component's current gear, and its animation
+    {   // (a quadruped's gait, history/PLAN.md "Animals: one world": its Quadruped component's current gear, and its animation
         // blackboard's RequestGear and StickX, which choose the clip inside a command, as phase 0 last read them:
         // coop_check_gait0)
         const Gait0 *g = gait_at(m, a);
@@ -226,7 +226,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     }
     {   // (its model enabled, the model controller's +0x9c that OneShotSetOnlyModelVisible writes, and the projectiles its
         // Shooter holds or has shot: name, record state, place, hidden mask; coop_enemy_shot.c; since 2026-11-22: the
-        // Mucktorok's shark, a projectile held at its Root, PLAN.md "The tester's Mucktorok")
+        // Mucktorok's shark, a projectile held at its Root, history/PLAN.md "The tester's Mucktorok")
         uint8_t me = 0;
         if (gmc && coop_rd(gmc + 0x9c, &me, 1)) fprintf(f, ",\"me\":%u", me & 1);
         char pn[8][40];
@@ -263,7 +263,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     fputc('}', f);
 }
 
-// ---- Animals and horses the sync does not take (PLAN.md "Animals: one world") ---------------------------------------------
+// ---- Animals and horses the sync does not take (history/PLAN.md "Animals: one world") ---------------------------------------------
 // The record lists them, as role "u", so it shows what the sync leaves out: an animal in one game only, or placed in both and standing apart. coop_enemy.c map_touch hands each actor whose
 // name it turns away to coop_check_wild once (its cache of names not taken keeps it from asking again), and the tick
 // lists those still there (the same generation at +0x10) within 120 m of a Link.
@@ -423,7 +423,7 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
 }
 // A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
 // that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
-// lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
+// lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; history/PLAN.md "A held beam aimed as its
 // owner's"), and its main body's velocity (nan none read), by which tools/coop/shot_replay.py tells a copy's shot that
 // flew from one that stayed where it was.
 void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]) {
@@ -546,7 +546,7 @@ int coop_check_emit_made(Cpu *c) {
     for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     // (where it was called from, which places its source: "from" the emit's return, x30 at its entry; "from2" the
     // return saved in its caller's frame record, [x29 + 8], which names the caller of a wrapper such as searchAndEmit
-    // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; PLAN.md,
+    // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; history/PLAN.md,
     // the Ice Lizalfos's ice trail. Read before the emit runs below, which changes the registers.)
     uint64_t lr = c->x[30], lr2 = c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0;
     uint32_t gen = 0;
@@ -633,9 +633,9 @@ void coop_check_reaction(uint64_t actor, const char *key) {
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay
 // (coop_enemy_copy.c, en_equip_by_sync set). Recorded as an event, "d" or "p" with the slot as its key and who made
 // it ("src": act, sync, or empty), since the slot's state byte the call writes holds only for a moment and the
-// second's line seldom sees it (PLAN.md step 5 item 8). "from" is where the call returns to (main+ offset, 0 outside
+// second's line seldom sees it (history/PLAN.md step 5 item 8). "from" is where the call returns to (main+ offset, 0 outside
 // main): main+0x25260ac is OneShotEquipmentUserRequestChangeState's call (the lifted node), the AI's own draw or
-// put-away; other code calls it too, as a part of something else (PLAN.md step 6.1's cliff run: a lookout's drop of its
+// put-away; other code calls it too, as a part of something else (history/PLAN.md step 6.1's cliff run: a lookout's drop of its
 // horn in its owner's game came with a put-away of that slot, which its copy, whose drop is the sync's, never makes).
 void coop_check_equip(Cpu *c) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || (c->x[2] & 0xffffffffu) - 1 > 1) return;
@@ -659,7 +659,7 @@ void coop_check_equip(Cpu *c) {
 // a Link's Earthwake grave): the striking object ([entry+0x68]+0x40, as coop_contact.c enemy_blow_log reads it) is
 // neither a body nor in the striker's hand (its equipment slots, or fused to what is in one: the same table on a Link
 // as on an enemy). A shot needs no armed attack, so the checker does not hold an enemy's against its owner's arming
-// (the first camp play's one FAIL was a Guard Junior's arrow, PLAN.md step 4); and a Link's shot has no stand-in
+// (the first camp play's one FAIL was a Guard Junior's arrow, history/PLAN.md step 4); and a Link's shot has no stand-in
 // sword contact in the other game to match (in the second camp play player 1's arrows were listed as blows its
 // stand-in missed).
 void coop_check_hits(uint64_t dc) {
@@ -681,7 +681,7 @@ void coop_check_hits(uint64_t dc) {
         // body blow. Step 3's sixth gate run logged blows on a Link whose contact named a Junior as the attacker while
         // the striking object was the Dark Bokoblin's own body, 1.6 m off, the Junior 3.4 m and unarmed: research R34 3.)
         // (the named attacker, when the body took its place: "nam". With byte +0x92 at 0, the thrown things' value, the
-        // body was thrown by it: in PLAN.md step 6.1's plateau run a Moblin's thrown Bokoblin struck a Link 2.3 s after
+        // body was thrown by it: in history/PLAN.md step 6.1's plateau run a Moblin's thrown Bokoblin struck a Link 2.3 s after
         // landing, its contact naming the Moblin; every armed body blow in the records reads 3 there)
         char nid[24];
         nid[0] = 0;
@@ -788,7 +788,7 @@ static int stand_ins_json(char *out, int cap) {
     return n > 0 && n < cap ? n : 0;
 }
 
-// The riders (the frame line's "rd", PLAN.md "Animals: one world" item 9, the Lynel's report): this game's Link and each
+// The riders (the frame line's "rd", history/PLAN.md "Animals: one world" item 9, the Lynel's report): this game's Link and each
 // stand-in that sits on, or is placed on, a mount the sync lists, as [who, the mount's id, its place in the mount's root
 // frame x y z]: who "me" for this Link, "L<id>" for a stand-in. Its mount: what its Rider rides (riding word +0x38 1, the
 // link +0x28/+0x30) or, for a stand-in, the mount its owner's game states it on (coop_mount.c coop_mount_rides).
@@ -837,7 +837,7 @@ static int riders_json(char *out, int cap) {
 // frame's, its update having ended; the attack bits are found by arm_mask, which takes "this frame or the one before".
 // An actor's Liftable state as EnState.lift states it (coop_enemy_copy.c en_copy_phase0): 0 with no Liftable, else
 // 0x80 | its state (2 to 4 bound, 6 thrown), read in the actor's own game, owner or copy. The frame line carries it, so
-// the checker can tell a body that was thrown (PLAN.md step 6.2, the Zombie_Boss run of survey 5: an electric Chuchu's own
+// the checker can tell a body that was thrown (history/PLAN.md step 6.2, the Zombie_Boss run of survey 5: an electric Chuchu's own
 // body blows, its contact naming another enemy as the attacker, were taken for a throw).
 static unsigned liftable_of(uint64_t a) {
     uint64_t lb = coop_rd_ptr(coop_actor_comps(a) + 0x300);
@@ -1440,7 +1440,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         // catch-up's path (coop_enemy_copy.c CT_*: 1 in the band, 2 written, 3 cut ahead, 4 bent behind, 5 held, 6
         // played, 7 no clip context), its error, the frames since that catch-up ran (1: in the frame before; more: none
         // since, the path is older), G+0x126 (bits 1 and 2: AS_update returns at once)]}: which of them held or jumped a copy's clip in a frame its owner's
-        // moved, the copy-side class of PLAN.md's cause C repro)
+        // moved, the copy-side class of history/PLAN.md's cause C repro)
         uint32_t fr_now = coop_sess_frame_no();
         int ct = 0;
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
@@ -1478,7 +1478,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         if (tg) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     {   // (each swarm's first four members, "fk": {id: [1 run here or 0 a copy, its member count, then the four members'
-        // places in its root's frame, x y z each, after the hash of their animation command (0 none)]}: check.py's flock test, PLAN.md "A copy's flock")
+        // places in its root's frame, x y z each, after the hash of their animation command (0 none)]}: check.py's flock test, history/PLAN.md "A copy's flock")
         int fk = 0;
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
             EnCell *m = &en_map[i];
@@ -1500,7 +1500,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         if (fk) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     {   // (what each enemy drives, "fv": {id: [1 run here or 0 a copy, its part count, 0, then its first four parts'
-        // places less the enemy's, x y z each]}: check.py's carry test, PLAN.md "What an enemy carries or drives")
+        // places less the enemy's, x y z each]}: check.py's carry test, history/PLAN.md "What an enemy carries or drives")
         int fv = 0;
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
             EnCell *m = &en_map[i];

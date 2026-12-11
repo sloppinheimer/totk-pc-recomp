@@ -181,7 +181,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                         cm->throw_drop = !q->thrown, atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
                     else if (!q->thrown) atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
                 }
-                // (which path asked a copy to let go: this message, or the compare below; PLAN.md step 6.1's cliff run
+                // (which path asked a copy to let go: this message, or the compare below; history/PLAN.md step 6.1's cliff run
                 // had a copy let go of its sword at a hand-over while its new owner held one, and the log did not say)
                 static _Atomic int said;
                 if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: equip: %s %016llx: its owner %016llx says its enemy %s slot %u", en_tab[i].name, (unsigned long long)en_tab[i].id.a, (unsigned long long)m->from, q->thrown ? "threw what it held in" : "let go of what it held in", q->slot);
@@ -244,7 +244,7 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // the clock stated with it), wrapped by its length when it loops. Putting every node over a
 // quarter unit off there each frame and steering the slot's catch-up by them drew a copy worse, 1,586 frames
 // off became 3,096, and is out; the clock is steered, and nodes_follow moves its nodes. Only a slot whose nodes stood
-// ND_PUT_U units or more off their owner's for ND_PUT_FR frames running is put there (PLAN.md O16): what a copy's clip arms
+// ND_PUT_U units or more off their owner's for ND_PUT_FR frames running is put there (history/PLAN.md O16): what a copy's clip arms
 // comes at its nodes' times (facts/enemies.md 5.3), and the windows of nodes_follow miss some. A command its game played
 // while it stood left the copy of a Treant_E 44.5 units behind for its whole clip, its clock its owner's all the while,
 // and it armed at clock 92.5 what its owner armed at 48, 1.4 s late, and struck a Link (build/night-moves/Treant_D B,
@@ -357,7 +357,7 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // given one sets +4 from it (main+0x57a408, the context's +0xb0; main+0x57b4c4) [read]. So a time written there was gone at
 // the next update: an Evermean's NoWeaponAttack, two clips blended, was put +27.5 four times in game B and stood 27.5 behind
 // after each, and its arm came at clock 77 for its owner's 48, 0.73 s late, on a Link (build/run1b-1130/Treant_D, 33743.8,
-// PLAN.md O16). The game has the way back: a node with flag bit 7 states its own time, (+4 less +0x10) over its length, when
+// history/PLAN.md O16). The game has the way back: a node with flag bit 7 states its own time, (+4 less +0x10) over its length, when
 // its blender asks (main+0x5fbe98, which clears the bit), and the blender takes the mean of what is stated as its phase;
 // the cheap step sets it on every node whose time it puts back (main+0x348680) [read]. So each node written gets it.
 #define ND_STATED 0x80u
@@ -1001,7 +1001,7 @@ static void form_take(Cpu *c, uint64_t actor, EnCell *m, int before) {
 // taken over also starts from its owner's gear. Only for the Hinox and Lynel families, whose graphs have the keys
 // (Bokoblins and Moriblins do not). [guess: the native writer of RequestGear for a Hinox is not read; that the setters
 // are safe on a copy each frame; what Move_Normal shows for another gear (node 66)]
-// (and horses and animals, PLAN.md "Animals: one world": their copies' AI writes no gear either; one with no Quadruped
+// (and horses and animals, history/PLAN.md "Animals: one world": their copies' AI writes no gear either; one with no Quadruped
 // component, a bird or a fish, has none to state)
 static int gear_family(const char *name) {
     return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11) || !strncmp(name, "Animal_", 7) || !strncmp(name, "GameRomHorse", 12);
@@ -1048,7 +1048,7 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     }
 }
 // An animal's STATE rates and budget: coop_animal.c (coop_an_plan, coop_an_due), called from en_copy_phase0.
-// A quadruped's gait as its game has it, for the checker's record (coop_check.c, PLAN.md "Animals: one world"): its
+// A quadruped's gait as its game has it, for the checker's record (coop_check.c, history/PLAN.md "Animals: one world"): its
 // Quadruped component's current gear (Q+0x24) and its animation blackboard's RequestGear and StickX, read as gear_of
 // reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. From phase 0 only
 // (coop_check.c coop_check_gait0): the reads are calls through the actor's blackboard.
@@ -1092,7 +1092,7 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     // component puts its gear back to 0, read 0. A Lynel's Move_Normal picks by it as RequestGear becomes 3: under a half it
     // plays Move_Gear_0To3 first, the set-off from a stand, with no roar in it [read: the ASB's node 248]. So as its owner
     // slowed from 4 to 3 the copy set off from a stand, 1.5 s each time: pose1130/Lynel, 68346.9, "its owner's word 14 -> 0;
-    // the frame last given 45", "gear 0/0 (its owner's 0/3)", two Vo_Roar_Move and their steps missing (PLAN.md D77).
+    // the frame last given 45", "gear 0/0 (its owner's 0/3)", two Vo_Roar_Move and their steps missing (history/PLAN.md D77).
     int32_t us = -1;
     uint32_t ev = 0x38;
     if (coop_rd(q + 0x138, &us, 4) && us >= 0 && coop_rd(q + 0x68, &ev, 4) && ev != 1) {
@@ -1357,7 +1357,7 @@ int coop_enemy_mat_shown(const EnCell *m) {
 // pointer) until 2026-11-22, each node instance stated a fixed and arbitrary value: a Talus arm's owner logged "asks to
 // be drawn" as its graph's Prepare hid it and "hidden" as its flight showed it, and its copies drew the held arm and
 // hid the thrown one, while every enemy on screen read bit 23 set in both games (the parts-hang builder's talus-throw
-// run, PLAN.md "The survey's forced moves"). A copy, running no node, never has it asked: a Chuchu hidden in the ground
+// run, history/PLAN.md "The survey's forced moves"). A copy, running no node, never has it asked: a Chuchu hidden in the ground
 // for its spring-out stood drawn in the other game. The owner keeps the last request (the node's tick, main+0x1920,
 // sees the node in x0; its actor [[[node+8]+8]+0x1f8]) and states it as bit 1 of EnState.hide, a show as bit 2, and a
 // copy does to its own drawn bit what the node does, once at each new request. Until 2026-11-29 a hide went into the model
@@ -1565,7 +1565,7 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // shows in the tester's log. A bit is stated only once its game, since it runs the boss, has seen its shark without it
 // (shark_stated): a game that takes the boss over may have its shark asleep and unbound from before, not yet readied, and
 // its old owner, told so, cleared a good bind. Nothing binds again but a prepare that wakes it, so the shark swam off in
-// a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
+// a straight line from a boss that stood (night-moves/DungeonBoss_Underground, history/PLAN.md D7: B takes over at 174065.40, its
 // prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 22 m off at 174069 and
 // 246 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
@@ -2087,7 +2087,7 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: part materials: the copy %s %llx's %s %s, as its owner's", name, (unsigned long long)actor, k[i], w ? "shown" : "hidden");
     }
 }
-// ---- A Stal head (PLAN.md "Stal heads and a Stal body's collapse" 1; research enemy/moves parts-and-rain.md 1) -----------
+// ---- A Stal head (history/PLAN.md "Stal heads and a Stal body's collapse" 1; research enemy/moves parts-and-rain.md 1) -----------
 // Each game has its own head from the body's load, asleep in the body's BoneHead holder slot. The owner's separation
 // wakes it (OneShotActorHolderTryCancelSleepActor: main+0x24f39b8 calls main+0x1b11a5c(holder, &key, &block), the block
 // the head's place +0, a 3x3 rotation +0xc, a velocity +0x30, a parameter block +0x40 or 0, and the byte 7 at +0x48)
@@ -2174,7 +2174,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 }
 
 // ---- A holder child its owner's AI woke: a Keese swarm's first fallen bodies, a Wizzrobe's summons ----------------------
-// (the lead, 2026-11-22, PLAN.md "A swarm's member deaths"; 2026-11-26, a Wizzrobe's summons in one game only)
+// (the lead, 2026-11-22, history/PLAN.md "A swarm's member deaths"; 2026-11-26, a Wizzrobe's summons in one game only)
 // An enemy's ActorHolder makes its children asleep, in every game, keyed alike by their relation: a Keese swarm's ten
 // Keese_Cadaver bodies with itself, a Wizzrobe's Keese and Chuchu at its holder create (OneShotActorHolderTryRequest-
 // CreateActor, facts/enemies.md "The ActorHolder component"), each game's own [seen: build/night-moves/Wizzrobe, the
@@ -2390,7 +2390,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
     }
 }
 
-// ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
+// ---- Values its owner's AI sets, which a unit that only applies them reads (history/PLAN.md "The hand play's shared causes",
 // cause A: the Molduga, research enemy/moves Molduga.md rounds 1 and 2). A Molduga's depth under the sand is a bone
 // offset: its unit Sandworm.utility.nocalcskip (unit 7 of the brain's units, [[[BSA+0x1e0]+8]+0x38]) eases the actor
 // blackboard's CurrentSandOffset toward TargetSandOffset (at TargetSandOffsetSpeed while SpeedUpdate) and its
@@ -2443,7 +2443,7 @@ static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
 // 91 to 100 %); written, on 0 to 4 frames in 2,700 to 10,000, none after this game's write with its owner's unchanged
 // [seen: the key repros of 2026-11-21]. IsCrawlMoving never differed (0 of 19,500 frames): left out.
 // - Captain construct: ZonauGolemForm (S32, 20 int-selector reads; set by OneShotZonauGolemChangeForm) [read, R62].
-// The test of a stated key (the lead's per-key gate; run spread does not judge it, PLAN.md "The families not yet
+// The test of a stated key (the lead's per-key gate; run spread does not judge it, history/PLAN.md "The families not yet
 // played"): in the copy's game, each listed key's own value before the write against its owner's stated one, every
 // frame, counted and said once a second per copy and key ("en: key: ... "): frames compared; frames its value was not
 // its owner's; of those, frames this game had written its owner's value the frame before and its owner's had not
@@ -3262,7 +3262,7 @@ void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s
 // copy's air state, an
 // enemy taken over mid-move stepped about 1 m in its first own calc (survey build/gate6: a Chuchu_Electric in its Jump 0.97 m, its controller at vy -6.62; a
 // Zonau_Golem_Dark in AttackBeamSwingB 0.99 m, (-0.8, -17, -57) m/s, its controller then vy -16.12, the speed that closes
-// a 1 m gap in a frame), while every take-over placed in the ground's or the hover's state stood (PLAN.md, "The
+// a 1 m gap in a frame), while every take-over placed in the ground's or the hover's state stood (history/PLAN.md, "The
 // take-over pops"). The controller's block around both writes is logged for the first take-overs from the air's
 // state (its data D = [K+0x18]: the matrix at D+0xa0, rows of four, and the vectors at D+0xf8 and D+0x104; R73).
 static uint64_t cct_k(uint64_t actor);
@@ -3796,7 +3796,7 @@ int en_two_ppos_hook(Cpu *c) {
     return 1;
 }
 
-// A Lynel's move to the front of its target (SelectorMoveToCameraFrontXZ, vtable main+0x38ef118, 34 placements; PLAN.md
+// A Lynel's move to the front of its target (SelectorMoveToCameraFrontXZ, vtable main+0x38ef118, 34 placements; history/PLAN.md
 // D118). Its place is in front of this game's camera, and it counts as arrived only in this game's view, while its target's
 // kind byte (the slot's +0x93) is the Player's 6: main+0x277682c and main+0x2776edc both ask main+0x2777214 first. For any
 // other target the game has its own way: in front of where the target faces (the slot's +0x64, main+0x27773ec), no view
@@ -3973,7 +3973,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
 // ---- The switch (S 5) --------------------------------------------------------------------------------------------------
 static __thread uint64_t tl_off_actor;   // the switched-off actor whose calc this thread entered last (the leak net)
 
-// The AI's own draw or put-away of an enemy run here (PLAN.md step 6.2): main+0x4f59ec(equipment user, slot, 1 draw |
+// The AI's own draw or put-away of an enemy run here (history/PLAN.md step 6.2): main+0x4f59ec(equipment user, slot, 1 draw |
 // 2 put away) called from OneShotEquipmentUserRequestChangeState's call (it returns to main+0x25260ac). The slot's
 // state byte that call writes (+0x4620 + slot) holds only for a moment (facts/enemies.md 10.1), so a stated byte seldom
 // shows it: the copy's replay judged by it made none of 26 in the survey's Lizalfos run. So the call itself is stated,
@@ -4251,7 +4251,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     if (off == FN_LIFT_CHECK) {
         lift_rec_drop(c->x[0]);   // (a let-through that failed or was cancelled leaves no refusal for this lifter's next lift)
-        // No lifter of this game lifts an enemy that is a copy here (PLAN.md step 6.2). main+0x1ba6dec(lifter, &body,
+        // No lifter of this game lifts an enemy that is a copy here (history/PLAN.md step 6.2). main+0x1ba6dec(lifter, &body,
         // reference, by purpose) is the check every lift entry makes first (the lift request main+0x1ba6a20, the lift
         // at once main+0x1ba75d0, the setups main+0x1ba70c0 and main+0x1ba6bb4); answering false, none writes
         // anything, as when the body cannot be lifted [read]. The body (*x1, read by the check and never written by
@@ -4277,7 +4277,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             }
         }
         // A copy body lifted by a lifter this game runs: the body's owner is asked for it (coop_enemy.c own_pass sends
-        // ENM_LIFT, the owner offers it here as a hand-over does, PLAN.md 6.2's design item), and the lift waits for it.
+        // ENM_LIFT, the owner offers it here as a hand-over does, history/PLAN.md 6.2's design item), and the lift waits for it.
         // The setup (main+0x1ba70c0, by key main+0x1ba6bb4: the check returns to +0x40 and +0x10c) is let through: the
         // Bokoblin lift module asks the setup on Enter and the lift itself (OneShotLifterRequestLifting, main+0x1ba6a20)
         // at its pickup clip's trigger, 0.46 to 0.53 s later in step 6.2's runs (the body's Liftable 1 to 2, seen), time
@@ -4472,7 +4472,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     // (not marked run by the two graphs the game ticks for an enemy whose calc it skips: the calc's paused path enters its
     // NoCalcSkipUtility (the return main+0x429490) and slot 51 its PostSensorUtility (main+0x19508ec), where no brain, action
     // or Utility graph runs. A Lynel, Hinox, Talus or Gleeok has them and read as run for ever: skipped by its owner's LOD, out of
-    // its camera's view past 50 m, it stood still and was offered to nobody (PLAN.md D117). Run, one is marked by its Utility)
+    // its camera's view past 50 m, it stood still and was offered to nobody (history/PLAN.md D117). Run, one is marked by its Utility)
     if (!(off == 0x50b404 && (c->x[30] == MOD_MAIN_BASE + 0x429490 || c->x[30] == MOD_MAIN_BASE + 0x19508ec)))
         atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (tl_ev_actor && tl_ev_actor == actor && (off == 0x42e0c8 || off == 0x2beb80 || off == 0x50b404) && ev_c90(actor) && c->x[0] == coop_rd_ptr(ev_c90(actor) + 0x48))
@@ -4553,7 +4553,7 @@ static void four_writes(uint64_t actor, EnCell *m) {
 // Pebblits alone wait for the ground to wake (a Gibdo's sleep asks it for its slope fit, its body dynamic); an Evermean's WasteTime and an Octorok's utility make a body static
 // too (the graphs), and their waking asks for no ground.
 static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 - 1 : 2; }   // (its own type from before it was made static here; a static one dynamic: above)
-// ---- The old owner's ease (cause D; PLAN.md "The take-over resumes the owner's step") ---------------------------------
+// ---- The old owner's ease (cause D; history/PLAN.md "The take-over resumes the owner's step") ---------------------------------
 // A copy shows its owner of about 80 ms before (its lag). So when another game takes an enemy over, this game, which
 // ran it, goes from its own place to the stream's, its new owner's of 80 ms before: back by 80 ms of motion, and held
 // while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
@@ -4698,7 +4698,7 @@ static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4])
     memcpy((void *)(uintptr_t)(actor + 0x2f0), pos, 12), memcpy((void *)(uintptr_t)(actor + 0x2fc), r, 36);
 }
 
-// A slot's clip nodes moved with its clock (PLAN.md step 6.2, a new owner's first seconds). Writing a slot's clock
+// A slot's clip nodes moved with its clock (history/PLAN.md step 6.2, a new owner's first seconds). Writing a slot's clock
 // (ctx+0x68) does not move its events, which follow each clip node's own time (facts/enemies.md 5.3, measured): a copy
 // started late and caught up by a written clock arms its attack late by that much, counted from its own start. In the
 // step 6.2 runs that was a fresh copy that took its owner's clip at clock 28.5 and armed the clip's 14 to 21 window
@@ -4741,7 +4741,7 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         uint64_t nd = nodes + (uint64_t)idx * 0x44;
         uint32_t nf = 0;
         float t = 0, tb = 0, sp = 0, len = 0, played = 0;
-        if (isnan(jump) && coop_rd(nd, &nf, 4) && coop_rd(nd + 4, &t, 4) && coop_rd(nd + 0xc, &sp, 4) && coop_rd(nd + 0x14, &len, 4)) {   // (a node behind its clock by ND_PUT_U or more that this follow leaves: which test leaves it, PLAN.md O16)
+        if (isnan(jump) && coop_rd(nd, &nf, 4) && coop_rd(nd + 4, &t, 4) && coop_rd(nd + 0xc, &sp, 4) && coop_rd(nd + 0x14, &len, 4)) {   // (a node behind its clock by ND_PUT_U or more that this follow leaves: which test leaves it, history/PLAN.md O16)
             float dd = clock * sp - t;
             const char *why = (nf & 0x808) ? "not stepped" : !(sp > 0) || !isfinite(t) ? "no speed" : (nf & 2) ? NULL : len > 0 && t + dd >= len ? "past its length" : NULL;
             static _Atomic int said;
@@ -5007,7 +5007,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             }
         }
         if (s && !o->cmd && i > 0 && !hold) {
-            // A slot its owner emptied is emptied here too (PLAN.md step 6.2, the surveys' Zonau_Golem runs): an AI node
+            // A slot its owner emptied is emptied here too (history/PLAN.md step 6.2, the surveys' Zonau_Golem runs): an AI node
             // removes a partial slot, and a copy runs no AI, so the clip in it played on. The constructs' eye material
             // (slot 4) read Mat_EyeOff on a copy to clock 1166 while its owner's slot had been empty since its first
             // second, and it stayed so in the game that then took the enemy over. The game's slot removal
@@ -5045,7 +5045,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         char cmd[40];
         anim_cmd(s, cmd, sizeof cmd);
         int played = 0;
-        // A new play of the command the slot already has (PLAN.md step 6.2, the fifth survey's Talus): the owner's clock
+        // A new play of the command the slot already has (history/PLAN.md step 6.2, the fifth survey's Talus): the owner's clock
         // falling more than 6 units (0.2 s) under the same command, which a clip's own run never does (a controller's
         // clock runs on to 1e6, facts/enemies.md 5.2: a Lynel's Move_Normal read 189.5). The Talus's slam ran three
         // times under one command, its owner's clock 0 to 158.5 each time; the copy armed the first pass and none of
@@ -5070,7 +5070,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         float sc = c0 ? c0->sclk[i] : owc, swas = c0 ? m->was_sclk[i] : owas;
         // (and a fall of any size over a unit to a play's first two frames, in what its owner stated: its AI played it again
         // before 6 units had run (whatever controller: one that starts at its first frames is a play from the start [guess: a cross-fade by phase starts elsewhere]). A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
-        // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, PLAN.md E40)
+        // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, history/PLAN.md E40)
         int again = !hold && cmd[0] && coop_fnv_name(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
         int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
@@ -5185,7 +5185,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // its owner's does, in the step its own calc will make (en_abs_rate, its game's own slow), and the band it may stand
         // ahead in shrinks with it. The band alone let it stand half a unit ahead all through, ten frames of a clip slowed
         // to a tenth: a Junior's copy armed 0.03 s before its owner, 0.12 s before the moment it shows, and five copies' clips
-        // ran 0.4 to 0.8 units past their owners' ends (build/run1b-1130/Bokoblin, 33538 to 33544, PLAN.md E40).
+        // ran 0.4 to 0.8 units past their owners' ends (build/run1b-1130/Bokoblin, 33538 to 33544, history/PLAN.md E40).
         float slow = o->trate && o->trate < 250 ? (o->trate - 1) / 254.f : 1.f, own = slow < 1 ? en_abs_rate(actor) : 1.f;
         if (!(own > 0.01f)) own = 0.01f; else if (own > 1) own = 1;
         if (slow < 1) rate *= slow < own ? slow / own : 1.f;
@@ -5277,7 +5277,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     }
 }
 
-// The slot rates a copy's catch-up left, put back when this game's actor stops being a copy (PLAN.md step 4a item 9).
+// The slot rates a copy's catch-up left, put back when this game's actor stops being a copy (history/PLAN.md step 4a item 9).
 // slots_apply writes its bent rate into the slot (S+0xd0) and leaves it there: cut to 0 while the owner's clip stands
 // (its game in a menu: its states still come, at one clock), up to 10 % off while it catches up. Only a play that takes
 // writes S+0xd0 again (facts/enemies.md 5.1), and a play of the command the slot already has, asked with ignore_same as
@@ -5321,7 +5321,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     s0_clear(m);   // ("An owner's empty slot 0": a copy's run is not its new owner's)
 }
 
-// ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
+// ---- A copy's clip kept playing near a Link (history/PLAN.md step 3 part 7; research R32) ------------------------------------
 // Far copies (about 20 m and more from their game's Link) stopped advancing their clips between the clocks
 // slots_apply writes, so a clip's events, the attack arm among them, never came (research R31 2). The calc is entered
 // every frame; inside it AS_update (main+0x432fa0, x0 the animation player G, s0 the step) is skipped by one of four
@@ -5349,7 +5349,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
 // the step record, which the poll does not read). The game's own body does neither in that frame, so nothing runs
 // twice, and a hit-stop or other pause mask (gates B and C) is left to the game. [guess: the full body also skips the
 // poll when [sp+0x148] bit 0 is set; what that bit is was not read.] What sets bits 0 and 1 is not read (R33).
-// Gate C as well (PLAN.md step 6.1, the third west run): the 0xc4 pause masks, without the exemption of
+// Gate C as well (history/PLAN.md step 6.1, the third west run): the 0xc4 pause masks, without the exemption of
 // [comps+0x88]+0x20 bit 4, send the calc down main+0x41d000 (sets BSA+0x74 to 2, skips AS_update and the slots'
 // per-frame clear; research R32 3.1). In that run game A's copies near both Links spent 324 copy-seconds so, at a
 // median 4 AS_update runs a second against 23 for its unmasked ones (52 to 55 in the step 4a runs, where every copy
@@ -5521,7 +5521,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     memcpy(c->v, v, sizeof v);
 }
 
-// ---- A copy's lifter lets go of what it held in this game (PLAN.md step 6.1's plateau run) ---------------------------
+// ---- A copy's lifter lets go of what it held in this game (history/PLAN.md step 6.1's plateau run) ---------------------------
 // A Moblin lifts a Bokoblin through its Lifter ([comps+0x308]; facts/enemies.md 10.5): the Lifter's phase +0x98 (2
 // lifting, 3 holding) and the held reference +0xc8, and on the held actor its Liftable's state and a physics constraint
 // to the lifter's body (research enemy/gaps/R20-lifter-state). Only the game that runs the lifter lifts: a copy's
@@ -5553,7 +5553,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
                     rt_log("coop: en: lift: the copy %s %llx: its Liftable state %d -> %d (2 to 4 bound, 6 thrown)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)m->lift_st, (int)ls);
             m->lift_st = (int16_t)ls;
         }
-        // The thrown attack (PLAN.md step 6.2). The Liftable's thrown state arms it once, at its start
+        // The thrown attack (history/PLAN.md step 6.2). The Liftable's thrown state arms it once, at its start
         // (main+0x1cdf8d0 calls main+0x1ba5550, which arms it unless +0x114 is set: main+0x1ba555c writes attack
         // type 0x17 into the body slot of the actor's SensorHit through the slot writer, not the arm call the
         // checker's record hooks, which is why 6.1's thrown blows read "armed in neither game"), and only
@@ -5602,7 +5602,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t fr = coop_sess_frame_no();
     {   // (its own meal, which its owner holds too and whose lift was let through: kept. It was let fall in the next pass,
         // and lay loose for its 10 s: build/run1b-1130/Bokoblin, B, "lifts its own holder child 15f106b10: let through" and
-        // then "held something in this game", PLAN.md D14. The held actor: the link's holder +0xd8, its +0x40)
+        // then "held something in this game", history/PLAN.md D14. The held actor: the link's holder +0xd8, its +0x40)
         uint64_t held = coop_link_actor(lf + 0xd0);
         if (held && en_holdkid_own(actor, held)) return;
     }
@@ -6096,7 +6096,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         en_act_leave(c, actor, m);   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         // (its body back to its own type, as it was before it was made static, not dynamic always: a clinging enemy's
         // body may hold its own type on the wall or ceiling, and the Horriblins and the wall Like Like dropped 1.7 to
-        // 4 m at their release from the load hold, nothing else written, PLAN.md "A clinging enemy at its first claim")
+        // 4 m at their release from the load hold, nothing else written, history/PLAN.md "A clinging enemy at its first claim")
         if (body && m->body_static) {
             int to = body_own(m);
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, (uint64_t)to, 0, 0);
@@ -6452,7 +6452,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {   // Drawn or put away as its owner's (B.11): its owner's AI's draws and put-aways (en_dp_owner, STATE's dp), made
             // once for each by the game's own call main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe): one call for
             // each slot whose two bits in the word changed since the word last acted on, with the mode its draw bit says.
-            // Until PLAN.md step 6.2 this judged by the slot's state byte +0x4620 + slot, its owner's against its own, which
+            // Until history/PLAN.md step 6.2 this judged by the slot's state byte +0x4620 + slot, its owner's against its own, which
             // holds only for a moment (facts/enemies.md 10.1): it never acted in the camp runs, and in the survey's runs the
             // replay families' copies made none of their owners' draws and put-aways (Lizalfos 0 of 26).
             //
@@ -6508,7 +6508,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         {   // What a slot holds is shown or not as its owner's (B.34), written as the game's setter does: the byte and the
             // command bit, which the equipment user's own calc then acts on. Not for a copy whose family's actions
-            // replace it (coop_enemy_act.c en_act_replaces, letter `s`, PLAN.md step 5: its graphs have no
+            // replace it (coop_enemy_act.c en_act_replaces, letter `s`, history/PLAN.md step 5: its graphs have no
             // EquipmentUserRequestSetVisible node, and the draw and put-away write the byte, made by the draw replay
             // above since the seventh survey, by its own Drawn and Sheathed actions before): each write it would have
             // made is logged instead, and check.py's "shown" judges it.
@@ -6569,7 +6569,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
             char hn[40] = "";
             // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
-            // there, and told, the owner's game destroyed it; the first camp play, PLAN.md step 4a)
+            // there, and told, the owner's game destroyed it; the first camp play, history/PLAN.md step 4a)
             coop_deleted_here(held);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, held, 0, 0, 0);
             rt_log("coop: en: equip: the copy %llx lets go of its %s (slot %d): its owner's enemy holds nothing there (the delete answered %llu)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), k, (unsigned long long)(r & 1));
@@ -6604,7 +6604,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->act_run = (uint8_t)en_act_precalc(c, actor, m);   // coop_enemy_act.c
             en_fx_precalc(c, actor, m);   // coop_enemy_fx.c
             // (the held attack layer and hit-receive bit always; the node-armed queue not while its own action runs, and
-            // never for a copy whose family's actions replace it, PLAN.md step 5)
+            // never for a copy whose family's actions replace it, history/PLAN.md step 5)
             {
                 en_arm_precalc(c, actor, m, en_act_replaces(actor) ? -1 : !m->act_run);
                 en_sweep_precalc(c, actor, m);   // (its owner's sweep-out requests: coop_enemy_arm.c)
@@ -6673,7 +6673,7 @@ uint64_t en_state_key(Enid id) {
     return h ? h : 1;
 }
 
-// ---- The state on the wire (PLAN.md "The enemy state on the wire") ----------
+// ---- The state on the wire (history/PLAN.md "The enemy state on the wire") ----------
 // MState was 1,096 bytes of the transport's 1,100, so no stated field could be added, and an enemy near a player is
 // stated every frame, about 55 KB/s a Lynel. Only the wire changes: the owner fills MState as before, st_encode sends
 // it, and st_latest gives the copy's receive and en_owner_place the same MState back.
@@ -6709,7 +6709,7 @@ _Static_assert(ST_PARTS * (ST_PART - ST_HDR) >= (ST_BODY_MAX + 3) / 4 / 8 + 1 + 
 #define ST_HELD 4
 typedef struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; } StKey;
 // (by the enemy's id too: a table row used again for another enemy, at the same epoch and with a key of the same number,
-// had the first one's keys told against and read against; PLAN.md A18)
+// had the first one's keys told against and read against; history/PLAN.md A18)
 static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch, kept_since; uint64_t ns, epoch_ns; Enid id; } st_tx[EN_N];
 static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; Enid id; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
 static uint32_t st_rx_refused[EN_N], st_rx_took[EN_N];
@@ -6758,7 +6758,7 @@ static int st_unstream(const uint8_t *in, int ilen, int blen, const uint8_t *ref
     return 1;
 }
 // (record, TOTK_COOP_DEBUG=1: an animal delta's changed words by part of its EnState, summed over all animals, once a
-// second: which values move every frame, for the bytes of PLAN.md "Animals: one world" gate 1 (the deer's 15 KB/s each))
+// second: which values move every frame, for the bytes of history/PLAN.md "Animals: one world" gate 1 (the deer's 15 KB/s each))
 static void st_an_words(const uint8_t *body, int blen, const uint8_t *ref, int sl, uint64_t now) {
     static const struct { const char *nm; size_t lo, hi; } part[] = {
         {"snap", 0, sizeof(EnSnap)},
@@ -7310,7 +7310,7 @@ void en_copy_phase0(Cpu *c) {
                     if (dv != (uint16_t)(s->dp[0] | s->dp[1] << 8)) e->send_burst = 3;
                     s->dp[0] = (uint8_t)dv, s->dp[1] = (uint8_t)(dv >> 8);
                 }
-                {   // its Liftable's state (PLAN.md step 6.2): a copy left thrown in its own game while this one is not
+                {   // its Liftable's state (history/PLAN.md step 6.2): a copy left thrown in its own game while this one is not
                     // has its thrown attack ended there (lift_let_go). Logged at each change, so a run shows every lift
                     // and throw in the game that made it, beside the copies' lines.
                     uint64_t lb = coop_rd_ptr(coop_actor_comps(e->actor) + 0x300);
@@ -7684,7 +7684,7 @@ void en_copy_phase0(Cpu *c) {
             if (!fell && !(k < 32 && stood >> k & 1)) {
                 // (between two states of one play never past what the later one states: the first frame of a slow motion, as
                 // an attacker's after its blow landed, is stated at the full rate by the state before it, so the copy ran half
-                // a unit ahead and armed 40 ms before its owner: build/pose58d/Bokoblin, 14747.53 and 14749.60, PLAN.md E40)
+                // a unit ahead and armed 40 ms before its owner: build/pose58d/Bokoblin, 14747.53 and 14749.60, history/PLAN.md E40)
                 const EnSlot *x = &sl->sl[k], *y = a && b && sl == a && b->s.teleports == a->s.teleports && k < b->nslot ? &b->sl[k] : NULL;
                 float cap = y && x->cmd && x->cmd == y->cmd && x->cur == y->cur && x->cur < EN_CTRL_N && y->c[y->cur].clock >= x->c[x->cur].clock ? y->c[y->cur].clock - x->c[x->cur].clock : INFINITY;
                 float run = (float)(rate * ahead * 30.0);
@@ -7731,7 +7731,7 @@ void en_copy_phase0(Cpu *c) {
                 rt_log("coop: en: battle info: %s %016llx (copy) own flags %08x word %04x count %d; its owner's flags %08x word %04x count %d", e->name, (unsigned long long)e->id.a, f, w, (int)n, sl->binfo, sl->binfo2 & 0xffff, (int)(sl->binfo2 >> 16));
             was[i][0] = f, was[i][1] = sl->binfo;
         }
-        // What a copy came with and its owner's does not hold (PLAN.md W19). Until a slot held once what its owner's does, the
+        // What a copy came with and its owner's does not hold (history/PLAN.md W19). Until a slot held once what its owner's does, the
         // first difference in it is the start's, its own placement's thing, and none changed hands: let go of at once, not
         // after the three looks below, which are for a weapon on its way between two states. A camp's Bokoblins had let
         // their weapons go before the other player came; that game's copies came with theirs in hand and let them go 0.9 to

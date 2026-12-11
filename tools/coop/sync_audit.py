@@ -319,7 +319,7 @@ def attack_effects(A, B, add):
 
 # (a noted drop or a weapon an enemy let go of (its events marked "letgo"), made as an object, is sent within
 # LOOT_SEND_S while a Link of either game is within LOOT_REACH_M of it: the mirror sends a drop wherever it lies within
-# that, not only within 20 m of a Link (coop_players.c LOOT_SEND_M; PLAN.md "Drops in both games wherever they lie":
+# that, not only within 20 m of a Link (coop_players.c LOOT_SEND_M; history/PLAN.md "Drops in both games wherever they lie":
 # an archer's bow let go 35 m from both Links was never sent, and nothing judged it). The bound, from the records of
 # the three days to 2026-11-22 (1026 audits): of 708 enemy drops made and sent, 706 went within 2 s of being made (p95
 # 1.1 s); the two later, 13.2 and 34.6 s, had a Link within 3 m of them. A drop an enemy held once more after it was
@@ -337,7 +337,7 @@ def _first_id(X):
 
 
 def synced_dropper(name):
-    """a dropper the enemy sync runs: an Enemy_, and since PLAN.md "Animals: one world" a horse or an animal (an Animal_
+    """a dropper the enemy sync runs: an Enemy_, and since history/PLAN.md "Animals: one world" a horse or an animal (an Animal_
     or GameRomHorse actor but tack), whose drops (a deer's meat, a rupee rabbit's rupees) go to the other game as an
     enemy's do (coop_enemy_loot.c, the same entries)"""
     if name.startswith(('Enemy_', 'Animal_')):

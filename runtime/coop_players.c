@@ -166,7 +166,7 @@ void coop_local_input(uint64_t buttons) { local_buttons = buttons; }
 
 
 // What other threads read of the remote players (the overlay's name tags and map markers, the tests' places): a copy
-// made under a lock at the end of each tick, instead of the live slots the tick rewrites (PLAN.md step 0: two threads
+// made under a lock at the end of each tick, instead of the live slots the tick rewrites (history/PLAN.md step 0: two threads
 // read the slots without a lock).
 static PlatMutex pub_lock = PLAT_MUTEX_INIT;
 static struct { int n, ids[COOP_MAX_PLAYERS]; uint8_t no_tag[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
@@ -1365,7 +1365,7 @@ static void old_items_tick(Cpu *c) {
 // now, not awake in the scan before) it is noted once: as this Link's when it is within 6 m of this Link and no nearer
 // a stand-in (and neither a copy nor a grave shot here for a stand-in), else as shown about each stand-in within 6 m
 // of it (a copy made here of another game's, or one the stand-in made). The audit compares the two games' notes: an owner's attack effect with nothing
-// of that name about its stand-in in the other game within 1 s is a difference the tester sees (PLAN.md step 4a item
+// of that name about its stand-in in the other game within 1 s is a difference the tester sees (history/PLAN.md step 4a item
 // 5; the Earthwake shockwave stopped showing on the stand-in and neither report said so).
 static int audit_rec;   // audit_tick is writing (TOTK_COOP_AUDIT, or TOTK_COOP_DEBUG=1)
 int players_audit_on(void) { return audit_rec; }

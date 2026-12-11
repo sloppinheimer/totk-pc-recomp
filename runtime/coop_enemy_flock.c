@@ -1,4 +1,4 @@
-// Co-op: a swarm's members on a copy (a Keese swarm's bats, a Bee swarm's bees; PLAN.md "A copy's flock").
+// Co-op: a swarm's members on a copy (a Keese swarm's bats, a Bee swarm's bees; history/PLAN.md "A copy's flock").
 //
 // A swarm's members are no actors. They are records of the swarm component S = [comps+0x498] (accessor main+0x194f87c):
 // their count at S+0xf0, pointers to them at S+0xf8. A member m holds its world 3x4 matrix at m+0x18 (three rows of

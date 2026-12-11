@@ -12,7 +12,7 @@
 #         step 6.2's moblin and west runs A had claimed every enemy at the place, so this game's pause at 27 s had
 #         none to offer; after A's pause it runs them, whoever claimed them first. Not at 40 s, where 310e0758 had
 #         it: there it cut this game's run of the enemies to the 6 to 15 s just after A's pause, the take-over's
-#         first seconds, and the checker measured the copies of A then (PLAN.md step 6.2); at 64 s, after both games'
+#         first seconds, and the checker measured the copies of A then (history/PLAN.md step 6.2); at 64 s, after both games'
 #         taps, this game runs them through the fight as before
 # Not yet run in this order, so unverified: as step6_a.txt says.
 480 A 4

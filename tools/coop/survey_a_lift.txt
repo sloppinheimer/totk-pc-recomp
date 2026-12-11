@@ -26,7 +26,7 @@
 #   (about 117 to 120: B's second pause, its 114 s: this game takes back what B runs, some 26 s after B took them)
 # Each pause comes 20 s or more after the take-over before it, and the fight 10 s after one: a new owner's first
 # seconds overlap no pause and no blow. In the first run the pauses at this game's 37 s and B's 40 s left B 6 to 9 s
-# with what it took, and the checker measured B's first seconds as the owner there (PLAN.md "Survey", the Bone
+# with what it took, and the checker measured B's first seconds as the owner there (history/PLAN.md "Survey", the Bone
 # Moblin's six findings). The run needs about 125 s of this game's clock: survey.ps1's -Seconds is 160.
 # Not run yet: whether each put lands on the ground (the heights come from the placements, survey.ps1), and whether
 # this Link lives through each fight. The log and the pictures show both, and step6_run.ps1 names what is missing.

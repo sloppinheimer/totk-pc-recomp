@@ -84,7 +84,7 @@ static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent;
 // inhale began at 46409.9 and A's from 46410.5 (frox-read-2026-11-23.md 2) [guess: that the inhale's look is such a
 // held effect; not read]. So the owner notes each held emit's node at its enter, drops it at its leave, and phase 0
 // makes the node's own leave call for each still noted of an enemy no longer this game's, the same actor's.
-static struct { _Atomic int cell; uint32_t gen; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled; gen: the actor's number, PLAN.md A9: another made at its address is not its holder)
+static struct { _Atomic int cell; uint32_t gen; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled; gen: the actor's number, history/PLAN.md A9: another made at its address is not its holder)
 static _Atomic uint32_t n_fx_switch_stop;
 static void own_held_enter(int cell, uint64_t actor, uint64_t node) {
     uint32_t g = atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed);
@@ -353,7 +353,7 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
     uint32_t ag = 0;
     coop_rd(actor + 0x10, &ag, 4);
     for (int i = 0; i < 32 && at < 0; i++) {
-        if (jav_copy[i].st && jav_copy[i].actor == actor && jav_copy[i].gen == ag) at = i;   // (its number too: PLAN.md A9; one of a gone actor is freed by en_jav_sweep)
+        if (jav_copy[i].st && jav_copy[i].actor == actor && jav_copy[i].gen == ag) at = i;   // (its number too: history/PLAN.md A9; one of a gone actor is freed by en_jav_sweep)
         else if (!jav_copy[i].st && fr0 < 0) fr0 = i;
     }
     int ask = -1;
@@ -458,14 +458,14 @@ int en_fx_msg(const CoopCtrMsg *m) {
 }
 
 // The copy's pre-calc: the emits stated for it, its owner's swift-attack bit, and its owner's weather request. For a
-// copy whose family's actions replace the emits (coop_enemy_act.c en_act_replaces, letter `f`, PLAN.md step 5) the
+// copy whose family's actions replace the emits (coop_enemy_act.c en_act_replaces, letter `f`, history/PLAN.md step 5) the
 // stated emits, one-shot and held, are not made: each is logged and let go of. The swift bit and the weather stay.
 // An effect user's readiness as searchAndEmit reads it (main+0x340980, its wrappers main+0xa98cf8 and main+0xa98d00):
 // the guard main+0x4db630 refuses an emit while the byte +0x20 of the user's current buffer ([user+0x48 + 8 * (bit 0 of
 // user+0x18)]) is 0, and searchAndEmit makes none while its user resource ([[[user+0x58]+0x18]+0x20 + 8 * index]) has
 // +0xb0 at 0 [read]. -1: not read. A copy of an Ice Lizalfos played its owner's HornAttackSharp_A and _B and drew none
 // of the key the ELink2 data ties to them (Horn_Attack_Ice, an action trigger of the slot AS[0], frames 12 to 28 and
-// 38 to 50), nor a Molduga copy its swim, jump and land dust (the tester's plays, 2026-11-22; PLAN.md); which input of
+// 38 to 50), nor a Molduga copy its swim, jump and land dust (the tester's plays, 2026-11-22; history/PLAN.md); which input of
 // the copy's user is missing is not read, and these lines, with the replay's handle, place it.
 static void xl_state(uint64_t eu, int *guard, int *res) {
     *guard = *res = -1;
@@ -524,7 +524,7 @@ static int xl_has_crc(uint64_t U, uint32_t crc) {
 }   // (per cell since its last foot line: frames, frames its effect user held an action, its sound user)
 // Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
 // [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
-// not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
+// not by a clip event, and a copy made none of either in the recorder's run (history/PLAN.md, the Ice Lizalfos's ice trail).
 // The fields that update reads first: +0xb8 (0: it returns at once), +0xb9 (set each frame, a step counts only while
 // set), +0x9c and +0xa8 (its times), and the word whose nonzero makes it return, [[F+0x18]+0x228]+0x68 then +200.
 // The foot test's controller cc = [[comps+0x50]+0x20] (its +0x189 bit 2 sends the foot test away, main+0x3299a4) and
@@ -695,7 +695,7 @@ void en_fx_owned(uint64_t actor, EnCell *m) {
 // effects (main+0x288df0). Its calc runs with the actor's AI, which a copy does not run, so a copy's users kept the names
 // the AI had last given them (Run, AttackIce) while its clip played its owner's commands: an Ice Lizalfos copy played
 // HornAttackSharp_A for 289 frames and its effect user held no action in 7,442 frames, its owner's in 698, and made no
-// Horn_Attack_Ice (build/survey-fx5, -fx6; PLAN.md, "The copies' action-trigger effects"). The poll object is the AI
+// Horn_Attack_Ice (build/survey-fx5, -fx6; history/PLAN.md, "The copies' action-trigger effects"). The poll object is the AI
 // action holder's listener: the setup writes poll + 0x10 at the holder's +0x58, the holder being main+0x2af5190(actor),
 // [[[comps+0x48]+0x28]+8 + 8 [[comps+0x48]+0x10]]+0x18. Its AS part, main+0x2b7ffcc, is called once a frame for a copy;
 // its Act part (the AI's own slots) is not.
@@ -965,7 +965,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         // (and never past its owner's last clock of a command the show has left: the copy's own step of the frame before this
         // pre-calc's play takes it up to a frame further, and a trigger its owner never came to fired there: the Guard
         // Lizalfos' roar at its Wait's 30, its owner's last clock 29.5, the copy's 30.001 (build/rune2-1201/Lizalfos,
-        // 929126e4b6467c12 in B, 38044.647); a Moriblin's the same way, PLAN.md D85)
+        // 929126e4b6467c12 in B, 38044.647); a Moriblin's the same way, history/PLAN.md D85)
         {
             float over = ctx && ecmd[k] && ec[k] >= 0 && ecur[k] == ci && fno - efr[k] <= 2 ? clk - ec[k] : 0.f;
             if (over > 0 && over <= AS_TAIL_MAX && !strcmp(nt, asp[cell].last[k]) && coop_fnv_name(nt) == ecmd[k]) {

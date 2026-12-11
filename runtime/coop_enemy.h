@@ -85,9 +85,9 @@ typedef struct {
     uint32_t binfo, binfo2;
     // gb: 0x80 stated, bit 0 its attack is a swift one (B.31)
     uint8_t blink, gb, arm[2];
-    // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2)
+    // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (history/PLAN.md step 6.2)
     // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each
-    // draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2)
+    // draw or put-away of it and bit 2k + 1 set when the last was a draw (history/PLAN.md step 6.2)
     uint8_t cct, lift, dp[2];
     // cgrav: its character controller's gravity, as its getter gives it (coop_enemy_copy.c cct_gravity), read when cct
     // has 0x20
@@ -178,7 +178,7 @@ typedef struct {
     _Atomic uint32_t run_frame;       // the frame a graph runner of it was last entered (let through or turned away): the game thinks it
     uint32_t born_frame;              // the frame its cell was made
     uint8_t eq_seen; uint32_t eq_start_frame;   // (a copy) the equipment slots that held once what its owner's do, a bit each, all while this game runs it; the frame of its last let-go before that (coop_enemy_copy.c, against its owner's)
-    uint32_t act_verb[5], act_key[5]; // (run here) per action slot, the verb and the variation and form (a hash) last told to its copies (B.38, PLAN.md step 3)
+    uint32_t act_verb[5], act_key[5]; // (run here) per action slot, the verb and the variation and form (a hash) last told to its copies (B.38, history/PLAN.md step 3)
     uint8_t act_told;                 // (run here) the slots (a bit each) whose last request was told and not yet stopped
     uint8_t act_run;                  // (a copy) it runs its owner's action this frame: the arm replay and the held effects are its nodes' (B.38)
     uint8_t graph_started;            // its interrupt graph had started when it was first switched off; without it nothing is asked of its brain (B.37)
@@ -215,12 +215,12 @@ typedef struct {
     uint8_t s0_n;
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint64_t own_d8, own_g, own_ns; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, the animation player it was read from and when, and whether that was read while this game ran it)
-    uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
-    _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
-    uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)
+    uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (history/PLAN.md step 3 part 7)
+    _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (history/PLAN.md step 6.1)
+    uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (history/PLAN.md step 6.1's plateau run)
     uint32_t lift_frame; // the frame it was last asked
-    int16_t lift_st;     // the copy's Liftable state (+0x34) last logged, -1 none (PLAN.md step 6.1's plateau run)
-    uint8_t lift_end;    // in this thrown state of the copy's (PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
+    int16_t lift_st;     // the copy's Liftable state (+0x34) last logged, -1 none (history/PLAN.md step 6.1's plateau run)
+    uint8_t lift_end;    // in this thrown state of the copy's (history/PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
     uint8_t clip_gate_prev, lod_held;   // (lod_held: this game holds the enemy's LOD with LOD_HOLD_N, lod_hold)   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     uint64_t was_moved_ns[EN_SLOT_N];   // (a copy) when its owner's stated clock of the slot's command last changed (slots_apply's stood-fall test)
@@ -291,7 +291,7 @@ typedef struct {
     uint32_t dp_mark;    // (not a copy) the show sequence (seq) when it last was not a copy: a state shown since is a new owner's
     _Atomic uint16_t dp_word;   // (run here) its AI's draws and put-aways, as EnState.dp (a copy's: its replay's, for a later take-over)
     _Atomic uint16_t dp_here;   // every draw and put-away made in this game, whoever made it, in the same bits
-    uint8_t show_lift;   // its owner's Liftable state, as EnState.lift, checked where taken (0x80 | 0 to 15), else 0 (PLAN.md step 6.2)
+    uint8_t show_lift;   // its owner's Liftable state, as EnState.lift, checked where taken (0x80 | 0 to 15), else 0 (history/PLAN.md step 6.2)
     // (a copy, slots 0 to 3, written under seq with show_slot) the command its shown slot last left, its owner's last
     // stated clock under it and the frame (coop_sess_frame_no) the shown slot left it: coop_enemy_fx.c copy_as_make
     // gives that command's XLink AS record its owner's last frames before it names the next ("A command's last frames")
@@ -404,8 +404,8 @@ typedef struct {
     uint8_t tgt_cur; uint64_t tgt_since_ns;   // which player its target slot names, and since when (B.22: no flicker)
     uint8_t attn[0x40], attn_have;   // the attention sender's client reason bytes, as this enemy's owner has them (B.16)
     uint32_t st_used, st_held, eq_off, eq_att_off; float err_sum, err_max; uint32_t err_n;
-    uint32_t st_gap_ms, st_pass_ms; int64_t st_last_ns, st_pass_ns;   // since the motion line: the longest gap between two states taken (by their stamps) and between two passes that read this copy's state (PLAN.md step 6.1's tower run)
-    uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (PLAN.md step 6.1's plateau run)
+    uint32_t st_gap_ms, st_pass_ms; int64_t st_last_ns, st_pass_ns;   // since the motion line: the longest gap between two states taken (by their stamps) and between two passes that read this copy's state (history/PLAN.md step 6.1's tower run)
+    uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (history/PLAN.md step 6.1's plateau run)
     uint32_t st_paced; uint8_t st_pace;   // since the motion line: frames run on past the newest state at a stated pace, and slot 0's last (slots_pace)
     // (run here) each slot's clock steps as its game made them, against its stated rate (slots_pace)
     float pace_got[EN_SLOT_N], pace_want[EN_SLOT_N], pace_clk[EN_SLOT_N]; uint32_t pace_cmd[EN_SLOT_N], pace_frame; uint8_t pace_cur[EN_SLOT_N], pace_n[EN_SLOT_N], pace_said[EN_SLOT_N], trate_said;

@@ -97,7 +97,7 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
     // the paced frame stamp the clock samples spread wider (each stamp is up to 28 ms behind its own counter), the
     // delay rode between 50 and 73 ms at up to 1 ms a frame, and in the fifth survey's west run every copy in A of
     // game B's enemies kept its clip 1 to 2.5 units behind its place, its phase p95 0.08 to 0.108 s against 0.02 to 0.06
-    // with the counter's stamp [read: the records and the logs' delay lines, PLAN.md "Survey"].
+    // with the counter's stamp [read: the records and the logs' delay lines, history/PLAN.md "Survey"].
     int64_t raw = (int64_t)now - k->est - k->delay;
     if (!k->t_have || k->t_tele != k->teleports || now < k->t_at) k->t = raw, k->t_have = 1;
     else {
@@ -117,7 +117,7 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
 // owner's states put that even motion at uneven times, and a copy placed at the counter's T moved by each frame's own
 // time against a world moved by the game's step: in the third survey's records (one line a frame) a running Wizzrobe
 // went 0.10 m every frame in its owner's game while its copy went 0.14 to 0.18 m after a 24 to 31 ms frame and 0.06 m
-// after the 9 to 12 ms one that followed [read: the records, PLAN.md "Survey"]. One step a phase 0: the first version
+// after the 9 to 12 ms one that followed [read: the records, history/PLAN.md "Survey"]. One step a phase 0: the first version
 // added the game clock's change since the last phase 0, and the present that adds to that clock runs on its own
 // thread, so a phase 0 now and then saw two presents' steps and the next none: stamps 34 ms then 0.6 ms apart, 513
 // times in game B and 278 in A of the fourth survey's Bokoblin run, and copies that stepped twice and stood [read:

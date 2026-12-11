@@ -1,4 +1,4 @@
-// Co-op: a Gloom hand's hold of another player's stand-in, in the game that runs the hand (PLAN.md "The Gloom Hands",
+// Co-op: a Gloom hand's hold of another player's stand-in, in the game that runs the hand (history/PLAN.md "The Gloom Hands",
 // gate B; research enemy/gaps/R74-gloom-hands.md rounds 6 to 9). On by default since step 5, with the hands in the
 // enemy sync (coop_enemy.c kind_of) and the stand-in pack keeping its Rider
 // (make_puppet_pack.py and charmod.py keep RiderRef by default); a pack made with --keep "" has no Rider, and nothing
@@ -533,7 +533,7 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     if (tail && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) hold_say(m, 0, 0);
 }
 
-// ---- Gate D: this game's Link held by its copy of a hand, by the owner's word (PLAN.md "The Gloom Hands", gate D;
+// ---- Gate D: this game's Link held by its copy of a hand, by the owner's word (history/PLAN.md "The Gloom Hands", gate D;
 // research enemy/gaps/R75 rounds 1 and 2) -------------------------------------------------------------------------------
 // The held player's own Link goes into its own eaten reaction (ExecutePlayerReactionEaten: its struggle, its gloom, its
 // rumble) on this game's copy of the hand its owner's game states holds it (ENM_HOLD kind 1, held_answer), and out of
@@ -716,7 +716,7 @@ static int me_left_of(uint64_t hand) { return me_seat.left && me_seat.hand == ha
 static int coop_swarm_me_seated(void) { return me_seat.seated; }
 // The selector's picks (main+0xd3c800, x0 the selector, w1 the child) of this game's Link while it sits on a Gloom hand
 // or in the 2 s after: logged with its HugeHit child (byte selector+0x26) and its Eaten child (+0x2b), so a run shows
-// whether a hit while held breaks the hold (PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.
+// whether a hit while held breaks the hold (history/PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.
 void en_swarm_pick_seen(Cpu *c) {
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return;
@@ -853,7 +853,7 @@ int coop_swarm_holding(void) {
     return any;
 }
 
-// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md, rounds 1 to 3; PLAN.md "The Gloom
+// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md, rounds 1 to 3; history/PLAN.md "The Gloom
 // Hands"): for each live MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced),
 // its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel
 // [comps+0x340], set by main+0x1bb9974), its BSA form key (a name, at [BSA+0x2628], BSA [comps+0x158]), its kernel's
@@ -919,7 +919,7 @@ static void swarm_kill_test(uint64_t actor) {
     done = 1;
     rt_log("coop: swarm: test: the swarm %llx's %d hands given life 0 (%d of %d had a life value)", (unsigned long long)actor, n, k, n);
 }
-// ---- A swarm's hands die in every game (PLAN.md "The Gloom Hands", stage 3; ENM_SWARM) ---------------------------------
+// ---- A swarm's hands die in every game (history/PLAN.md "The Gloom Hands", stage 3; ENM_SWARM) ---------------------------------
 // Each game has the swarm's hands as its own actors (its holder's "MiasmaTentacle" entries, in the holder's order, the same
 // in every game [guess: the same placement's data]), and each game's Link strikes its own. So a hand's death is told: the
 // game that runs the swarm, when one of its hands dies, tells every game (kind 1), which gives its own hand of that index
@@ -1041,7 +1041,7 @@ static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     if (fp) coop_rd(fp, form2, sizeof form2 - 1);
     if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
 }
-// ---- A copy hand's link to its swarm (PLAN.md "The Gloom Hands", gate D; research R74 rounds 2, 3, 6) ----------------
+// ---- A copy hand's link to its swarm (history/PLAN.md "The Gloom Hands", gate D; research R74 rounds 2, 3, 6) ----------------
 // A hand's actions read its TentacleInfo, an actor-blackboard pointer (key 0x231c4a98) to its swarm kernel's slot that
 // names it, which its brain's OneShotMiasmaTentacleInitialize sets (main+0x25447d4) and a copy, whose brain never runs,
 // never has; one of its actions run by the act layer without it read through a null at node+0x50 and crashed both games

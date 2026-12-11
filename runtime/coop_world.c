@@ -171,7 +171,7 @@ uint32_t coop_world_enemy_key(const char *name, const float home[3]) {
 // same actor's in both games; TOTK_COOP_TEST_ACTORDUMP); 0 or all ones for one made at run time. TotK Online keys map
 // actors by it (read for behaviour only): it holds when the actor has moved before a game first sees it, and two of
 // one name placed half a metre apart get two keys. Folded with the name to 32 bits; 0: none.
-// Every actor's key since 2026-12-01 (PLAN.md W27); until then enemies' alone, and an object's was its name and where this game
+// Every actor's key since 2026-12-01 (history/PLAN.md W27); until then enemies' alone, and an object's was its name and where this game
 // first saw it run, or, the seen table having let go of it, where it was then: a crate that was moved had another key in
 // the game that let go, at another time in each, so its break was "not here" in the other and its drops came twice. The hash is
 // the map entity's, copied by the create from the placement's record, and all ones without one (facts/engine.md 3.4); a record

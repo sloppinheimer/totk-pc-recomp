@@ -248,7 +248,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // recovery start (state 1, the bodies keyframed, the controller reset, its follow target back to the character
         // controller), plays its get-up clip, and when that is done writes state 0 (main+0x1bdc9a0); its leave clears
         // the animation player's ragdoll flag (G+0x124 bit 5, set by the ragdoll module's enter). A copy runs no graph,
-        // so it lay on in it (the second camp play, PLAN.md step 4a items 7 and 8). The same three steps are made here,
+        // so it lay on in it (the second camp play, history/PLAN.md step 4a items 7 and 8). The same three steps are made here,
         // with no get-up clip between them: a copy plays its owner's commands, and its owner has no ragdoll. (State 1
         // alone, without the end, held 2 to 3 s on the copy in the step 4a run on 2db7642d: the ragdoll's own update,
         // main+0x1bdc9a8, takes 1 to 0 only once another component's flag and the first body's agree.) Recovery start
@@ -388,7 +388,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
 // (actor state 2 to 5, so not asleep) with no death word, it lives on: its entry is live again here, and the other
 // games are told (DEATH_END with woke), whose entries and copies are live again too. Its "dying" was kept for the rest
 // of the survey's talus-throw run before: its copy, woken by the replayed prepare (coop_enemy_shot.c), was asked its
-// death again in the same second and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
+// death again in the same second and slept while its owner's arm was thrown (history/PLAN.md "The survey's forced moves").
 int en_reserve_woke(En *e) {
     uint64_t pa = 0, dc = 0;
     uint32_t pb = 0, w = 0;
@@ -617,7 +617,7 @@ void en_hit_owner_changed(En *e, uint64_t was, uint64_t owner) {
         static int said;
         if (said++ < 200) rt_log("coop: en: own: %016llx/%u became a copy with a hit of %d waiting, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", (unsigned long long)e->id.a, e->id.b, e->pend_dmg, (int)atomic_load(&en_map[e->cell].flinch), rq & 1, rs);
         // (in its own full ragdoll or its get-up: ended in its pre-calc, coop_enemy_hit.c en_hit_precalc. A copy runs
-        // no AI, and only AI nodes end either: it lay on while the game that took it had none, PLAN.md step 4a items 7
+        // no AI, and only AI nodes end either: it lay on while the game that took it had none, history/PLAN.md step 4a items 7
         // and 8. A partial one, state 2, the ragdoll's own update ends.)
         if (rs == 3 || rs == 1) atomic_store(&en_map[e->cell].rag_end, 1);
     }

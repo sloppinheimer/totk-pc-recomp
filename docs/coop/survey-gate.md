@@ -1,7 +1,7 @@
 # The survey gate before a play
 
 A full enemy survey on the build the tester will play, every family at its place and every special case, one pair of
-games alone on the machine, with the drawn-pose probe on. Its summary goes under PLAN.md's cause rows (A to E).
+games alone on the machine, with the drawn-pose probe on. Its summary goes under history/PLAN.md's cause rows (A to E).
 
 ## How it runs
 
@@ -70,7 +70,7 @@ games alone on the machine, with the drawn-pose probe on. Its summary goes under
 ## The summary
 
 Per family and special: PASS, FAIL or NOT JUDGED, with the run's fps and frames over 33 ms. Each FAIL goes under its
-cause row in PLAN.md ("The hand play's shared causes"), with the finding that placed it there:
+cause row in history/PLAN.md ("The hand play's shared causes"), with the finding that placed it there:
 - A: what the owner's game decides and does not state, so the copy's game decides it again or not at all;
 - B: what an enemy holds, reserves or wakes, treated as an enemy or object of its own;
 - C: the owner's game sparing work on what its own player does not attend to;

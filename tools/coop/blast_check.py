@@ -1,4 +1,4 @@
-"""The other player's bomb hurts an enemy this game runs (PLAN.md Known gaps E18).
+"""The other player's bomb hurts an enemy this game runs (history/PLAN.md Known gaps E18).
 
     python tools/coop/blast_check.py DIR [DIR ...]     (a game's record folder: totk.log and check.jsonl)
     python tools/coop/blast_check.py --self-test

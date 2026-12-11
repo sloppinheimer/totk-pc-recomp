@@ -159,7 +159,7 @@ static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
     }
     return 1;
 }
-// The pieces of a body that falls apart (PLAN.md E12). A Construct's death makes its pieces' bodies dynamic ("A death's pieces
+// The pieces of a body that falls apart (history/PLAN.md E12). A Construct's death makes its pieces' bodies dynamic ("A death's pieces
 // made dynamic", below), and what is drawn of them is put into the finals after the model's push, whatever the records
 // hold [seen on a copy: its records were its owner's at the push, frame by frame, and it drew its own pieces: build/
 // rune2-1201/Zonau_Robot_D, B's phase-end lines; what writes them there is not read]. So the owner's records are not its
@@ -447,7 +447,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
     return 1;
 }
 // The drawn pose, for the mismatch checker (the hand play's cause E: the reports compared what is sent, not what is
-// drawn; PLAN.md "The hand play's shared causes"): with TOTK_COOP_EN_TEST_POSE=1, three bones of every enemy near a
+// drawn; history/PLAN.md "The hand play's shared causes"): with TOTK_COOP_EN_TEST_POSE=1, three bones of every enemy near a
 // Link each frame, in both games: bones n/4, n/2 and 3n/4 of its skeleton (the same skeleton in both games), each from
 // bone 0 by the skeleton's world matrices (their origin is each game's own: only differences compare), turned into the
 // actor's root frame (so the root's own turn is left to the root's checks), and its view class in this game (the LOD
@@ -504,7 +504,7 @@ int coop_actor_bones3(uint64_t a, float out[9], int *nb) {
 // (test) per cell, an owned enemy's probe bones as they stood right after its own model phase, where the stream samples
 // its pose (en_pose_phase): the probe sets them beside the bones it reads at the frame line, so a stage that writes the
 // owner's bones after the sample shows as a gap. The constructs' deaths: their copies drew a fall of their own while put
-// on every frame (PLAN.md "The tester's construct deaths", the measure's b)
+// on every frame (history/PLAN.md "The tester's construct deaths", the measure's b)
 static struct { uint32_t frame; float b[9]; } own_smp[EN_MAP_N];
 static void own_sample(uint64_t a, EnCell *m) {
     float b[9], m0[16], r[9];
@@ -552,7 +552,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
         // two games' skews, which check.py takes out (clock_skews). check.py
         // pairs a streamed frame with its owner's pose at the root's moment; -1 none. A Moblin's bones move 160 mm a
         // frame, and the checker's whole-frame pairing at a fitted lag read 0.311 m where the pose blended at that
-        // moment read 0.158 m: PLAN.md, the Moblin's FAIL)
+        // moment read 0.158 m: history/PLAN.md, the Moblin's FAIL)
         int64_t now = (int64_t)coop_sess_frame_ns();
         out[20] = ok && d->T_ns ? (float)((double)(now - d->T_ns) / 1e6) : -1, out[21] = ok && d->D_ns ? (float)((double)(now - d->D_ns) / 1e6) : -1;
         // (the shapes' bone targets in its last phase with the stream put before its push: how many were read, and the
@@ -665,7 +665,7 @@ int coop_enemy_front_point(uint64_t a, float out[3]) {
     }
     return got;
 }
-// (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
+// (the mismatch checker's record, coop_check.c: what is drawn, history/PLAN.md "The hand play's shared causes", cause E) bones 5,
 // 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
 // bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
 // (research enemy/moves Molduga.md, Q1). (The survey's talus-throw run read bone 0's final less the model's matrix place
@@ -681,7 +681,7 @@ int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
     return n;
 }
 _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE + 2 <= POSE_MAX, "a pose of PUP_BONES bones and its scale count fit its parts");
-// ---- The pose on the wire (PLAN.md "The pose stream's packet") ------------------
+// ---- The pose on the wire (history/PLAN.md "The pose stream's packet") ------------------
 // coop_enemy_bones_pack's pose, 12 bytes a bone, took 30 KB/s a Bokoblin and 45 a Lynel, 182 KB/s at the Bokoblin_Boss
 // camp (build/gate-three). Only the wire changes: the owner packs each pose as before, encodes it here for the send, and
 // the copy decodes what it takes back into that same pose, so the ring, the blend around T, the ragdoll's branch and
@@ -951,7 +951,7 @@ static _Atomic uint64_t n_tx_waited, n_rx_unkept;   // (key poses sent as a new 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     // (of the cell's actor as it is now: a cell taken by another enemy within the 90 frames a slot is kept gave it the old
     // one's poses to show, and its keys to be told against: the two poses of another number of bones in build/pose58b/Lynel,
-    // game B, as an insect was made again there, are taken to be that; PLAN.md E37)
+    // game B, as an insect was made again there, are taken to be that; history/PLAN.md E37)
     uint32_t frame = coop_sess_frame_no(), gen = cell >= 0 && cell < EN_MAP_N ? atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed) : 0;
     PoseSlot *fr = NULL;
     if (!pose_init) {
@@ -1021,11 +1021,11 @@ static int pose_send_frame(void) {
 static int pose_stream_molduga(EnCell *m) {
     int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : -1;
     // (and the Gloom Hands' swarm and hands: their copies are drawn from their owner's pose, the hands' bones with their
-    // scale, PLAN.md "The Gloom Hands" gate A, which passed with the stream on; step 5 makes it their default)
+    // scale, history/PLAN.md "The Gloom Hands" gate A, which passed with the stream on; step 5 makes it their default)
     // (and a horse or an animal a player's Link sits on: coop_mount.c coop_mount_has_rider says why)
     return ei >= 0 && ei < EN_N && en_tab[ei].used && (en_is_sandworm(en_tab[ei].name) || en_is_miasma(en_tab[ei].name) || coop_mount_has_rider(ei));
 }
-// ---- Every family's pose, for the enemies another player sees (PLAN.md "The owner's pose for every family") ---------
+// ---- Every family's pose, for the enemies another player sees (history/PLAN.md "The owner's pose for every family") ---------
 // The survey gate of 2026-11-21 failed drawn-pose in every family whose copy samples its own clips and passed it where
 // the owner's pose is streamed (the Molduga). So the owner streams, as the Molduga's, the enemies it runs within POSE_ALL_M
 // of another player's stand-in here, the nearest first, at most 32 and 180 KB/s of them; chosen twice a second at phase 0.
@@ -1177,7 +1177,7 @@ static int pose_stream(EnCell *m) {
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
 static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
-// ---- Keys the copies hold (PLAN.md "The fix: deltas told against a key the copy holds") -----------------------------
+// ---- Keys the copies hold (history/PLAN.md "The fix: deltas told against a key the copy holds") -----------------------------
 // Each copy tells its owner's game, latest-only (ENM_KACK), the pose and state keys it holds of each enemy that game
 // runs, 30 times a second. The owner tells a delta against the newest of its kept keys that every player answering for
 // that enemy holds, so a key lost, late or overwritten on the way costs no delta; with no answer under KACK_FRESH_NS (a
@@ -1412,7 +1412,7 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
     atomic_fetch_add(&tm_ns[TM_PACK], plat_now_ns() - tm0);
 }
 
-// ---- Test: each pose's checksum where it is sent, taken and blended (TOTK_COOP_EN_TEST_POSE=1; PLAN.md "Stal heads and a
+// ---- Test: each pose's checksum where it is sent, taken and blended (TOTK_COOP_EN_TEST_POSE=1; history/PLAN.md "Stal heads and a
 // Stal body's collapse" 2): a Stal copy in its owner's full ragdoll draws a bad pose on one frame in two while its owner's
 // records are its drawn pose, so the owner says each pose it sends of an enemy in a full ragdoll (its number, stamp and
 // the pose's checksum, before the wire's encoding), the copy each it takes, and each frame's put the stamps and
@@ -1972,7 +1972,7 @@ static int look_put(Cpu *c, uint64_t a, EnCell *m) {
 // they were drawn, but the bodies tracking the bones after that push (main+0x29ac838, main+0x29ad5a4, R69 1 and 3)
 // had taken the copy's own unturned pose. The fort Talus's LookIK turns Spine_1, which its fort body RigidBody_Fort
 // rides: the owner's fort body turned 12 to 30 degrees against its root, every copy's under 2, and the lookouts and
-// boards on it stood 2 to 4 m off (build/talus-on10, PLAN.md "talus-on10").
+// boards on it stood 2 to 4 m off (build/talus-on10, history/PLAN.md "talus-on10").
 static __thread struct { uint64_t actor, model; EnCell *m; int done; } lkp;
 static _Atomic uint32_t lk_n[EN_MAP_N][3];   // (per cell, since its last motion line: the looks put at the push, after the phase, none fresh)
 // (the copy's motion line, once a second: its looks' counts, then cleared)
@@ -2019,7 +2019,7 @@ int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3
     return 1;
 }
 // ---- Test: the actor method that copies the physics to the actor and rebuilds the pose (TOTK_COOP_EN_TEST_POSE=1) ------
-// The question (PLAN.md "Stal heads and a Stal body's collapse" 2): on a streamed copy in its owner's ragdoll, one frame in
+// The question (history/PLAN.md "Stal heads and a Stal body's collapse" 2): on a streamed copy in its owner's ragdoll, one frame in
 // two is drawn 1.3 to 4 m off its owner, the frames between within 0.1 m, with the put on every frame and one model phase
 // a frame. main+0x2afa920, an actor method (its vtable slot at main+0x39465b0), calls main+0x257310 and then
 // main+0x290b90 on [comps+0x50], which reads the ragdoll's bodies back into the pose (main+0x2752c8, skipped when the
@@ -2163,7 +2163,7 @@ static int wp_find(uint64_t w) { for (int i = 0; i < 16; i++) if (atomic_load_ex
 // (an entry still this test's: its holder holds this weapon now and was put within the last 2 frames, so it is still a
 // streamed copy. The table is keyed by the weapon's address and was never let go of: after the camp's weapons changed
 // hands, a weapon still bound but no longer its recorded holder's held one, a new one at a freed one's address or one
-// bound to another enemy, was measured against the old holder's hand, 45 to 55 m off in build/lan-m1 (PLAN.md, "The
+// bound to another enemy, was measured against the old holder's hand, 45 to 55 m off in build/lan-m1 (history/PLAN.md, "The
 // pose stream over an internet link"). Else the entry goes, said with why.)
 static int wp_valid(int k, uint64_t w) {
     uint64_t holder = wp_tab[k].holder, held = coop_eq_weapon(holder);
@@ -2680,7 +2680,7 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
 // all (L_7000345634). Its push main+0x24cc30 comes each time, and builds no finals for a model not marked. The full phase is
 // alike for one with actor+0x5ac bit 5 that it did not see move (L_7000245b34). [all read in the lifted code; the matrix holds no
 // scale, which the push takes from +0x228 and +0x234.] In build/star-wait a merchant's horse (+0x3fc 0x901, 60 reduced calcs a
-// second) walked 27 m on (x -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md
+// second) walked 27 m on (x -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: history/PLAN.md
 // W26): in view past 100 m 30 of its 34 samples are over 1.5 m off its own place; of copies nearer in five records none of 456,
 // of owners none of 494. So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
 // The model's own place and turn against its actor are kept: a Lynel's and a fox's stand off theirs, up to 0.3 m and 5 degrees,
@@ -2859,7 +2859,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
     if (pose_test() && m->show_rag) {   // (test: the probe's bones at the end of this phase, its owner in a ragdoll; the
         // per-frame line reads the same probe at the next phase 0: equal, nothing wrote them between; apart, something
-        // did. PLAN.md "Stal heads and a Stal body's collapse" 2)
+        // did. history/PLAN.md "Stal heads and a Stal body's collapse" 2)
         static _Atomic int said;
         float pb_[24];
         if (atomic_fetch_add(&said, 1) < 3000 && coop_enemy_pose_probe(actor, pb_) == 3)

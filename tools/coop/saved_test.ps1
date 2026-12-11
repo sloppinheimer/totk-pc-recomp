@@ -1,4 +1,4 @@
-# Two saves, each with Zonai devices of its own standing there, meet (PLAN.md F7; runtime\coop_ent_saved.c).
+# Two saves, each with Zonai devices of its own standing there, meet (history/PLAN.md F7; runtime\coop_ent_saved.c).
 #   powershell -ExecutionPolicy Bypass -File tools\coop\saved_test.ps1 [-Case two|one|again] [-Records build\saved-two]
 # The question, written before any run: game A has two fans, game B a fan at the place of A's first and a wheel of its own; the
 # players meet there. Is it one set then, three devices in each game (the fan at one place once, A's other fan and B's wheel in both),

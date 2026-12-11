@@ -235,7 +235,7 @@ void coop_standin_ew_heard(int i, uint8_t earthwake, uint8_t as) {
     if (!s->ew_seen) s->ew_have = s->ew_want, s->ew_seen = 1;
     s->ew_as_want = as <= 3 ? as : 0;
 }
-// (record, TOTK_COOP_DEBUG=1) Probe A for the Earthwake on the stand-in (research players/P1 section 5.4; PLAN.md step
+// (record, TOTK_COOP_DEBUG=1) Probe A for the Earthwake on the stand-in (research players/P1 section 5.4; history/PLAN.md step
 // 4a item 4, fix B: the stand-in shoots its own PlayerAttackGrave). Once per slot, 300 ticks after it went LIVE: the
 // stand-in's components that shooting reads, beside this game's Link's. comps = [actor+0x228]: +0x448 the Shooter,
 // +0x128 the slot the shot's target is read from (main+0x1b26edc does not check it for null), +0x230 the
@@ -291,7 +291,7 @@ void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
     for (const char *q = line; (q = strchr(q, '[')); q++) n++;
     rt_log("coop: probe: live PlayerAttackGrave actors: %d:%s", n, line);
 }
-// ---- The Earthwake Technique on a stand-in (PLAN.md step 4a item 4, fix B; research players/P1 sections 4 and 5;
+// ---- The Earthwake Technique on a stand-in (history/PLAN.md step 4a item 4, fix B; research players/P1 sections 4 and 5;
 // docs/coop/facts/player.md section 8). The Earthwake's shockwave is the Link's pooled PlayerAttackGrave: the Player's
 // AI node ExecutePlayerSpecialAttack shoots it when the charge starts (main+0x1d06720), queues 0x7691000b ("shoot
 // spike", the burst) to it when the charge ends and 0x7691000c when the node leaves (after every burst, about 0.5 s

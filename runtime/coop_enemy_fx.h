@@ -27,7 +27,7 @@
 // stamp) when it is more than 0.1 s behind, through the loop's end when it is ahead by more and the loop is known (one
 // wrap, as its own would make). With no loop known it is only moved forward: a frame lower than the record's last is
 // the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
-// Where it is moved (PLAN.md D84): that float is an output. Each AS update the slot setter (main+0x441970) puts the material
+// Where it is moved (history/PLAN.md D84): that float is an output. Each AS update the slot setter (main+0x441970) puts the material
 // node's frame into it, so a frame written there was gone by the next: of a copy's four Constructs in build/rune2-1201/
 // Zonau_Robot_D none was moved in 90 s, 19 to 95 frames behind its owner, but for the seconds its game stood in a menu,
 // and those were taken back as it ran again (A's 187.8 at 39029, 128.5 at 39030). So the node's own time is put there

@@ -1,5 +1,5 @@
 // Co-op: a copy runs the action its owner is in (docs/coop/enemy-sync.md B.38, B.41; research R22). On by default for
-// the Bokoblins of act_default with every verb (PLAN.md step 5), off for every other enemy.
+// the Bokoblins of act_default with every verb (history/PLAN.md step 5), off for every other enemy.
 //
 // Why. A copy has no AI, and most of what a player sees an enemy do is done by nodes of its AI graphs, not by its
 // animation: effects, attacks armed by a node, lifting, commands on what it holds (research R19 counted about 9,700
@@ -12,7 +12,7 @@
 // call stores it in the slot and ticks the slot's graph (its tail's call of main+0x50b404), which enters the root on
 // a change and runs its nodes. That tail is the only place a slot's graph is ticked from.
 //
-// So the game that runs an enemy tells the requests of its action slots (PLAN.md step 3; research R29), and the copy's
+// So the game that runs an enemy tells the requests of its action slots (history/PLAN.md step 3; research R29), and the copy's
 // game makes the same calls on the copy before its calc, with a flag up that lets this one call tree through the copy
 // switch: main+0x50ad74 itself, main+0x50b404 only from that tail, and every node tick under it (a tick let through
 // by halves is the shape of the crash of B.37). Everything that decides stays turned away. The copy's place, clock and
@@ -50,7 +50,7 @@
 // runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
 // still written: they come from its brain, which a copy never runs), and an effect its own node started is not
 // started again by the replay of B.17 (coop_enemy_fx.c). For act_default's names the node-armed queue is left out
-// whatever the copy runs (en_act_replaces; PLAN.md step 5): their graphs have no node that arms an attack; so are the
+// whatever the copy runs (en_act_replaces; history/PLAN.md step 5): their graphs have no node that arms an attack; so are the
 // stated emits by key, one-shot and held, of B.17 and B.23 (no such node either).
 //
 #include <math.h>
@@ -108,18 +108,18 @@ static __thread uint64_t tl_act_lr;      // the last of those others: its entry 
 static __thread uint32_t tl_act_refused;   // engine calls refused under one action call (the per-call log line)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 static _Atomic int n_told, n_made, n_form;
-static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
+static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. history/PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
 
-// The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
+// The enemies whose copies run their owner's actions by default, with every verb (history/PLAN.md step 5): those of the two
 // graph families the camp fights of step 4 had (F01, Enemy/Bokoblin.action.root; F10, Enemy/BokoblinSenior.action.root;
 // research R3's q1_families.tsv), and of those only the names that were a copy the mismatch checker judged in the camp
 // plays (build/play1 to play6 and the step 4a runs: role "c" in check.jsonl). Exact names, not prefixes: the prefix
 // Enemy_Bokoblin_Guard_Junior also takes its Ambush, Cliff, Golem_Fort and TreeHouseTop forms.
-// PLAN.md step 6.1 added the line's names its four places judged as copies, both ways, with the replays kept and the
+// history/PLAN.md step 6.1 added the line's names its four places judged as copies, both ways, with the replays kept and the
 // checker passing on every judged copy (2026-11-19: west, cliff, plateau, tower): Enemy_Bokoblin_Middle (F05, its
 // root node for node F01's), Enemy_Bokoblin_Guard_Middle (F05), Enemy_Bokoblin_Guard_Junior_Cliff (F01's graph set),
 // Enemy_Bokoblin_Senior and Enemy_Bokoblin_Armor_Senior (the Dark's graph set). Step 5's readings of the left-out
-// replays hold for them for that reason: the same graph files, by content (PLAN.md step 6.1 item 1).
+// replays hold for them for that reason: the same graph files, by content (history/PLAN.md step 6.1 item 1).
 // Left off, though in F01, F05 or F10: Enemy_Bokoblin_Guard_Middle_Cliff (told its actions at the plateau, never in
 // either game's records, so never a judged copy), Enemy_Bokoblin_Guard_Junior_Ambush, _Golem_Fort, _TreeHouseTop,
 // Enemy_Bokoblin_Guard_Middle_Ambush, _TreeHouseTop, Enemy_Bokoblin_Armor_Middle, Enemy_Bokoblin_NoSleep_Junior,
@@ -143,7 +143,7 @@ static int light_interrupt(uint32_t v) {
     for (size_t i = 0; i < sizeof light / sizeof light[0]; i++) if (light[i] == v) return 1;
     return 0;
 }
-// Whether a replay of the mod's is left out for this copy because its copies run their owner's actions (PLAN.md step
+// Whether a replay of the mod's is left out for this copy because its copies run their owner's actions (history/PLAN.md step
 // 5): the copy's name is one of act_default's. The replays that ask: the node-armed attack queue (B.35a, coop_enemy_arm.c
 // en_arm_precalc), the effects started by key and the held effects (B.17a, B.23a, coop_enemy_fx.c en_fx_precalc),
 // a slot's visible byte (B.34, coop_enemy_copy.c en_copy_precalc). Why each is left out, from research R19's node
@@ -222,7 +222,7 @@ static void form_of(uint64_t bsa, char out[32]) {
 
 // ---- Main's repeats streamed ----------------------------------------------
 // Main is told every frame its action sequence runs, and every one went as a reliable message on the enemies' one
-// reliable stream to each player. Over a simulated 100 ms link each way (PLAN.md, "The pose stream over an internet
+// reliable stream to each player. Over a simulated 100 ms link each way (history/PLAN.md, "The pose stream over an internet
 // link"; build/net-arms) the Bokoblin_Boss camp's owner told about 290 a second, and the stream, 64 messages in flight
 // a round trip, carried only about 300: its queue reached 2,048 and dropped 332 and 1,054 messages, a claim behind it
 // came seconds late, and two games ran one enemy. A repeat (the same verb, variation and form as the last told on Main,
@@ -285,7 +285,7 @@ void en_act_owner(Cpu *c) {
     }
     int told = m->act_told >> slot & 1;
     if (!listed && !told) return;
-    if (listed) {   // (once per actor name, past the told line's cap: which enemies this game's layer tells, PLAN.md step 5)
+    if (listed) {   // (once per actor name, past the told line's cap: which enemies this game's layer tells, history/PLAN.md step 5)
         static _Atomic uint32_t named[64];
         uint32_t h = fnv_txt(COOP_FNV_SEED, an) | 1, z = 0;
         for (int i = 0; i < 64; i++) {
@@ -617,7 +617,7 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
 // only while the controller's current state is not the air's (type 1): in the air it counts its time in the air (+0x9c)
 // and returns before any step [read in Ghidra: the state [[K+0x40]+0x38 + 8 * index]+8 == 1, then a parameter's +0xc1].
 // A copy's controller, its body static and its place written, stays in the air state between action asks, so the
-// copies made none of either in the recorder's runs while their owners made 517 and 321 (PLAN.md, the Ice Lizalfos's
+// copies made none of either in the recorder's runs while their owners made 517 and 321 (history/PLAN.md, the Ice Lizalfos's
 // ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
 // The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
 // velocity being the action's.
@@ -992,7 +992,7 @@ int en_act_tick_seen(uint64_t node) {
     return deny != 0;
 }
 
-// ---- Refusals at the engine functions an action ends in (PLAN.md step 2; docs/coop/facts/enemies.md 4.1) -------------
+// ---- Refusals at the engine functions an action ends in (history/PLAN.md step 2; docs/coop/facts/enemies.md 4.1) -------------
 // What a copy's action would do to the shared world passes through a few engine functions: a create, an equipment
 // create, a drop, a throw, a remove, a pick-up, a lifter's throw, a Shooter's prepare, shoot and sleep, a death
 // request, a drop made without a death, a kill flag, a noise. The owner's game does each of these and the sync carries

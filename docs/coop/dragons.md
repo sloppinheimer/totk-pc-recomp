@@ -1,10 +1,10 @@
 # The sky dragons: one dragon each
 
-(2026-11-24, the tester's item; animal-builder. Moved out of PLAN.md, which was then at its size limit (2026-11-24; PLAN.md is short again since 2026-11-25).)
+(2026-11-24, the tester's item; animal-builder. Moved out of history/PLAN.md, which was then at its size limit (2026-11-24; history/PLAN.md is short again since 2026-11-25).)
 
 The tester's item: the four dragons a Link rides on the back of (Farosh, Dinraal, Naydra, the Light Dragon) must be
 one dragon each in both games, a Link on its back shown there in both, its parts and drops one world.
-[read] / [inferred] / [open] as in PLAN.md.
+[read] / [inferred] / [open] as in history/PLAN.md.
 
 **What each game does today** [read: the romfs and main+0x1fa3f9c, 0x63bcf0, 0x1c6948c, 0x1c6ca50, 0x5f3410,
 0x5ed20c, 0x5edb58]:

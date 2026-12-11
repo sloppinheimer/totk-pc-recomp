@@ -1,4 +1,4 @@
-# The glide test (docs/coop/PLAN.md, "The stand-in's glide stutter"): game A's Link is put 60 m over open ground and
+# The glide test (docs/coop/history/PLAN.md, "The stand-in's glide stutter"): game A's Link is put 60 m over open ground and
 # glides straight down (tools\coop\glide_a.txt) while game B's Link stands below and watches its stand-in
 # (glide_b.txt). tools\coop\glide_check.py judges B's stand-in from both logs; pictures of B every second of the glide.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\glide_test.ps1 [-Keep build\glide-x]

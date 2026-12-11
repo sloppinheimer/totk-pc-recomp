@@ -1,6 +1,6 @@
 # Sky drops: the blocks that fall from the sky
 
-Started 2026-11-28 (net-builder), from the tester's hand play build/sessions/20261128-025952. PLAN.md points here.
+Started 2026-11-28 (net-builder), from the tester's hand play build/sessions/20261128-025952. history/PLAN.md points here.
 
 ## The miss
 

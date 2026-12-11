@@ -1,4 +1,4 @@
-// An enemy's children by the game's own relation (docs/coop/PLAN.md "The hand play's shared causes", cause B).
+// An enemy's children by the game's own relation (docs/coop/history/PLAN.md "The hand play's shared causes", cause B).
 //
 // What an enemy holds or keeps in reserve was synced as enemies of their own: a Talus's arms (its Shooter's reserve
 // actors, made once and slept and woken for each throw) came back under new spawn-sync keys and were made again by name
@@ -52,7 +52,7 @@ typedef struct {
     _Atomic uint64_t child;
     _Atomic uint32_t key;
     uint64_t parent, pa;
-    uint32_t cg, pg;              // the two actors' numbers (+0x10): another actor made at either's address is not it (PLAN.md A10)
+    uint32_t cg, pg;              // the two actors' numbers (+0x10): another actor made at either's address is not it (history/PLAN.md A10)
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
     uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
@@ -383,7 +383,7 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
     rt_log("coop: en: dummy probe: Dummy %llx (%s %08x) state %d sleep mask %08x at %.1f %.1f %.1f, %.1f m from this Link; its Real %llx state %d sleep mask %08x (slot Real: %d entries, -1 no slot)",
            (unsigned long long)dm, placed ? "placed" : "made at run time", key, ds, dmask, dp[0], dp[1], dp[2], d, (unsigned long long)real, rs, rmask, ents);
 }
-// A tree whose Real runs in another game and sleeps here (PLAN.md E42). Each game's Dummy wakes its own Real by its own graph, with
+// A tree whose Real runs in another game and sleeps here (history/PLAN.md E42). Each game's Dummy wakes its own Real by its own graph, with
 // the parameter block the Real's death needs, within 70 m of a Link (research R80). In build/run1b-1130/Treant_D five of B's ran
 // while A's, 29 to 49 m from A's Link, slept 13 to 58 s on, and three of them woke within four seconds as A's Link was put
 // elsewhere: the LOD skips the calc of what no camera of its own game sees (lod_hold, coop_enemy_copy.c), the Dummy's with it
@@ -723,7 +723,7 @@ static int hk_live(uint64_t actor, const char *key, uint64_t *out, int max) {   
 }
 // (coop_enemy_copy.c's lift check) 1: body is the copy's own child under a key its owner's game told of, a meal this code made
 // on it: its lift is the copy's to make. Refused as any lift by a copy is, the meat was made and lay loose, put to its owner's
-// place by the carry sync every second, 0.2 to 1.3 m off each time (build/sessions/20261129-215655, 43726 to 43738, PLAN.md D14)
+// place by the carry sync every second, 0.2 to 1.3 m off each time (build/sessions/20261129-215655, 43726 to 43738, history/PLAN.md D14)
 int en_holdkid_own(uint64_t actor, uint64_t body) {
     EnCell *m = en_cell_of(actor);
     int16_t ei = m ? atomic_load(&m->en) : -1;

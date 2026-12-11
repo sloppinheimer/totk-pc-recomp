@@ -41,7 +41,7 @@
 #            from A's put, one flagged), and Enemy_Army_Manager_118.
 #            The camp stands on a spine 20 to 30 m wide with drops of about 89 m both sides (the map's Area volume at
 #            3008 373 -1227, 23 by 91 m, just under the top; the placements and their merged ground objects; both Links
-#            were knocked off its east edge in the first run, PLAN.md step 6.1). The scripts never walk a Link: the
+#            were knocked off its east edge in the first run, history/PLAN.md step 6.1). The scripts never walk a Link: the
 #            fight comes because the put is 3 to 5 m from the camp. Put 25 m off, on the wider top south of the spine
 #            (the second run), no enemy noticed the Links in 80 s: the camp ate and squatted throughout. So the Links
 #            are put at the spine's south end, A 5.7 m south of the Senior (3003 -1260), B 8.7 m from it and 11 m from
@@ -81,7 +81,7 @@
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-# A place of another script (tools\coop\survey.ps1, PLAN.md "Survey"): -PutA and -PutB (x,y,z each) put the Links
+# A place of another script (tools\coop\survey.ps1, history/PLAN.md "Survey"): -PutA and -PutB (x,y,z each) put the Links
 # there instead of at -Place; -Names (comma-separated) are the names that must have a judged copy, -Label names the
 # place in the output, -Keep is the folder the records go to (default build\step6\<label>), -Counted (comma-separated
 # name prefixes) the names whose checker findings count (default the Bokoblin line's, as below), -ScriptA, -ScriptB,
@@ -300,13 +300,13 @@ foreach ($x in $listed) {
 # (the gates of step 5 and its switch-over in step 6.1: for act_default's names a left-out replay that had something to
 # make is a FAIL; a name outside them keeps its replays, so none of these is its)
 # (an engine call refused under a copy's action is the copy's own act of the shared world, which its owner's game
-# makes and the sync carries (PLAN.md step 2): judged by whether it was carried. A Shooter's prepare, shoot or sleep:
+# makes and the sync carries (history/PLAN.md step 2): judged by whether it was carried. A Shooter's prepare, shoot or sleep:
 # the shot replay (coop_enemy_shot.c) makes each the owner's game states, so every owner's shot stated in one game
 # must be made on its copy in the other. The lifter's throw: a copy's lifter holds nothing (a copy never lifts,
 # coop_enemy_copy.c en_copy_hook), and what its owner threw is an enemy or an object whose own sync moves it.
 # OneShotEquipmentUserRequestChangeState's draw or put-away: the draw replay makes the owner's from its stated word
 # (coop_enemy_copy.c en_copy_precalc; the checker's "draws" judges it). Any other refused call is not carried by
-# anything here and FAILs. PLAN.md step 6.2's moblin and seniors runs)
+# anything here and FAILs. history/PLAN.md step 6.2's moblin and seniors runs)
 $refusedCalls = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the copy \S+ in verb \d+: (.*) main\+0x[0-9a-f]+ refused, from' -ErrorAction SilentlyContinue)
 $carried = "the Shooter's prepare|a Shooter's shoot|a Shooter's sleep|the lifter's throw|OneShotEquipmentUserRequestChangeState's draw or put-away"
 # (a drop or throw record (main+0x1b738e4, main+0x1b73be4): the owner's game tells each let-go or throw of an enemy it
@@ -622,7 +622,7 @@ for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
 # (after the fight, judged up to it above: listed as such, not as a FELL; no line may begin "FELL" in any case, as -match ignores it)
 if ($null -ne $cutAt) { $where = @($where | ForEach-Object { $_ -creplace '^  FELL ', '  after the fight, fallen: ' }) }
 $where
-# (a Link knocked off the place: the copies are then judged far below both Links, not in the fight; PLAN.md step 6.1's
+# (a Link knocked off the place: the copies are then judged far below both Links, not in the fight; history/PLAN.md step 6.1's
 # plateau run, where both Links fell 89 m and the rest of the run judged the clips of enemies 30 m off horizontally)
 $fell = @($where | Where-Object { $_ -match '^  FELL ' })
 # (a Link that died: a respawn moves it far, which coop_notices.c logs. A case MISSING after it is that, not a sync fault)

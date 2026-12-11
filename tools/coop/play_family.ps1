@@ -1,4 +1,4 @@
-# A hand play of one enemy family at its survey place (docs/coop/PLAN.md, "Survey"): both games open for the tester's
+# A hand play of one enemy family at its survey place (docs/coop/history/PLAN.md, "Survey"): both games open for the tester's
 # own play through tools\coop\play_two.ps1 (windowed, side by side, real gamepad input, no input script), on the camp
 # save, and each Link is put at the family's survey spot some seconds after its world loads, as the survey puts them.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\play_family.ps1 -Family Lynel [-PutAt 20] [-SurveySettings] [-TwoPads] [-Plan]
@@ -10,11 +10,11 @@
 # -SurveySettings: also the family's own test setting from the table ("env"; the Lynel and the Zonau_Robot constructs:
 #   TOTK_COOP_EN_HANDOVER=0, which the survey needs for its scripted pauses). Off by default: a hand play is judged at
 #   what players get, and for the Lynel the distance hand-over moving it between the two Links as its blows push them
-#   apart is the follow-up to watch (PLAN.md, "the distance hand-over churns").
+#   apart is the follow-up to watch (history/PLAN.md, "the distance hand-over churns").
 # -TwoPads: one gamepad each, as play_two.ps1 -TwoPads; otherwise one gamepad moves both games (F9 or Minus with the
 #   right stick click: only the game in focus, and back).
 # -Extra "NAME=value;NAME=value": settings for both games on top of the defaults, for a hand play of options still off
-#   by default (e.g. the pose stream, docs/coop/PLAN.md).
+#   by default (e.g. the pose stream, docs/coop/history/PLAN.md).
 # -Plan: prints what it would start and where the records go, and starts nothing.
 # -Load <script> [-Seconds N]: both games play that input script beside the gamepad (tools\coop\idle.txt: the camp
 #   save's load, then nothing) and the session ends after N seconds: a scripted check of the hand play's start.

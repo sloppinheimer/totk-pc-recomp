@@ -1,4 +1,4 @@
-# Game B's input for the Gloom stand run (PLAN.md "The Gloom Hands", step 3: a stand inside a stand-in's hold). It is
+# Game B's input for the Gloom stand run (history/PLAN.md "The Gloom Hands", step 3: a stand inside a stand-in's hold). It is
 # tools\coop\survey_b.txt with its pause at 114 s replaced: the inventory opened for 2.5 s every 9 s from 95 s to 284 s, so each of
 # B's hands' holds of player 1's stand-in (687 frames, some 11.5 s, in build/s34-hold) meets one of B's stands
 # whenever it comes. Run with survey.ps1 -Family Gloom-hold -ScriptB tools\coop\survey_b_gloomstand.txt.

@@ -1,5 +1,5 @@
 // Co-op: a chest an enemy dropped (a boss's death chests: the Molduga's TBox_Field_Iron_Sandworm), in every game, opened
-// once (docs/coop/PLAN.md "A boss's death chests in both games, opened once").
+// once (docs/coop/history/PLAN.md "A boss's death chests in both games, opened once").
 //
 // The game makes such a chest as one of its dropper's drops, with an instance-parameter list naming its drop table
 // (Drop__DropTable; main+0x1c78060). The chest decides its content once, as its AI starts (TreasureBox.module's local

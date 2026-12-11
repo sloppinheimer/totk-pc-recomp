@@ -81,7 +81,7 @@ int coop_enemy_part_name(const char *nm) {
 }
 int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind taken in by a
-    // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
+    // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: history/PLAN.md "The Gloom Hands", gate A)
     if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
     return kind_of(nm) || coop_enemy_part_name(nm);
 }
@@ -128,7 +128,7 @@ static int kind_of(const char *nm) {
                                        // above as parts. The exact name: coop_dragon.c takes the other dragons. Not run: the
                                        // fight is reached only at the story's end; docs/coop/boss-fights.md #5)
                                        "Enemy_Dragon_Darkness" };
-    // (the Gloom Hands, PLAN.md "The Gloom Hands" step 5: the swarm and its hands, names that are no Enemy_ ones, taken
+    // (the Gloom Hands, history/PLAN.md "The Gloom Hands" step 5: the swarm and its hands, names that are no Enemy_ ones, taken
     // by default since the play build of 2026-11-23, gates A to D and step 3 passed)
     if (!strcmp(nm, "MiasmaSwarm") || !strcmp(nm, "MiasmaTentacle")) return 100;
     // (the story's two Gloom Spawn fights, the Deku Tree's and the last dungeon's, are the same swarm under their own
@@ -374,7 +374,7 @@ static void en_cell_fresh(EnCell *m, uint32_t gen, int kind) {
     en_seq_cell_reset(en_cell(m));   // (nor its Sequential steps: coop_enemy_seq.c)
     en_arm_cell_reset(en_cell(m));   // (nor its parts' flight counts: coop_enemy_arm.c)
     en_arms_cell_reset(en_cell(m));   // (nor the arms it stated or was to make: coop_enemy_arm.c)
-    en_look_cell_reset(en_cell(m));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
+    en_look_cell_reset(en_cell(m));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, history/PLAN.md D83)
 }
 static EnCell *map_touch(uint64_t actor) {
     uint32_t gen = 0;
@@ -422,7 +422,7 @@ static EnCell *map_touch(uint64_t actor) {
         }
     }
     if (!kind) {
-        // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
+        // (an animal or a horse the sync does not take: the checker's record lists it all the same, history/PLAN.md "Animals:
         // one world")
         if (coop_check_wild_name(nm)) coop_check_wild(actor, gen);
         atomic_store_explicit(no, tag, memory_order_relaxed);
@@ -727,7 +727,7 @@ static void out_flush(void) {
     }
     // (TOTK_COOP_DEBUG: what the reliable stream carries, the five busiest types a second over the last 5 s, and how
     // many messages waited at most: a reliable stream holds 64 in flight per round trip, so a type sent every frame
-    // fills it over a long route; PLAN.md, "The pose stream over an internet link")
+    // fills it over a long route; history/PLAN.md, "The pose stream over an internet link")
     static uint64_t said_ns;
     uint64_t now = plat_now_ns();
     if (coop_debug() && now - said_ns >= 5000000000ull) {
@@ -1067,7 +1067,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     // and not judged "not run" meanwhile. Two insects made here while this game sat in its menu were judged so, as no runner
     // comes in a stand, ran free by this game's own AI for a second and a half after it, 1.7 and 6.7 m from their maker's,
     // which stood still and did not run them, and were claimed there: the maker's stepped onto them, 1.74 and 7.47 m
-    // (build/pose58b/Lynel, 11901 to 11903.55, PLAN.md E38))
+    // (build/pose58b/Lynel, 11901 to 11903.55, history/PLAN.md E38))
     if (st == EM_NEW && m->rt && now - m->new_ns < 5 * SEC && coop_spawn_made_for_other(actor)) return;   // coop_spawn_sync.c
     if (frame - atomic_load(&m->frame) >= 30 || !en_gate_open(actor) || !rf || frame - rf >= 90) {   // not run here: the game's own, looked at again
         unclaimed_why(m, actor, frame - atomic_load(&m->frame) >= 30 ? "not seen for 30 frames" : !en_gate_open(actor) ? "its gate is shut" : !rf ? "never run here" : "not run for 90 frames");
@@ -1418,7 +1418,7 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
 #define STEADY_HOLD_S 20
-// An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
+// An animal (history/PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
 // (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
 // game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
 // animals (research animals/C 3). So an animal goes to the game that runs most of its pack (its mates: those of its own
@@ -1474,7 +1474,7 @@ static void handover(En *e, uint64_t now) {
     const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
     if (coop_mount_own_keep(e)) return;   // (this game's player's own horse: kept here, coop_mount.c)
     if (!hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
-    // A fight's owner held steady (PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
+    // A fight's owner held steady (history/PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
     // by the blow rule, as a boss that flies 30 to 90 m around two Links keeps this game's Link past HAND_FAR_M; each
     // take-over restarted its AI).
     uint32_t fr = coop_sess_frame_no();
@@ -1534,7 +1534,7 @@ static void handover(En *e, uint64_t now) {
     // (An enemy that has noticed nobody goes to a Link that walks up to it, however near this game's stands. It notices its
     // own game's Link alone: a stand-in is in no enemy's sight list, and its terror does not pass the notice's affiliation
     // test (two-player-fight.md 8), so behind this game's Link at 12 m, or within 20 s of a claim, the other player stood in
-    // front of it and it did nothing (PLAN.md D116). No fight is moved: slots 0 and 6 name nobody. The margin, its 2 s, the
+    // front of it and it did nothing (history/PLAN.md D116). No fight is moved: slots 0 and 6 name nobody. The margin, its 2 s, the
     // 6 s since a change and the budget stay.)
     int idle = !struck && !an && best <= HAND_FAR_M && !e->tgt_cur && en_idle_here(e->actor);
     {   // (its player left the place for the other's fight: only the attack waits)
@@ -1749,7 +1749,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
 // games within 50 ms).
 #define STAND_OFFER_MS 750
 
-// ---- What this game's Link stands on or climbs is this game's (PLAN.md "A Link flung off the fort Talus at a
+// ---- What this game's Link stands on or climbs is this game's (history/PLAN.md "A Link flung off the fort Talus at a
 // take-over", design (a); spec 4.6's mount rule widened). The Talus play: game 2 offered the fort Talus by distance to
 // game 1, whose Link stood on it; game 1's first own frames threw its Link at 156 m/s. Only the game whose Link touches
 // an enemy has that Link and the enemy's bodies in one physics world; a copy's bodies are teleported and carry no one.
@@ -1873,7 +1873,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 // throw's prepare wakes it (research enemy/moves Talus-arms.md 2 and 5). Awake again with no death word,
                 // it lives again here and in the other games (coop_enemy_hit.c en_reserve_woke). Its entry stayed
                 // "dying" for the rest of the survey's talus-throw run: the copy, woken by the replayed prepare, was
-                // asked its death again and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
+                // asked its death again and slept while its owner's arm was thrown (history/PLAN.md "The survey's forced moves").
                 if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
@@ -1898,7 +1898,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 e->menu_hold_ns = 0;
             }
             {   // (a Gloom swarm and its hands whose hand holds someone: kept through this game's stand, the hold pausing
-                // with its world, as a ridden mount; step 3 of PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
+                // with its world, as a ridden mount; step 3 of history/PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
                 // The same rule as the menu hold of what this game's Link stands on, touch_resolve)
                 static uint8_t kept[EN_N];
                 int i = (int)(e - en_tab);
@@ -2015,14 +2015,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (!e->notrun_ns) e->notrun_ns = now;
             // Not held while its ragdoll lies (as an offer to a nearer player is, handover): this game runs no graph of
             // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of
-            // PLAN.md step 4a item 7 ran to its bound in the first step 4a run). This game's copy is recovered at the
+            // history/PLAN.md step 4a item 7 ran to its bound in the first step 4a run). This game's copy is recovered at the
             // switch instead (en_apply_owner, rag_end).
             // (not one this game's actor sits on while this game's world stands, as the stand's own offer, above: a paused
             // rider's horse was offered 1.8 s into the pause, run half a second by the other game's AI under the rider, and
-            // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, PLAN.md E39)
+            // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, history/PLAN.md E39)
             // (nor held ten seconds after a take when its actor is gone here, deleted by its own game: it can run it no more,
             // and the other game's copy stood unstated till then, 7 s: a fly taken over at 37602.86 and gone at 37605.5,
-            // build/run3-1201/Treant_D, 2b2f74aebc1767d0, PLAN.md E43. The wait is for one that comes and goes here: half a second)
+            // build/run3-1201/Treant_D, 2b2f74aebc1767d0, history/PLAN.md E43. The wait is for one that comes and goes here: half a second)
             if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && (now >= e->no_offer_until_ns || (e->cell < 0 && now - e->notrun_ns >= SEC / 2)) && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
@@ -2045,7 +2045,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         {   // (a part of an enemy this game runs: claimed for it, whatever runs the part: "An enemy's parts follow their enemy")
             // (and one lying in its reserve after a death, asleep, or woken here for its next use: a Talus's thrown arm
             // between two throws, which the game that runs its enemy wakes for the next throw, so it runs it from then;
-            // not one still in its death, whose copy waits at its third phase for its owner's: PLAN.md "The survey's
+            // not one still in its death, whose copy waits at its third phase for its owner's: history/PLAN.md "The survey's
             // forced moves")
             int32_t ast = 0;
             int resting = e->life == EN_DYING && e->cell >= 0 && e->actor && en_reserve_child(e->actor) &&
@@ -2149,7 +2149,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
 
 // An enemy made at run time that lives on in another game and has no actor here (its actor went: unloaded, or its own
 // far delete while this game ran it) is made again here, as a copy, when the owner's latest state places it within
-// REMAKE_M of this game's Link (research R30 3, PLAN.md step 3 part 5). Nothing else would: the spawn sync makes a copy
+// REMAKE_M of this game's Link (research R30 3, history/PLAN.md step 3 part 5). Nothing else would: the spawn sync makes a copy
 // only on its maker's one SPAWN, and an entry binds only to an actor that appears. The spawn sync makes it by name at
 // that place under the same key (coop_spawn_sync.c coop_spawn_remake); cell_resolve then finds the entry by the key
 // and binds it as the copy, and far_sweep deletes it when far, as any copy made for another game. Not asked again for
@@ -2397,7 +2397,7 @@ static void take_msg(const CoopCtrMsg *m) {
         en_mode_take(e, m->d, m->len);
         break;
     }
-    case ENM_LIFT: {   // another game's lifter would lift this game's enemy (PLAN.md 6.2's design item): offered to that game
+    case ENM_LIFT: {   // another game's lifter would lift this game's enemy (history/PLAN.md 6.2's design item): offered to that game
         const MLift *l = (const MLift *)m->d;
         if (m->len != (int)sizeof *l) break;
         En *e = en_find(l->id);
@@ -2407,7 +2407,7 @@ static void take_msg(const CoopCtrMsg *m) {
         // interrupt action, as the distance hand-over keeps one: that wait is for a move a take-over would restart
         // from its root, and a lift starts the lifter's own Lifted action in its game. The tester at the Pebblits,
         // 2026-11-22: a Pebblit this game's Link had put down lay in its Lifted action, an interrupt, for about 3 s,
-        // and both of the other Link's presses then were kept for it. PLAN.md "A Link's lift of a copy enemy")
+        // and both of the other Link's presses then were kept for it. history/PLAN.md "A Link's lift of a copy enemy")
         int ls = lift_state_of(e->actor);
         uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
@@ -2670,7 +2670,7 @@ void coop_enemy_net(void) {
                 h ^= x;
             }
             // (the most entries in use at once since the session began, and the entries refused for a full table:
-            // PLAN.md "Animals: one world", item 7, whether horses, animals and enemies fit EN_N)
+            // history/PLAN.md "Animals: one world", item 7, whether horses, animals and enemies fit EN_N)
             static int peak;
             if (live + uns > peak) peak = live + uns;
             rt_log("coop: en: table: %d entries (%d this game's, %d with an actor here), %d unsynced, %d resting, %d tombstones; table number %08x; "

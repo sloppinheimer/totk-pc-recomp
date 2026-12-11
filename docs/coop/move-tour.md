@@ -1,6 +1,6 @@
 # The move tour
 
-(Moved from PLAN.md, which was then at its size limit (2026-11-24; PLAN.md is short again since 2026-11-25).)
+(Moved from history/PLAN.md, which was then at its size limit (2026-11-24; history/PLAN.md is short again since 2026-11-25).)
 
 ### The move tour: every attack of every family in a scripted pair (2026-11-24, the survey builder; the tester's ask)
 
@@ -170,7 +170,7 @@ Recorded wake floors (tour_precheck's floor index; each 0.5 m above its floor):
 CaveMaster_S has no recorded floor 3 to 6 m from its enemy. Kohga is not a hidden enemy but the Depths Yiga boss: its
 placement starts its battle at an event (StartEventNameOnConditionOne MinusYiga_KohgaBeginBattleEnd) and its brain is
 held through two story events (BSA_ForbidCalcEventName Dm_OT_0022, BluePrint_2ndTutorialOK). The camp save has no such
-state, and story is not synced (PLAN.md, the tester's decision of 2026-11-25): the tour cannot reach it.
+state, and story is not synced (history/PLAN.md, the tester's decision of 2026-11-25): the tour cannot reach it.
 
 **A root named past the family word.** coop_move_list.py looked for the global AI pack's roots under the family word
 (Enemy_Zonau_BlockMaster_Middle -> Zonau), the actor's own name, and the first word of its pack's sequence roots. A Flux

@@ -1,4 +1,4 @@
-"""The fort Talus test's judge (tools/coop/talus_test.ps1, docs/coop/PLAN.md "A Link flung off the fort Talus at a
+"""The fort Talus test's judge (tools/coop/talus_test.ps1, docs/coop/history/PLAN.md "A Link flung off the fort Talus at a
 take-over"). Reads game A's and B's logs and the run's output (the mismatch checker's report), prints what the pass
 condition asks and PASS, FAIL or NOT JUDGED:
   - A's Link touches the fort Talus ("touch: this Link stands on Enemy_Golem_Fort_A") and A takes it by that touch;

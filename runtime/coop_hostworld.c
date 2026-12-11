@@ -88,7 +88,7 @@ int coop_weather_now(void) { return weather_unsure || !weather_read_ns || plat_n
 // which clears the type, the from and the fade, so no pin is left behind for a later force [read: its code]; that
 // release is instant (bit 33). The rainfall is not pinned: the game makes it from the climate objects [guess], and
 // the sync audit compares it. And the rainfall is the host's own value, not the guest's derivation of it (cause A of
-// PLAN.md "The hand play's shared causes": a copy deciding again what the owner decided): the rain's ramp,
+// history/PLAN.md "The hand play's shared causes": a copy deciding again what the owner decided): the rain's ramp,
 // main+0x231420, rewrites the forecast climate object's +0x2b8 on every update from its own clock, and no setter or
 // override of it exists [read: research enemy/moves parts-and-rain.md round 3], so the guest writes the host's +0x2b8
 // into its own each tick while pinned; the next update moves it one ramp step at most before the next write. (The
@@ -321,7 +321,7 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     {   // (this Link 50 m or more from where its place's field was read: the pin is kept as it is until the next read.
         // It does not cover a test put: in both split runs the guest, put into the Depths, was pinned in the put's own
         // tick, whose place is the old one, and its own game's below-height blend read 0 for two more reads while the
-        // Depths loaded; its getter read 9 once, with no rain falling. PLAN.md "The survey's forced moves" 3)
+        // Depths loaded; its getter read 9 once, with no rain falling. history/PLAN.md "The survey's forced moves" 3)
         uint64_t me = coop_player_actor();
         float p[3];
         if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && (!wx_k_have || (p[0] - wx_k_at[0]) * (p[0] - wx_k_at[0]) + (p[1] - wx_k_at[1]) * (p[1] - wx_k_at[1]) +

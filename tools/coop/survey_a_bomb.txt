@@ -1,4 +1,4 @@
-# The bomb test, game A (TOTK_COOP_TEST_BOMB; PLAN.md "A blast is counted where its enemy runs"): this game's pause at
+# The bomb test, game A (TOTK_COOP_TEST_BOMB; history/PLAN.md "A blast is counted where its enemy runs"): this game's pause at
 # 32 s gives B the place's enemies, which B keeps (survey_b_bomb.txt has no pause), so the bomb this game makes beside
 # one at its 60 s strikes a copy here and B's own enemy there.
 480 A 4

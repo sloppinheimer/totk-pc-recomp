@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 void coop_check_frame(Cpu *flock_cpu);
-// coop_check.c (the mismatch checker's record, PLAN.md step 1)
+// coop_check.c (the mismatch checker's record, history/PLAN.md step 1)
 // the mismatch checker's record
 void coop_check_tick(Cpu *c, uint64_t me);
 void coop_check_wild(uint64_t actor, uint32_t gen);

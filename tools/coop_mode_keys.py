@@ -1,5 +1,5 @@
 """The actor-blackboard keys a take-over carries from an enemy's owner to its new owner (runtime/coop_enemy_mode.c,
-PLAN.md "A take-over carries the owner's mode"): every bool or int key of an Enemy_* actor's blackboard that its brain
+history/PLAN.md "A take-over carries the owner's mode"): every bool or int key of an Enemy_* actor's blackboard that its brain
 or a scheduler condition reads, the first decisions a new owner makes after a take-over (research enemy/gaps R59, its
 mark T). Who writes it is not asked: R59's census found 13 of its 87 such keys written only by native code or an
 OverwriteParam, which no graph scan sees, and a key nothing writes holds the same value in both games, so carrying it

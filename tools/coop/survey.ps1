@@ -1,4 +1,4 @@
-# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+# The enemy survey (docs/coop/history/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -312,7 +312,7 @@ foreach ($x in $todo) {
 # metres: in build/moves-b15-Chuchu_Ice, its Links 13 and 15 m off, no Chuchu entered the sync and the tour rewrote
 # nothing; in net-sim's build/chu-place a Link 4.5 m off had them up and playing Appear 1.7 s after its put. Whether one
 # woken so keeps running once the Link has gone back 12 m is not known yet [guess: it does, as its fight has begun])
-# (-Moves: the move tour instead of the strikes, PLAN.md "The move tour". Each game asks each move of the family's
+# (-Moves: the move tour instead of the strikes, history/PLAN.md "The move tour". Each game asks each move of the family's
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)

@@ -188,7 +188,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // call at main+0x2534d30) asks a delete with reason 3 about 8 s after it is made (a run, 2026-11-17; research R23).
     // A test enemy only: an enemy of the game's own is left to it. In every game, not only the one that made it: the
     // spawn sync marks it to the others (coop_spawn_sync.c coop_spawn_is_test_foe), and kept in one game only it went
-    // in the game that ran it and was taken back by the other (PLAN.md step 1's session run; step 3 part 5).
+    // in the game that ran it and was taken back by the other (history/PLAN.md step 1's session run; step 3 part 5).
     if ((off == COOP_REQUEST_DELETE || off == DELETE_DEFER) && c->x[1] == 3 && c->x[30] - MOD_MAIN_BASE == 0x2534d34) {
         uint64_t foe = coop_spawn_test_foe();
         static _Atomic int said;
@@ -204,7 +204,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     }
     // A glue this game's player finished: BondMaker called from the glue tick main+0x1d67060 (the call at main+0x1d677a4;
     // the Autobuild's confirm, a part's own update main+0x46fe60 and main+0x1915600 make bonds too, not
-    // sent here: their record is coop_ent_structure_event's, above, at the maker; PLAN.md O32). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
+    // sent here: their record is coop_ent_structure_event's, above, at the maker; history/PLAN.md O32). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
     // its edge (x0, 0: none) and the two bodies' relation at that moment (world matrices at body +0x98) go to the core,
     // which sends it to the game that runs the build if one end is a part of a build another game runs (plan 6.7).
     // Research notes sync-v3/run5/attach, section 7.

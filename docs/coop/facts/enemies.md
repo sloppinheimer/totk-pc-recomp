@@ -287,7 +287,7 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
   table: names in id order from main+0x3636224 ("None" 0, "Walk" 1, ...), the ids checked against the known 40 Wait,
   108 Appear, 131 JumpAttack and 145 OrderAttack. Among them: 22 Turn, 42 PreLift, 43 Lift, 44 Carry, 45
   PutCarriedObject, 46 Throw, 47 ThrowWeapon, 55 PickUp, 57 Drawn, 58 Sheathed, 59 UseBow, 129 BasicAttack, 130
-  LargeAttack, 136 ChargeAttack, 138 RangedAttack, 141 ThrustAttack. **read** (the strings, 2026-11-19, PLAN.md step
+  LargeAttack, 136 ChargeAttack, 138 RangedAttack, 141 ThrustAttack. **read** (the strings, 2026-11-19, history/PLAN.md step
   6.2)
 
 ### 3.1b The ground's texture on a Talus
@@ -458,7 +458,7 @@ Component paths that make or drop without any node (**read**, research enemy/gap
 main+0x1b2bf1c (from the calc; actor [x0+0x18]), the unequip replacement main+0xb299bc, the drop manager, and the
 Shooter.
 
-Corrects PLAN.md step 2 and research enemy/gaps/G8, which give main+0x1bb16a0 as the pick-up and main+0x1ba7710 as
+Corrects history/PLAN.md step 2 and research enemy/gaps/G8, which give main+0x1bb16a0 as the pick-up and main+0x1ba7710 as
 "lifter throw": the pick-up is main+0x1d71dfc (research enemy/gaps/R16), and main+0x1ba7710 is the release setter
 shared by pick-up, throw and fall (research enemy/gaps/R20); a throw's entry is main+0x1ba796c.
 
@@ -581,7 +581,7 @@ sleep entries.
   to 0 with no play asked (the command unchanged), armed only the first pass. Its nodes stayed at the clip's end.
   **measured** 2026-11-19 (both records; that the owner's fall was a new play is inferred from 5.2's clock, which runs
   on to 1e6).
-- PLAN.md step 6.2 moves the nodes with a written clock (enemy-sync.md, `nodes_follow`): +4, +8 and +0x20 by the
+- history/PLAN.md step 6.2 moves the nodes with a written clock (enemy-sync.md, `nodes_follow`): +4, +8 and +0x20 by the
   jump times the speed, never past +0x14. Which of the node's times its own update (vtable +0xb0) raises the events
   from is **open** (+8 to +4, the step's span, is the guess); not run yet.
 
@@ -1064,7 +1064,7 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   argument is 0 (the world's update) and, when it is 1, bit 10 with the event allowed; [clock+0x88] bit 1 makes it 1 either
   way. The start's +0x360 sets [clock+0x88] bit 3, the done's +0x368 clears bits 1 and 3 and sets 4. **read** 2026-12-01.
   So two games' moons fall on
-  different nights unless their counts are alike (PLAN.md D136). That +0x7c counts days and is in the save: inferred.
+  different nights unless their counts are alike (history/PLAN.md D136). That +0x7c counts days and is in the save: inferred.
 - The reset is applied inside GameDataMgr::calc main+0xa72b00: for each value type, entries whose ResetTypeValue has the
   reset bit are written back to their default directly in the table, not through the request ring. Then
   SeqExecuteUpdatePreActorFlag clears suppress bits and re-creates. **read** (research enemy/gaps/G3; enemy-system
@@ -1148,14 +1148,14 @@ state. **read**; **measured** 2026-11-15/17.
   +0xc0 (writer not found), the last thrown velocity +0x16c, a physics constraint +0x188. **read** (research
   enemy/gaps/R20-lifter)
 - The release reaches the held body through the Liftable's own states (**read**, the lifted code of 1.4.3 and Ghidra,
-  2026-11-19, PLAN.md step 6.2). The Liftable runs a state object ([liftable+0x40], the next at +0x48): the change
+  2026-11-19, history/PLAN.md step 6.2). The Liftable runs a state object ([liftable+0x40], the next at +0x48): the change
   main+0x1ba1bb0 calls the old state's leave (vtable +0x48) and the new one's start (+0x38); each frame its update
   (+0x40). The base start (main+0x1ce015c), when the state before was 3 (bound) or 9 (+0x38 of the Liftable),
   resolves the lifter through +0xc0 and copies its release block (+0x168 to +0x1b0) into the Liftable (+0x120 to
   +0x168): the release mode to +0x12c, the throw type to +0x130 (the throw kind: main+0x1ba53d8 computes the thrown velocity
   into +0x16c, for kind 1 aimed at the vector through main+0x1cf4cec, for kind 2 from the velocity the release stored
   at +0x120, for 0 none), the vector to +0x158.
-  What ends a bound state when the lifter asks for a fall (mode 4) is **open**; that it does is **seen**: in PLAN.md
+  What ends a bound state when the lifter asks for a fall (mode 4) is **open**; that it does is **seen**: in history/PLAN.md
   step 6.2's plateau run a copy's lifter in phase 2 was asked main+0x1ba756c (mode 0 -> 4, phase 0 after the call)
   and its held body's Liftable went 2 -> 7 -> 0 within 70 ms.
 - The Liftable's state ids in a lift, **seen** (the `coop: en: lift:` lines of step 6.2's runs): 1 at the lifter's
@@ -1168,7 +1168,7 @@ state. **read**; **measured** 2026-11-15/17.
   +0x70]) with the slot writer main+0x1bf327c, not through main+0x1bf20cc (type 1; its level from the Liftable's
   parameter, or 1 to 3 from the power; its power from the parameter, or from the actor's attack data when that is
   negative), so the arming record, which hooks
-  main+0x1bf20cc, never sees it. Whether the thrown blows of PLAN.md step 6.1's plateau run carried that type and level
+  main+0x1bf20cc, never sees it. Whether the thrown blows of history/PLAN.md step 6.1's plateau run carried that type and level
   is not known: their records were overwritten. Nothing re-arms it each frame; it holds until the leave,
   which with +0x130 set calls main+0x1ba5718 (same gates), which sets the slot's +0x18c to 0 (main+0x2833dc with type
   0x17). The update sets the state's bit +0x14 bit 0 when the body's physics reports a contact
@@ -1370,7 +1370,7 @@ it as `Enemy_Bokoblin_Dark`: a placed Junior (hash 0x01e285ef56523487, the camp'
 names the camp runs logged under the same keys (build/play6, the step 4a and gate runs), 2026-11-18. The Moblins
 follow the same rule: at the I-3 camp (3001 387 -1225) the two `Enemy_Moriblin_Senior` placements without the flag
 (0x9a34899f1d0b5bd9, 0xc7138936ce335310) came as Seniors and the flagged one (0xca10fa60c407fb46) as
-`Enemy_Moriblin_Dark` **read** (the Banc placements against PLAN.md step 6.1's plateau logs, 2026-11-19). Of the
+`Enemy_Moriblin_Dark` **read** (the Banc placements against history/PLAN.md step 6.1's plateau logs, 2026-11-19). Of the
 Moblins' 213 placements in `Banc/MainField` (51 Junior, 4 Junior_LongSight, 7
 Junior_Lookout_Cliff, 80 Middle, 70 Senior, 1 Dark), 77 carry the flag; `Enemy_Moriblin_Dark` is placed once, on the Hyrule Castle
 island (-377 345 -983), so a Dark is mostly a flagged placement's swap **read** (placements). What a flagged placement
@@ -1547,7 +1547,7 @@ only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); 
     each such path has one content in every pack that carries it (hashed).
   - So the forms of the line differ by parameters, animation set, what they hold (a helmet in slot 7 for the Armor
     forms; bow and horn for the Guards) and their placement's Role, not by any node.
-- The Moblins' graphs (**read**, the same data and reader, 2026-11-19, PLAN.md step 6.2):
+- The Moblins' graphs (**read**, the same data and reader, 2026-11-19, history/PLAN.md step 6.2):
   - Six forms (F16, F50; the Bone forms are the Stal family, F30, F49): Junior, Junior_LongSight, Junior_Lookout_Cliff
     and Middle have one graph set (330 files, Main root `Moriblin.action.root`); Senior and Dark have it with
     `Moriblin_Senior.action.root`, their own interrupt sequence `Moriblin_Senior.interruptseq.root` and

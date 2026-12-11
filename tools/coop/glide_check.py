@@ -1,4 +1,4 @@
-"""The glide test's judge (tools/coop/glide_test.ps1, docs/coop/PLAN.md "The stand-in's glide stutter").
+"""The glide test's judge (tools/coop/glide_test.ps1, docs/coop/history/PLAN.md "The stand-in's glide stutter").
 
 Reads game A's and game B's logs: A glides (tools/coop/glide_a.txt), B watches its stand-in. Prints what the pass
 condition asks and PASS, FAIL or NOT JUDGED:

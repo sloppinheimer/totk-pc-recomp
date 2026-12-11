@@ -1,4 +1,4 @@
-// Co-op: a take-over carries the owner's mode (PLAN.md "A take-over carries the owner's mode").
+// Co-op: a take-over carries the owner's mode (history/PLAN.md "A take-over carries the owner's mode").
 //
 // A take-over restarts the enemy's AI in its new owner's game from what that game's copy holds, and a copy never runs
 // its AI, so what the AI keeps for itself is the copy's own default there. The King Gleeok flew in its owner's game

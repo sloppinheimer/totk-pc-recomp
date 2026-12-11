@@ -1,4 +1,4 @@
-// Co-op animals: how often the game that runs a horse or an animal states it (docs/coop/PLAN.md "Animals: one world",
+// Co-op animals: how often the game that runs a horse or an animal states it (docs/coop/history/PLAN.md "Animals: one world",
 // the design's item 6 and the lead's rule of 2026-11-23; docs/coop/enemy-sync.md "Horses and land animals").
 //
 // A horse or an animal is an entry of the enemy sync (coop_mount.c), whose STATE goes every frame while a Link is
@@ -335,7 +335,7 @@ void coop_an_second(void) {
     memset(dr_sec, 0, sizeof dr_sec);
 }
 
-// ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------
+// ---- Leaving without dying (message 104, ENM_AN_LEFT; history/PLAN.md "Animals: one world", design item 3) ----------------------
 // A fled animal is destroyed by its own AI, not unloaded: at the end of its escape time the node
 // OneShotGenericDeleteThisActor asks main+0x63b6b0(actor, 0) (return main+0x2534c7c, its fade form; main+0x2534c98
 // without), and the far form OneShotGenericFarDeleteThisActor asks reason 3 (returns main+0x2534d34, 0x2534d50), which
@@ -349,7 +349,7 @@ void coop_an_second(void) {
 // Only the game that runs the animal states it (checked where it is received: coop_an_msg).
 #define AN_LEFT_Q 16
 // (a place's actor with its delete's reason in the top byte, one word: kept apart, a reader between the two stores took
-// the reason of the place's delete before, PLAN.md A3. A guest address stays under 2^56)
+// the reason of the place's delete before, history/PLAN.md A3. A guest address stays under 2^56)
 #define LEFT_OF(actor, why) ((actor) | (uint64_t)((why) & 0xff) << 56)
 static _Atomic uint64_t left_q[AN_LEFT_Q];
 // (coop_life.c, the delete request and its deferring form, any thread) 1: it was an AI node's own delete of an
@@ -486,7 +486,7 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     return 1;
 }
 
-// ---- Animals notice both players: the stand-ins give off terror (PLAN.md "Animals: one world", design 8's option) ----
+// ---- Animals notice both players: the stand-ins give off terror (history/PLAN.md "Animals: one world", design 8's option) ----
 // An animal notices a threat only by the perception's Terror records: its escape target (slot 4) is the Terror record its
 // UpdateTarget module ranks first, a prey's filter taking every one and a predator's every one but a predator's, and a
 // wolf's or bear's battle target (slot 0) is that record copied over [read: research animals/C 2a]. Link's terror is
@@ -526,7 +526,7 @@ void coop_an_standin_terror(Cpu *c) {
     if (saved) memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
 }
 
-// ---- A catch on a copy (message 114, ENM_AN_CATCH; PLAN.md "Animals: one world", design item 4) -----------------------
+// ---- A catch on a copy (message 114, ENM_AN_CATCH; history/PLAN.md "Animals: one world", design item 4) -----------------------
 // A bird or fish caught goes into the picker's pouch and asks its death with cause 7, PickedUp (main+0x1bd7ce4 ->
 // main+0x1b4b738(D, 7, 0, 0): no drop, its respawn flag cleared) [read: research animals/B Q3]. On a copy the pouch
 // add runs, but its death component refuses the request (coop_enemy_hit.c en_hit_precalc sets D+0x2c's 0x81 on a copy),
@@ -652,7 +652,7 @@ int coop_an_driver_hook(Cpu *c) {
 // another game runs it alive, the others keep theirs and the maker makes it again only when its Link comes near
 // (coop_spawn_sync.c, coop_enemy.c remake_pass). The one kept is no longer its sequence's, and the far test answers "not
 // far" at once for an actor whose +0x440 bit 21 is clear, which was not read for one the spawn sync made [inferred]: so
-// nothing might end it (PLAN.md "Area-made animals under the one roll", the lead's word of 2026-11-23). So once a second the
+// nothing might end it (history/PLAN.md "Area-made animals under the one roll", the lead's word of 2026-11-23). So once a second the
 // game that runs such an animal (made at run time, its spawn-sync key; not made here) ends it in every game when no
 // game's Link is within that base range: it is marked leaving (no offer), put away here by the put-away delete
 // (coop_enemy_hit.c en_hit_precalc), and ENM_AN_LEFT, reason 3 as the far unload's, puts the copies away. The range's

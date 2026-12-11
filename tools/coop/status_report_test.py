@@ -69,7 +69,7 @@ class Box:
         self.s = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.s)
         self.s.ROOT, self.s.DATA = self.d, self.d / 'build' / 'status'
-        for f, t in (('tools/coop/check.py', CHECK), ('tools/coop/sync_audit.py', AUDIT), ('tools/coop/mine_check.py', MINE), ('docs/coop/PLAN.md', PLAN), ('runtime/a.c', 'int a;\n'),
+        for f, t in (('tools/coop/check.py', CHECK), ('tools/coop/sync_audit.py', AUDIT), ('tools/coop/mine_check.py', MINE), ('docs/coop/history/PLAN.md', PLAN), ('runtime/a.c', 'int a;\n'),
                      ('tests/coop_owners.txt', 'E1 | bob | do: it\nE2 | tester | play: Giant\nE3 | bob | do: it\nE4 | bob | do: it\n'), ('.gitignore', 'build/\n')):
             self.put(f, t)
         self.git('init', '-q'), self.git('config', 'user.name', 't'), self.git('config', 'user.email', 't@t'), self.git('config', 'core.hooksPath', '/dev/null')
@@ -697,7 +697,7 @@ def typed_words_come_from_the_tester_alone(b):
 # ---- the gaps ----------------------------------------------------------------------------------------------------------
 def gaps(name, change, words, n=None):
     def c(b):
-        b.put('docs/coop/PLAN.md', change(PLAN))
+        b.put('docs/coop/history/PLAN.md', change(PLAN))
         t = b.text()
         return words in t and (n is None or f'comes next: {n}' in t)
     c.__name__ = name
@@ -719,7 +719,7 @@ gaps('nobody has it', lambda p: p.replace('| E4 |', '| E9 |'), '[NOBODY HAS THIS
 
 @case
 def a_row_taken_out(b):
-    b.put('docs/coop/PLAN.md', PLAN.replace('| E4 | a blocked thing | known | blocked |\n', ''))
+    b.put('docs/coop/history/PLAN.md', PLAN.replace('| E4 | a blocked thing | known | blocked |\n', ''))
     t = b.text()
     return 'without the tester\'s word: E4.' in t and 'without the tester\'s word: none' in b.text(said('seen E4'))
 
@@ -727,7 +727,7 @@ def a_row_taken_out(b):
 @case
 def a_row_taken_out_on_a_branch(b):
     b.git('checkout', '-q', '-b', 'side')
-    b.put('docs/coop/PLAN.md', PLAN.replace('| E4 |', '| E5 | one more | known | open |\n| E4 |'))
+    b.put('docs/coop/history/PLAN.md', PLAN.replace('| E4 |', '| E5 | one more | known | open |\n| E4 |'))
     b.commit('side')
     b.git('checkout', '-q', '-')
     return 'without the tester\'s word: E5.' in b.text()
