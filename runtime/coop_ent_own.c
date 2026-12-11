@@ -101,6 +101,13 @@ void own_owe_ent(Ent *e, int peer) {
     if (e->isl >= 0 && e->life == LIFE_LIVE) { own_owe(&isls[e->isl], peer); return; }
     ent_owed[ent_i(e)] |= peer < 0 ? 0xff : (uint8_t)(1u << peer);
 }
+// An entity of this game's whose actor is gone with nobody to hand it to: a map object goes back to nobody (free), any
+// other is gone; every peer is owed the statement.
+static void own_state_lost(Ent *e, int64_t now) {
+    e->life = e->flags & ENT_MAP ? LIFE_FREE : LIFE_GONE, e->dead_ms = now;
+    if (e->flags & ENT_MAP) e->owner = 0;
+    own_owe_ent(e, -1);
+}
 
 // ---- Requests of this game (S 5.2, 5.5) ----------------------------------------------------------------------------------------------
 static Req *req_find(uint32_t id) {
@@ -953,9 +960,7 @@ void own_timers(Cpu *c) {
         if (!bare_since[i]) bare_since[i] = now;
         if (now - bare_since[i] < 3000) continue;
         bare_since[i] = 0;
-        e->life = e->flags & ENT_MAP ? LIFE_FREE : LIFE_GONE, e->dead_ms = now;
-        if (e->flags & ENT_MAP) e->owner = 0;
-        own_owe_ent(e, -1);
+        own_state_lost(e, now);
         ent_mark_due(e);
     }
     for (int i = 0; i < ENT_N && now - me_ms > 3000; i++) {
@@ -977,9 +982,7 @@ void own_timers(Cpu *c) {
         for (int k = 0; k < is->n; k++) {
             Ent *e = &ents[is->m[k]];
             if (e->actor || e->owner != me) continue;
-            e->life = e->flags & ENT_MAP ? LIFE_FREE : LIFE_GONE, e->dead_ms = now;
-            if (e->flags & ENT_MAP) e->owner = 0;
-            own_owe_ent(e, -1);
+            own_state_lost(e, now);
         }
         ent_mark_due(&ents[is->m[0]]);
     }

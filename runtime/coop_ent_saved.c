@@ -306,10 +306,8 @@ static void loose_enter(int held) {
         char nm[48], b[24];
         float p[3];
         if (!s[i].loose || !ctn_alive_as(s[i].actor, s[i].gen) || ent_by_actor(s[i].actor) || !ent_is_loose(s[i].actor, nm, p)) continue;
-        Ent *e = ent_new((Eid){coop_ctr_me(), ent_mint_serial()});
+        Ent *e = ent_new_mine(s[i].actor);
         if (!e) return;
-        ent_bind(e, s[i].actor);
-        e->owner = coop_ctr_me(), e->epoch = 1, e->mir_known = 1;
         if (ctn_part_green(s[i].actor)) e->flags |= ENT_GREEN;
         if (held) e->flags |= ENT_HELD;
         else n_told++;

@@ -372,8 +372,8 @@ void ent_ring_events(Cpu *c) {
         if (enter[i].kind == 1) entered(enter[i].actor, enter[i].gen, enter[i].has_pair, enter[i].owner, enter[i].id, enter[i].is_copy);
         else if (enter[i].kind == 3) { }
         else if (enter[i].made_here && me && ctn_alive_as(enter[i].actor, enter[i].gen) && !ent_by_actor(enter[i].actor)) {
-            Ent *e = ent_new((Eid){me, ent_mint_serial()});
-            if (e) ent_bind(e, enter[i].actor), e->owner = me, e->epoch = 1, e->mir_known = 1, enter[i].kind = 3, enter[i].answered = 0;
+            Ent *e = ent_new_mine(enter[i].actor);
+            if (e) enter[i].kind = 3, enter[i].answered = 0;
             if (e) continue;   // (kept one more tick: the mirror frees its row for it)
         }
         enter[i].actor = 0;
@@ -383,10 +383,8 @@ void ent_ring_events(Cpu *c) {
         case EV_CREATED: {
             if (!me || !ctn_alive_as(ev.actor, ev.gen) || ent_by_actor(ev.actor)) break;
             if (ev.decision == DEC_ASK_MIRROR) { enter_ask(ev.actor, 2); break; }
-            Ent *e = ent_new((Eid){me, ent_mint_serial()});
+            Ent *e = ent_new_mine(ev.actor);
             if (!e) break;
-            ent_bind(e, ev.actor);
-            e->owner = me, e->epoch = 1, e->mir_known = 1;
             if (ev.decision == DEC_MINT_PREVIEW) e->flags |= ENT_PREVIEW, e->batch = ev.batch, e->holo_seen = 0, e->preview_ms = now;
             enter_ask(ev.actor, 3);   // (the mirror may have taken it as an object in the frame before: it forgets it)
             if (ctn_part_green(ev.actor)) e->flags |= ENT_GREEN;

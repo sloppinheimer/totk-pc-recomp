@@ -179,6 +179,7 @@ Ent *ent_by_id(Eid id);
 int ent_is_loose(uint64_t a, char nm[48], float p[3]);   // a Zonai device that is no entity, its name and place
 Ent *ent_by_actor(uint64_t actor);         // checked against gen
 Ent *ent_new(Eid id);                      // NULL: the table is full (counted, logged)
+Ent *ent_new_mine(uint64_t actor);         // one this game made: a new id, bound, its own at epoch 1, no mirror to ask; NULL: full
 void ent_drop(Ent *e);
 void ent_bind(Ent *e, uint64_t actor);     // takes the actor: gen, name, the actor hash
 void ent_unbind(Ent *e);

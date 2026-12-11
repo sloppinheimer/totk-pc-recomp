@@ -135,6 +135,11 @@ Ent *ent_new(Eid id) {
     ent_full("entity");
     return NULL;
 }
+Ent *ent_new_mine(uint64_t actor) {
+    Ent *e = ent_new((Eid){coop_ctr_me(), ent_mint_serial()});
+    if (e) ent_bind(e, actor), e->owner = coop_ctr_me(), e->epoch = 1, e->mir_known = 1;
+    return e;
+}
 void ent_unbind(Ent *e) {
     if (e->actor) hash_del(by_actor, actor_hash(e->actor), ent_i(e));
     e->actor = 0, e->gen = 0, e->main_body = 0;
