@@ -44,6 +44,6 @@ Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $own = $LASTEXITCODE
 . (Join-Path $PSScriptRoot 'pair_verdict.ps1')
 $cv = Get-CheckVerdict @(Get-Content (Join-Path $keepAbs 'run.txt'))
-@($cv.Line) + @($cv.Fails | ForEach-Object { "  $_" }) | Tee-Object -FilePath (Join-Path $keepAbs 'check.txt') -Append
+$v = @($cv.Line) + @($cv.Fails | ForEach-Object { "  $_" }); $v; $v | Out-File -Encoding utf8 -Append (Join-Path $keepAbs 'check.txt')   # (Tee-Object -Append writes UTF-16 in Windows PowerShell)
 if ($cv.Word -eq 'FAIL') { exit 1 }
 exit $own

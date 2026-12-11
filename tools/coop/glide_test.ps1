@@ -29,23 +29,23 @@ New-Item -ItemType Directory -Force $keepAbs | Out-Null
 foreach ($d in $ADir, $BDir) { Remove-Item (Join-Path $root "$d\logs\totk.log") -ErrorAction SilentlyContinue }
 $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pair.ps1'), '-Seconds', "$Seconds", '-Profile', 'build\profile-v143-camp',
         '-ScriptA', 'tools\coop\glide_a.txt', '-ScriptB', 'tools\coop\glide_b.txt', '-EnvA', $envA, '-EnvB', $envB, '-ADir', $ADir, '-BDir', $BDir,
-        '-Port', "$Port", '-Row', "$Row", '-ShotsB', 'w36-52:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall', '-RunId', $Keep, '-FallGuard', $FallGuard)
+        '-Port', "$Port", '-Row', "$Row", '-ShotsB', 'w36-52:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall', '-RunId', $Keep, '-LedgerName', $Claim, '-FallGuard', $FallGuard)
 if ($Tag) { $rp += @('-Tag', $Tag) }
 # (-FallGuard B: run_pair.ps1's fall guard for B's Link alone, A's glides down from 200 m on purpose)
-try { powershell @rp | Out-File (Join-Path $keepAbs 'run.txt'); $rc = $LASTEXITCODE
+try { powershell @rp | Out-File -Encoding utf8 (Join-Path $keepAbs 'run.txt'); $rc = $LASTEXITCODE
 } finally { if ($slot) { Release-Slot -Name $Claim } }
 # (a guard of run_pair.ps1 stopped the run, 10 to 19: void, already logged to the run ledger; nothing to judge)
 if ($rc -ge 10 -and $rc -le 19) { Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $rc }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $ck = @((Join-Path $keepAbs 'A.log'), (Join-Path $keepAbs 'B.log'))
-& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'glide_check.py') @ck | Tee-Object (Join-Path $keepAbs 'check.txt')
+& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'glide_check.py') @ck |
+    Tee-Object -Variable ownOut | Out-Host; $own = $LASTEXITCODE; $ownOut | Out-File -Encoding utf8 (Join-Path $keepAbs 'check.txt')
 # (check.py's verdict in run_pair.ps1's output, run.txt: this test's own check judges its feature, check.py every copy
 # in the same run. Before, only the guards' codes were read from run_pair.ps1 and the verdict was check.txt's alone:
 # build\gleeok-on3's gleeok_check.py said PASS while check.py there failed the Gleeok copy's stutter; research enemy R77 2)
-$own = $LASTEXITCODE
 . (Join-Path $PSScriptRoot 'pair_verdict.ps1')
 $cv = Get-CheckVerdict @(Get-Content (Join-Path $keepAbs 'run.txt'))
-@($cv.Line) + @($cv.Fails | ForEach-Object { "  $_" }) | Tee-Object -FilePath (Join-Path $keepAbs 'check.txt') -Append
+$v = @($cv.Line) + @($cv.Fails | ForEach-Object { "  $_" }); $v; $v | Out-File -Encoding utf8 -Append (Join-Path $keepAbs 'check.txt')   # (Tee-Object -Append writes UTF-16 in Windows PowerShell)
 if ($cv.Word -eq 'FAIL') { exit 1 }
 exit $own
