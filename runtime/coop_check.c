@@ -805,10 +805,8 @@ static int rider_json(char *out, int cap, const char *who, uint64_t actor, uint6
     float pose[7], p[3];
     if (!m || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return 0;
     en_pose_of(mount, pose);
-    float x = pose[3], y = pose[4], z = pose[5], w = pose[6], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};
-    // (R^T d, R the mount's turn as its quaternion)
-    float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
-                  2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
+    float d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]}, R[9];
+    coop_rot_of_quat(pose + 3, R);   // (R^T d, R the mount's turn as its quaternion)
     float l[3];
     for (int r = 0; r < 3; r++) l[r] = R[0 * 3 + r] * d[0] + R[1 * 3 + r] * d[1] + R[2 * 3 + r] * d[2];
     for (int k = 0; k < 3; k++) if (!isfinite(l[k]) || fabsf(l[k]) > 1e4f) return 0;

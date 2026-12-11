@@ -20,6 +20,7 @@
 #include "coop_standin_pose.h"
 #include "coop_world.h"
 #include "coop_pose_codec.h"
+#include "coop_math.h"
 
 // ---- body poses: each player's body pose goes to the others as a POSE packet and is put on
 // their copy of that player's Link right after main+0x283c750 (the world-matrix writer); that copy gets no input
@@ -197,8 +198,8 @@ static int pose_put_delayed(int id, uint64_t pose, uint64_t skel) {
         float x = out.q[i][0], y = out.q[i][1], z = out.q[i][2], w = out.q[i][3];
         if (!pose) {   // a local record (0x60): scale +0x10, the rotation's columns at +0x20 / +0x30 / +0x40, translation +0x50
             float *rec = (float *)(uintptr_t)(arr + (uint64_t)i * 0x60);
-            float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z),
-                          2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
+            float R[9];
+            coop_rot_of_quat(out.q[i], R);
             for (int k = 0; k < 3; k++) rec[4 + k] = out.sc[i][k], rec[20 + k] = out.t[i][k];
             for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) rec[8 + c * 4 + k] = R[k * 3 + c];
             uint32_t w0;   // (word 0's bits of what the build leaves out, the turn and place, or the scale: cleared as the game clears them
