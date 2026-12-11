@@ -31,6 +31,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import record
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'build' / 'status'
 GAPS = 'docs/coop/PLAN.md'
@@ -542,7 +544,8 @@ def found_runs(t0, plans):
 
 
 def ledger_since(t0):
-    f = ROOT / 'build' / 'run-ledger.csv'
+    main = record.main_checkout()
+    f = (Path(main) if main else ROOT) / 'build' / 'run-ledger.csv'   # (the one ledger, the main checkout's, from a worktree too)
     return [ln.strip() for ln in (f.read_text(encoding='utf8', errors='replace').splitlines() if f.exists() else [])[1:] if re.match(r'20\d\d-', ln) and stamp(ln[:19]) > t0]
 
 

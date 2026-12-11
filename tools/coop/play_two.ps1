@@ -64,7 +64,7 @@ Set-GameLinks $a $b
 
 # (a game that never reaches the world writes no audit: an older run's must not stand in for it)
 foreach ($d in $a, $b) {
-    Remove-Item -Force (Join-Path $d 'logs\audit.jsonl'), (Join-Path $d 'logs\check.jsonl'), (Join-Path $d 'logs\motion.jsonl'), (Join-Path $d 'logs\mark-*.png') -ErrorAction SilentlyContinue
+    Remove-Item -Force (Join-Path $d 'logs\audit.jsonl'), (Join-Path $d 'logs\check.jsonl'), (Join-Path $d 'logs\motion.jsonl'), (Join-Path $d 'logs\follow.jsonl'), (Join-Path $d 'logs\mark-*.png') -ErrorAction SilentlyContinue
 }
 # The session record (runtime\coop_ent_log.c) is on with TOTK_COOP_DEBUG=1, which this script sets; the drive's line for every frame it writes a copy is
 # asked for here, for every session: about 0.4 KB a frame for each copy that moves, none for one at rest.

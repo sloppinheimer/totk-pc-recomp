@@ -138,10 +138,10 @@ while (-not $NoGuards -and (Test-Path $bl) -and ((Get-Date) - (Get-Item $bl).Las
     Start-Sleep 5
 }
 # The setup guard: no pair starts from a game folder without its RomFS patches (the stand-in's PlayerPuppet pack among
-# them, made by tools\make_puppet_pack.py after tools\make_romfs_patches.py). A worktree's build\v143 without them ran
+# them, made by tools\coop\make_puppet_pack.py after tools\make_romfs_patches.py). A worktree's build\v143 without them ran
 # a day of runs on stand-ins not made from the pack (the lead, 2026-11-23). Exit 16, logged void (path).
 if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Actor\PlayerPuppet.pack.zs'))) {
-    $note = "$src has no romfs-patches\Pack\Actor\PlayerPuppet.pack.zs: run tools\make_romfs_patches.py and tools\make_puppet_pack.py (or copy the main checkout's build\v143\romfs-patches)"
+    $note = "$src has no romfs-patches\Pack\Actor\PlayerPuppet.pack.zs: run tools\make_romfs_patches.py and tools\coop\make_puppet_pack.py (or copy the main checkout's build\v143\romfs-patches)"
     "GUARD: path: $note; no pair started (exit 16)"
     Write-Void path $note
     exit 16
