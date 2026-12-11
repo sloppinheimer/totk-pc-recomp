@@ -58,6 +58,7 @@
 #include "coop_spawn.h"
 #include "coop_world.h"
 #include "coop_sess.h"
+#include "coop_enemy_held.h"
 
 
 // ---- The audit ---------------------------------------------------------------------------------------------------------

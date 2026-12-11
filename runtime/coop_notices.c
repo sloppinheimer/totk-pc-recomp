@@ -59,6 +59,7 @@
 #include "coop_enemy_copy.h"
 #include "coop_sess.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 
 int coop_notices_on(void) {

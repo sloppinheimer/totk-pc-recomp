@@ -72,6 +72,7 @@
 #include "coop_spawn_sync.h"
 #include "coop_standin_anim.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 #define CHECK_FAR 120.f    // the once-a-second line: actors within this of a Link (horizontal)
 #define CHECK_NEAR 40.f    // the per-frame line

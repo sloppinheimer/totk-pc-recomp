@@ -34,6 +34,7 @@
 #include "coop_sage.h"
 #include "coop_sess.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 
 // An actor's reference object (+0x40 the actor), from a pointer in the actor's first 0x1000 bytes: what a hit record

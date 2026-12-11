@@ -70,19 +70,9 @@ int en_two_ppos_hook(Cpu *c);
 int en_two_campos_hook(Cpu *c);
 int en_two_camdir_hook(Cpu *c);
 // (its enemy's from now, not from the held set's next rebuild: a copy's
-void en_held_add(uint64_t actor, uint64_t holder);
-void en_held_keep_blocks(uint64_t construct);
-int coop_enemy_in_hand(uint64_t actor, uint64_t enemy);
 // The record: where a shot projectile is 1, 10, 30 and 60 frames after its shoot, in the game that shot it and on a copy
 // (the first 24 shots of each kind), so the two games' flights can be laid side by side.
-uint64_t coop_enemy_holder(uint64_t actor);
-uint64_t coop_enemy_block_holder(uint64_t actor);
 // (what an enemy has fused is its enemy's while it is: below)
-int coop_enemy_holds(uint64_t actor);
-int coop_enemy_young_near(const float p[3], float m);
-int coop_test_name_match(const char *nm, const char *pat, size_t n);
-uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);
-int coop_enemy_list_named(const char *prefix, uint64_t *out, int max);
 void en_dp_owner(Cpu *c);
 extern __thread uint64_t tl_ev_actor;
 int en_event_refuse(Cpu *c, uint64_t off);
@@ -108,6 +98,7 @@ int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);
 // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
 uint64_t coop_enemy_hand_holder(uint64_t actor);
 
+uint64_t en_equip_held(uint64_t eu, int s);   // the actor an equipment slot holds, 0 none
 extern __thread int en_equip_by_sync;   // the enemy sync replays a draw or put-away now
 
 #ifdef __cplusplus

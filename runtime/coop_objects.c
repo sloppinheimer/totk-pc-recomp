@@ -61,6 +61,7 @@
 #include "coop_world.h"
 
 #include "coop_players_int.h"
+#include "coop_enemy_held.h"
 
 // The other player's stand-in is TotK Online's kind (read for behaviour only), an actor of its own, PlayerPuppet
 // (tools/coop/make_puppet_pack.py: Link's model, animations, equipment user and body, no Player component, so nothing

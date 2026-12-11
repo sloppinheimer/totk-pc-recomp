@@ -8,7 +8,7 @@
 // rider after a hand-over, and each game showed another vehicle.
 //
 // The rule: what an enemy drives is its enemy's. Both games put the vehicle's parts in the enemy-held set
-// (coop_enemy_copy.c en_held_add), so the object sync neither sends them nor takes reports for them. The enemy's owner
+// (coop_enemy_held.c en_held_add), so the object sync neither sends them nor takes reports for them. The enemy's owner
 // states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY) every other frame; the other game
 // moves its own build's root (the ridable) toward its owner's place each tick by speed, from its copy of the enemy, and
 // its glue carries the rest (coop_enemy_carry_tick), so the vehicle stays under the rider through every hand-over (the
@@ -38,6 +38,7 @@
 #include "coop_enemy_copy.h"
 #include "coop_players.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 // A part's key, the same in both games: its placement hash, folded, for a placed part (a Yiga vehicle's parts are placed
 // in the map with their glue, the same in both games: research enemy/gaps/R61), else its world key. The world key alone

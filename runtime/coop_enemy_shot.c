@@ -47,6 +47,7 @@
 #include "coop_game.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
+#include "coop_enemy_held.h"
 
 #define Q_SZ 0x1980
 static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
@@ -3007,7 +3008,7 @@ int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
 // construct makes each call as its AI asked and sends it with its arguments (ENM_FLUXSHOT, reliable), and each copy
 // makes the same call on its own component before its calc, in order: its own blocks fly from its own body at the
 // owner's target. A copy's own call is refused (its nodes do not run; counted). Before each call, the owner's and the
-// replay, the construct's blocks are held (coop_enemy_copy.c en_held_keep_blocks), so a block's blow is its
+// replay, the construct's blocks are held (coop_enemy_held.c en_held_keep_blocks), so a block's blow is its
 // construct's to the contact rules. Refused on a copy: no block-master component here, a slot list that is empty, or,
 // for a single shot, no slot of the shot's id in its list (the id from the table main+0x2d08b6c, as main+0x1c3b584
 // looks it up); or the call came more than 4 s ago. Taken only from the construct's owner (README rule 7), and only with
@@ -3160,7 +3161,7 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 #define FX_REFILL 0x1c3cb04
 #define FX_REFILL_MAX 600
 // The refill puts blocks into the construct's slots and launches none: the slots' blocks are the construct's to the
-// contact rules at each rebuild of the held set (coop_enemy_copy.c held_rebuild, held_blocks), and the 3 s keep that
+// contact rules at each rebuild of the held set (coop_enemy_held.c held_rebuild, held_blocks), and the 3 s keep that
 // precedes each replayed call (en_held_keep_blocks) is for a block that leaves its slot within the rebuild's quarter
 // second [read]. So no keep is needed before each refill step; one is made as a refill ends, so the blocks it put in
 // are the construct's at once rather than at the next rebuild.

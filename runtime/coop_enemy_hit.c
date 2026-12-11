@@ -39,6 +39,7 @@
 #include "coop_net.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
+#include "coop_enemy_held.h"
 
 #define FN_RAG_RECOVER 0x1bdf2b4    // (ragdoll component): the recovery start, facts/enemies.md 8
 #define FN_RAG_STATE 0x1bdc9a0      // (ragdoll component, state): writes the state; the Recover module's end writes 0

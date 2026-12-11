@@ -57,6 +57,7 @@
 #include "coop_watch_win.h"
 #include "coop_world.h"
 #include "coop_blast.h"
+#include "coop_enemy_held.h"
 
 // ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
 // An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,

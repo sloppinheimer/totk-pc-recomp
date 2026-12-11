@@ -60,6 +60,7 @@
 #include "coop_world.h"
 
 #include "coop_players_int.h"
+#include "coop_enemy_held.h"
 
 // An actor's Lumbered component: the entry of its component table with that class's vtable, 0 none; the entry's place is
 // the same for every actor, so it is looked for once.

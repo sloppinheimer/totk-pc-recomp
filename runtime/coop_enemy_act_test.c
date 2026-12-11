@@ -25,6 +25,7 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 // ---- TOTK_COOP_TEST_VERB=<from s>,<to s>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>] (a test, the enemy survey's
 // forced moves, tools/coop/survey.ps1 -Cases). From world second <from> to <to>, every <period>, each enemy this

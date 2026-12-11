@@ -38,6 +38,7 @@
 #include "coop_notices.h"
 #include "coop_players.h"
 #include "coop_hostworld.h"
+#include "coop_enemy_held.h"
 
 // ---- the game (D 1.2, 1.3) ---------------------------------------------------------------------------------------
 #define FN_DRIVER 0x2dd070        // (system, cell context, step record): every live cell's step, then every cell's spread

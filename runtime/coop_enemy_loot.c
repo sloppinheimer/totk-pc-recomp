@@ -56,6 +56,7 @@
 #include "coop_players.h"
 #include "coop_star.h"
 #include "coop_world.h"
+#include "coop_enemy_held.h"
 
 void rt_dispatch(Cpu *c);
 
