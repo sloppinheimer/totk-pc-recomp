@@ -2,7 +2,7 @@
 height over E near h (research enemy R76 point 1: the Lizalfos' picks need |h| over 5 or under 5, the Horriblin's spin
 within 1). Every point is a floor a Link stood still on in some run record (tools/coop/tour_precheck.py floors), and
 held: 3 or more such floors within 1.5 m of it at its height, so a Link put there lands on ground and a short push does
-not drop it. E has no placed enemy within 50 m and no boss within 300 m (the arenas' rules, tour_precheck.py ARENAS);
+not drop it. E has no placed enemy within tour_precheck.py ARENA_CLEAR (100 m) and no boss within 300 m (the arenas' rules, tour_precheck.py ARENAS);
 S_B is a second held floor 0.8 to 2.5 m from S_A at its height. Prints the best few by support, with the record each
 point came from.
     python tools/coop/height_stands.py 8 [-8 ...]    (uses the main checkout's build/tour_precheck_floors2.json and
@@ -77,7 +77,7 @@ def main():
         for e in pts:
             if held(e) < HOLD_N or e[1] < -150 and h == 0:
                 continue
-            if any(math.dist((q[0], q[1], q[2]), e[:3]) < 50 for q in near(bg, e, 50, 50.0)):
+            if any(math.dist((q[0], q[1], q[2]), e[:3]) < tp.ARENA_CLEAR for q in near(bg, e, tp.ARENA_CLEAR, 50.0)):
                 continue
             if any(tp.BOSS.match(q[3]) for q in near(bg, e, tp.BOSS_REACH, 50.0)):
                 continue

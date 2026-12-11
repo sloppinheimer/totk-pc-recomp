@@ -24,7 +24,7 @@ def rows(path, has=None, prefix=None, keep=None, encoding='utf-8'):
                 continue
 
 
-# A game's frame-time line (coop_perf.c, every 10 s): group 1 the frames counted, group 2 their mean in ms.
+# A game's frame-time line (coop_ent_log.c, every 10 s): group 1 the frames counted, group 2 their mean in ms.
 PERF = re.compile(r'coop: perf: (\d+) frames in 10 s: mean ([\d.]+) ms')
 
 
