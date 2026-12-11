@@ -163,10 +163,6 @@ static const char *const *gait_names(int kind, const char *nm, int *n) {
     return NULL;
 }
 #undef GN
-static uint64_t asbb_of(uint64_t actor) {
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
-    return g ? coop_rd_ptr(g + 0x40) : 0;
-}
 // A guest call with a float in s0 and the float result read from s0 (the vector registers are put back).
 static uint64_t call_fv(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, float s0_in, float *s0_out) {
     __uint128_t v0 = c->v[0];
@@ -182,7 +178,7 @@ static uint64_t call_fv(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, float s0_
 static int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]) {
     int n = 0;
     const char *const *names = gait_names(coop_mount_kind(nm), nm, &n);
-    uint64_t b = names ? asbb_of(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0, get_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x178) : 0;
+    uint64_t b = names ? coop_anim_bb(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0, get_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x178) : 0;
     if (!fn) return 0;
     for (int k = 0; k < n && k < GAIT_N; k++) {
         static __thread const char *p;
@@ -1060,7 +1056,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     int16_t ei = atomic_load(&cell->en);
     int kind = ei >= 0 ? en_tab[ei].kind : 0;
     if (!kind_is_mount(kind)) return;
-    uint64_t b = asbb_of(actor);
+    uint64_t b = coop_anim_bb(actor);
     int n = 0;
     char nm[48];
     const char *const *names = gait_names(kind, coop_actor_name(actor, nm, sizeof nm), &n);

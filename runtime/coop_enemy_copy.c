@@ -198,7 +198,6 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
 }
 
 // ---- The animation player of an actor ---------------------------------------------------------------------------------
-static uint64_t anim_g(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x40) + 0x18) + 0x18); }
 static int anim_count(uint64_t g) {
     int32_t n = 0;
     return g && coop_rd(g + 0x18, &n, 4) && n > 0 ? (n > EN_SLOT_N ? EN_SLOT_N : n) : 0;
@@ -207,7 +206,7 @@ static uint64_t anim_slot(uint64_t g, int i) { return coop_rd_ptr(coop_rd_ptr(g 
 // (the frame record's "ct", coop_check.c: a copy's AS_update count, G+0xd8 (every run, ours too: clip_drive), slot 0's
 // rate, S+0xd0, as its last catch-up left it, and G+0x126; 0 none)
 int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate, uint8_t *g126) {
-    uint64_t g = anim_g(a), s = g ? anim_slot(g, 0) : 0, v = 0;
+    uint64_t g = coop_anim_player(a), s = g ? anim_slot(g, 0) : 0, v = 0;
     *d8 = 0, *rate = -1, *g126 = 0;
     if (!g || !coop_rd(g + 0xd8, &v, 8)) return 0;
     coop_rd(g + 0x126, g126, 1);   // (bits 1 and 2: AS_update returns at once: clip_drive)
@@ -291,7 +290,7 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
 // does not look at [read: its material loop, main+0x441f74]; the byte picks the list the cheap step steps (main+0x3486c8), and
 // is given as the animation is made (main+0x7f3610). 0: none, or none its own step moves.
 uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops) {
-    uint64_t g = anim_g(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
+    uint64_t g = coop_anim_player(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
     uint32_t n = 0;
     if (!arr || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -319,7 +318,7 @@ static float node_wrap(float t, float len, int loops) {
 // the speed, +0x14 the length); 0 when the slot has no active node or more than one, a cross-fade's: coop_enemy_fx.c
 // copy_as_make, "A command's last frames")
 float en_slot_clip_len(uint64_t actor, int slot) {
-    uint64_t g = anim_g(actor), arr = 0;
+    uint64_t g = coop_anim_player(actor), arr = 0;
     uint32_t n = node_list(g, &arr);
     float len = 0;
     int found = 0;
@@ -611,7 +610,7 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     return 1;
 }
 static void slots_read(uint64_t actor, EnState *st, int learn) {
-    uint64_t g = anim_g(actor);
+    uint64_t g = coop_anim_player(actor);
     int n = anim_count(g);
     st->nslot = (uint8_t)n;
     for (int i = 0; i < n; i++) {
@@ -870,7 +869,7 @@ static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[E
 // and visible byte (B.34: +0x570 + slot * 0x100 + 0xf4; -1 for a slot that holds nothing). The same reads as
 // slots_read, equip_read and equip_read_more, without telling other games any name. Returns the slot count.
 int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]) {
-    uint64_t g = anim_g(actor);
+    uint64_t g = coop_anim_player(actor);
     int n = anim_count(g);
     for (int i = 0; i < EN_SLOT_N; i++) {
         cmd[i][0] = 0, clock[i] = 0;
@@ -1049,14 +1048,10 @@ static void form_take(Cpu *c, uint64_t actor, EnCell *m, int before) {
 static int gear_family(const char *name) {
     return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11) || !strncmp(name, "Animal_", 7) || !strncmp(name, "GameRomHorse", 12);
 }
-static uint64_t anim_bb(uint64_t actor) {
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
-    return g ? coop_rd_ptr(g + 0x40) : 0;
-}
 // (the owner, phase 0)
 static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     s->gon = 0, s->qev = 0;
-    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = anim_bb(actor);
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = coop_anim_bb(actor);
     if (!gear_family(name) || !q || !b) return;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
     if (!get_i || !get_f) return;
@@ -1100,7 +1095,7 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
 // reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. From phase 0 only
 // (coop_check.c coop_check_gait0): the reads are calls through the actor's blackboard.
 int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
-    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = q ? anim_bb(actor) : 0;
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = q ? coop_anim_bb(actor) : 0;
     if (!q || !b) return 0;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
     uint8_t g = 0;
@@ -1121,7 +1116,7 @@ int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
 // (the copy, before its calc: every frame)
 static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (!m->show_gon) return;
-    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = anim_bb(actor);
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = coop_anim_bb(actor);
     if (!q || !b) return;
     uint64_t vt = coop_rd_ptr(b), set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0;
     if (!set_i || !set_f) return;
@@ -1205,7 +1200,7 @@ static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (
     uint64_t b = 0, get_f = 0, get_i = 0, get_b = 0;
     for (int i = 0, k = 0; i < AK_N && k < EN_AK_N; i++) {
         if (strncmp(name, ak_keys[i].prefix, strlen(ak_keys[i].prefix))) continue;
-        if (!b) { b = anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; get_i = vt ? coop_rd_ptr(vt + 0x168) : 0; get_b = vt ? coop_rd_ptr(vt + 0x178) : 0; if (!get_f || !get_i || !get_b) return; }
+        if (!b) { b = coop_anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; get_i = vt ? coop_rd_ptr(vt + 0x168) : 0; get_b = vt ? coop_rd_ptr(vt + 0x178) : 0; if (!get_f || !get_i || !get_b) return; }
         static __thread const char *nm;
         nm = ak_keys[i].key;
         float f;
@@ -1237,7 +1232,7 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
         float f = m->show_akv[kk];
         if (!(m->show_akm >> kk & 1) || !isfinite(f) || !(fabsf(f) < 1e6f)) continue;   // (another game's number: checked)
         if (!b) {
-            b = anim_bb(actor);
+            b = coop_anim_bb(actor);
             uint64_t vt = b ? coop_rd_ptr(b) : 0;
             set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0, set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, get_i = vt ? coop_rd_ptr(vt + 0x168) : 0;
             set_b = vt ? coop_rd_ptr(vt + 0xb0) : 0, get_b = vt ? coop_rd_ptr(vt + 0x178) : 0;
@@ -1275,7 +1270,7 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
 static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     uint8_t want = m->show_mv;
     if (!(want & 0x80) || m->mv_done == want) return;
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18), b = g ? coop_rd_ptr(g + 0x40) : 0;
+    uint64_t b = coop_anim_bb(actor);
     uint64_t set = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x30) : 0;
     if (!set) return;
     static __thread const char *nm;
@@ -4882,7 +4877,7 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
     memset(&n, 0, sizeof n);
     uint64_t comps = coop_actor_comps(actor), q = comps ? coop_rd_ptr(comps + 0x3e0) : 0, c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, rl = c88 ? coop_rd_ptr(c88 + 0x18) : 0;
     uint64_t cf8 = comps ? coop_rd_ptr(comps + 0xf8) : 0;
-    n.g = anim_g(actor), n.s0 = n.g ? anim_slot(n.g, 0) : 0, n.m = n.g ? coop_rd_ptr(n.g + 0x60) : 0, n.m18 = n.m ? coop_rd_ptr(n.m + 0x18) : 0;
+    n.g = coop_anim_player(actor), n.s0 = n.g ? anim_slot(n.g, 0) : 0, n.m = n.g ? coop_rd_ptr(n.g + 0x60) : 0, n.m18 = n.m ? coop_rd_ptr(n.m + 0x18) : 0;
     anim_cmd(n.s0, n.cmd, sizeof n.cmd);
     if (q) {
         coop_rd(q + 0x20, &n.q20, 4), coop_rd(q + 0x24, &n.q24, 4), coop_rd(q + 0x28, &n.q28, 4), coop_rd(q + 0x2c, &n.q2c, 4), coop_rd(q + 0x68, &n.q68, 4), coop_rd(q + 0x6c, &n.q6c, 4);
@@ -4991,7 +4986,7 @@ static void s0_clear(EnCell *m) { m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0
 typedef struct { uint32_t pcmd, key; uint16_t cseq; uint8_t pfr; float sclk[EN_SLOT_N]; } C0Carry;   // (slot 0's carry as the shown slots were taken: "A command of a frame"; and each slot's stated clock, show_ndc, for the fall test)
 static _Atomic uint32_t n_c0_carry, n_c0_play, n_c0_fail;   // (carries seen, played, plays that did not take)
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, int64_t sns, uint32_t frame, const C0Carry *c0) {
-    uint64_t g = anim_g(actor);
+    uint64_t g = coop_anim_player(actor);
     int n = anim_count(g);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     uint64_t d8w = 0;
@@ -5382,7 +5377,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
 // (ctx+0xa0 bit 10) is used up by the update of the frame it was set in (facts/enemies.md 5.2), so nothing is left of
 // it here.
 static void slots_release(uint64_t actor, EnCell *m) {
-    uint64_t g = anim_g(actor);
+    uint64_t g = coop_anim_player(actor);
     int n = anim_count(g);
     for (int i = 0; i < n && i < EN_SLOT_N; i++) {
         uint64_t s = anim_slot(g, i);
@@ -5503,7 +5498,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     // times a second for a copy whose every calc took the reduced body, by a path R33's walk did not find, so a call
     // of ours each frame stepped the clip twice in those frames and the copy ran ahead of its owner. Ours now only
     // fills a frame the game left without one.
-    uint64_t g0 = anim_g(actor), d80 = 0;
+    uint64_t g0 = coop_anim_player(actor), d80 = 0;
     int missed = 0;
     if (g0 && coop_rd(g0 + 0xd8, &d80, 8)) {
         if (!m->clip_have) m->clip_mark = d80;   // (the record line counts from here: not the seconds it was not a copy)
@@ -5562,7 +5557,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     }
     // The update, when it can be made: AS_update needs the player and a sane step, and returns at once when
     // G+0x126 & 6. The arm poll below does not depend on it: it reads the slots' hold events as they stand.
-    uint64_t comps = coop_actor_comps(actor), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(actor);
+    uint64_t comps = coop_actor_comps(actor), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = coop_anim_player(actor);
     uint8_t g126 = 0;
     uint32_t f5ac = 0;
     float dt = -1, rate = 0, step = -1;
@@ -5788,7 +5783,7 @@ static int pk_map_find(uint64_t S, int *slot) {   // (under pk_lk) the cell, -1 
 }
 static void pk_map_add(uint64_t actor, int cell) {   // (under pk_lk)
     uint32_t fr = coop_sess_frame_no();
-    uint64_t g = anim_g(actor);
+    uint64_t g = coop_anim_player(actor);
     int n = anim_count(g);
     for (int i = 0; i < n && i < EN_SLOT_N; i++) {
         uint64_t S = anim_slot(g, i);
@@ -5807,7 +5802,7 @@ static int pick_hook(Cpu *c) {
     if (deep) return 0;
     int slot = -1;
     if (actor && m && atomic_load_explicit(&m->actor, memory_order_relaxed) == actor) {   // (in the copy's pre-calc on this thread)
-        uint64_t g = anim_g(actor);
+        uint64_t g = coop_anim_player(actor);
         int n = anim_count(g);
         for (int i = 0; i < n && i < EN_SLOT_N && slot < 0; i++) if (anim_slot(g, i) == S) slot = i;
     }
@@ -6502,7 +6497,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             char pcmd[40] = "";
             int pcur = 0;
             float pclk = -1;
-            uint64_t psl = anim_slot(anim_g(actor), 0), pctx = psl ? anim_ctx(psl, &pcur) : 0;
+            uint64_t psl = anim_slot(coop_anim_player(actor), 0), pctx = psl ? anim_ctx(psl, &pcur) : 0;
             if (psl) anim_cmd(psl, pcmd, sizeof pcmd);
             if (pctx) coop_rd(pctx + 0x68, &pclk, 4);
             atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k)), m->eq_said &= (uint8_t)~(1u << k);
@@ -6762,7 +6757,7 @@ static void gmc_log(uint64_t actor, const char *role) {
     if (!read) want = cfg_get("TOTK_COOP_EN_TEST_GMC"), read = 1;
     char nm[48] = "", cmd[40] = "";
     if (!want || strncmp(coop_actor_name(actor, nm, sizeof nm), want, strlen(want))) return;
-    anim_cmd(anim_slot(anim_g(actor), 0), cmd, sizeof cmd);
+    anim_cmd(anim_slot(coop_anim_player(actor), 0), cmd, sizeof cmd);
     uint32_t h = coop_fnv_name(cmd), frame = coop_sess_frame_no();
     int k = -1;
     for (int i = 0; i < 8; i++) if (t[i].a == actor) k = i;
@@ -7582,7 +7577,7 @@ void en_copy_phase0(Cpu *c) {
                 // The owner's animation once a second, as the copy's line below gives it (the tester's Lynel play on
                 // 0c71f55f: an owner after a take-over stood with its clip clock running on, which no line of an owner
                 // showed). check.py reads "AS_update runs 0" of an enemy near a Link as a FAIL, in either role.
-                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = coop_main_body(a);
+                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = coop_anim_player(a), d8 = 0, body = coop_main_body(a);
                 uint64_t gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
                 uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0), ours = atomic_exchange(&m->clip_ours, 0), red = atomic_exchange(&m->clip_red, 0), maskc = atomic_exchange(&m->clip_maskc, 0);
                 atomic_store(&m->clip_polls, 0), atomic_store(&m->clip_seen_c, 0);
@@ -7613,7 +7608,7 @@ void en_copy_phase0(Cpu *c) {
             // (ten samples a second; every frame while it moves faster than 4 m/s, so the report can place a fast enemy)
             if (coop_debug() && (now - e->log_ns >= SEC / 10 || s->s.vel[0] * s->s.vel[0] + s->s.vel[1] * s->s.vel[1] + s->s.vel[2] * s->s.vel[2] > 16.f)) {
                 char cmd[40] = "";
-                anim_cmd(anim_slot(anim_g(e->actor), 0), cmd, sizeof cmd);
+                anim_cmd(anim_slot(coop_anim_player(e->actor), 0), cmd, sizeof cmd);
                 e->log_ns = now;
                 rt_log("coop: en: pos: %lld %016llx o %.3f %.3f %.3f %.4f %.4f %.4f %.4f %s %.2f hp %d", (long long)stamp, (unsigned long long)e->id.a, s->s.pos[0], s->s.pos[1], s->s.pos[2],
                        s->s.quat[0], s->s.quat[1], s->s.quat[2], s->s.quat[3], cmd[0] ? cmd : "-", s->nslot ? s->sl[0].c[s->sl[0].cur].clock : 0.f, s->hp);
@@ -7989,9 +7984,9 @@ void en_copy_phase0(Cpu *c) {
         if (e->kind == KIND_HORSE && coop_debug()) slot_empty_say(e->actor, e->id, e->cell);   // (record: research animals/ridden-horse-slot.md)
         if (coop_debug() && (now - e->log_ns >= SEC / 10 || sl->s.vel[0] * sl->s.vel[0] + sl->s.vel[1] * sl->s.vel[1] + sl->s.vel[2] * sl->s.vel[2] > 16.f)) {
             char cmd[40] = "";
-            anim_cmd(anim_slot(anim_g(e->actor), 0), cmd, sizeof cmd);
+            anim_cmd(anim_slot(coop_anim_player(e->actor), 0), cmd, sizeof cmd);
             int cur = 0;
-            uint64_t ctx = anim_ctx(anim_slot(anim_g(e->actor), 0), &cur);
+            uint64_t ctx = anim_ctx(anim_slot(coop_anim_player(e->actor), 0), &cur);
             float clock = 0, p[3] = {0};
             if (ctx) coop_rd(ctx + 0x68, &clock, 4);
             coop_rd(e->actor + COOP_ACTOR_POS, p, 12);
@@ -8027,7 +8022,7 @@ void en_copy_phase0(Cpu *c) {
                            (unsigned long long)e->id.a, gs.rgear, m->gear_wrote_rg, gs.stx, m->gear_wrote_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1], m->show_stx);   // (type/gear)
             }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
-                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
+                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = coop_anim_player(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
                 float g11c = -1, ac98 = -1;
                 uint32_t a3fc = 0, g124 = 0, l84 = 0;

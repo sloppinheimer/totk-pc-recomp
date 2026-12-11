@@ -474,7 +474,7 @@ int ew_as_code(uint64_t me) {
     uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
     if (!pc || coop_rd_ptr(pc + 0x18) != me) return 0;   // (the component names its actor at +0x18)
     int32_t idx = -1, n = 0;
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18);
+    uint64_t g = coop_anim_player(me);
     if (!g || !coop_rd(pc + 0xb68, &idx, 4) || !coop_rd(g + 0x18, &n, 4) || idx < 0 || idx >= n || n > 100000) return 0;
     uint64_t e = coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)idx * 0x48), np = e ? coop_rd_ptr(e + 0x10) : 0;
     char nm[16] = "";

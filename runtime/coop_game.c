@@ -510,7 +510,7 @@ int coop_shooter_row_index(uint64_t sh, uint32_t key) {
 int coop_as_command_name(uint64_t me, char *out, int n) {
     uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
     int32_t idx = -1, cnt = 0;
-    uint64_t g = comps ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18) : 0;
+    uint64_t g = coop_anim_player(me);
     out[0] = 0;
     if (!pc || coop_rd_ptr(pc + 0x18) != me || !g || !coop_rd(pc + 0xb68, &idx, 4) || !coop_rd(g + 0x18, &cnt, 4) || idx < 0 || idx >= cnt || cnt > 100000) return 0;
     uint64_t e = coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)idx * 0x48), np = e ? coop_rd_ptr(e + 0x10) : 0;

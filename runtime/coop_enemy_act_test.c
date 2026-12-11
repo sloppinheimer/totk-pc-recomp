@@ -1275,7 +1275,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     }
     {   // (slot 0's AS command, in both games)
         char cmd[40] = "";
-        uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
+        uint64_t g = coop_anim_player(actor);
         uint64_t s0 = g ? coop_rd_ptr(coop_rd_ptr(g + 0x20)) : 0, p = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
         if (p && coop_rd(p, cmd, sizeof cmd - 1)) { cmd[sizeof cmd - 1] = 0; for (char *q = cmd; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; } }
         else cmd[0] = 0;

@@ -263,7 +263,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             coop_guest_call(c, MOD_MAIN_BASE + FN_RAG_RECOVER, rag, 0, 0, 0);
             coop_guest_call(c, MOD_MAIN_BASE + FN_RAG_STATE, rag, 0, 0, 0);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-            uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
+            uint64_t g = coop_anim_player(actor);
             uint8_t gf = 0;
             if (g && coop_rd(g + 0x124, &gf, 1) && (gf & 0x20)) __atomic_fetch_and((uint8_t *)(uintptr_t)(g + 0x124), (uint8_t)~0x20, __ATOMIC_SEQ_CST);
             int32_t now_rs = -1;
