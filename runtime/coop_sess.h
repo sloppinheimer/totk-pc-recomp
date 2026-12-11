@@ -30,6 +30,7 @@ int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_
 // ---- declared here by their owner, coop_sess.c
 int64_t coop_test_script_us(int64_t w);
 uint32_t coop_sess_caps(void);
+uint32_t coop_sess_state_flags(void);   // the heartbeat's PAUSED and LOADING
 
 #ifdef __cplusplus
 }

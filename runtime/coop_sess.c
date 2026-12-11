@@ -306,6 +306,7 @@ int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_
 }
 
 // Which syncs this game runs, in its heartbeat's flags (S 13): two games that differ say so and neither syncs enemies.
+// Also PAUSED while the enemies' world stands (coop_enemy_world_stands), read at the heartbeat's send.
 uint32_t coop_sess_caps(void) {
     return COOP_CTR_HB_ENEMY | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | COOP_CTR_HB_ROLL | COOP_CTR_HB_SKY | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | COOP_CTR_HB_STAR |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
@@ -317,4 +318,9 @@ int coop_debug(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_DEBUG"); on = e && *e == '1'; }
     return on;
+}
+// The heartbeat's state flags (coop_ent.c coop_ent_net, once a frame): PAUSED while phase 0 has not run for 0.3 s,
+// LOADING through a load.
+uint32_t coop_sess_state_flags(void) {
+    return (coop_sess_paused() ? COOP_CTR_HB_PAUSED : 0) | (coop_sess_loading() ? COOP_CTR_HB_LOADING : 0);
 }

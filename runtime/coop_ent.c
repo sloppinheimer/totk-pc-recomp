@@ -649,8 +649,7 @@ static void ent_reader_open(void) {
 void coop_ent_net(void) {
     ent_reader_open();
     CoopCtrHb hb = {0};
-    if (coop_sess_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
-    if (coop_sess_loading()) hb.flags |= COOP_CTR_HB_LOADING;
+    hb.flags = coop_sess_state_flags();
     if (coop_relay_port()) hb.flags |= COOP_CTR_HB_HOST;
     if (ent_saved_told()) hb.flags |= COOP_CTR_HB_TOLD;
     coop_ctr_hb_set(&hb);

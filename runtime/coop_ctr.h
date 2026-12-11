@@ -22,7 +22,10 @@ typedef struct {
     uint8_t d[COOP_CTR_PAYLOAD];
 } CoopCtrMsg;
 
-// The heartbeat each game sends 30 times a second from the co-op poll, menus and loads included.
+// The heartbeat each game sends 30 times a second from the co-op poll, menus and loads included. Its flags: the game's
+// state (coop_sess_state_flags: PAUSED while phase 0 has not run for 0.3 s, LOADING), this game hosting and having told
+// its saved entities (coop_ent.c coop_ent_net), the syncs it runs (coop_sess_caps), and PAUSED also while its world
+// clock stood 0.3 s (coop_ctr.c heartbeat) or its enemies' world stands (coop_sess_caps). A reader asks coop_sess_peer.
 enum { COOP_CTR_HB_PAUSED = 1, COOP_CTR_HB_LOADING = 2, COOP_CTR_HB_ENEMY = 4, COOP_CTR_HB_ROLL = 8, COOP_CTR_HB_SKY = 16, COOP_CTR_HB_STORM = 32, COOP_CTR_HB_STAR = 64, COOP_CTR_HB_HOST = 128, COOP_CTR_HB_TOLD = 256 };   // ENEMY: it runs the enemy sync of coop_enemy.c; ROLL: it holds and announces its auto placement's members (coop_enemy_fx.c, the one roll); SKY: it holds and announces its sky drops (coop_roll.c, "The sky drops"); STORM: it holds its storm strikes for a lower-id roller and rolls for higher ones (coop_elem.c, "The storm rolled once"); STAR (64): the same for its shooting stars ("The shooting stars")
 #define COOP_CTR_HB_MAP_SHIFT 16   // the flags' bits 16 to 31: the map the game's Link is in (coop_notices.c coop_map_here)
 typedef struct {
@@ -30,7 +33,7 @@ typedef struct {
     int64_t world_us;    // this game's world clock
     uint64_t wall_ns;    // wall clock when sent (the receiver's clock offset)
     uint32_t t3_count;   // frames of the contraption pass (later phases)
-    uint32_t flags;      // COOP_CTR_HB_*: PAUSED is set here when the world clock stood 0.3 s; bits 16 to 31 (at
+    uint32_t flags;      // COOP_CTR_HB_* (their sources: above); bits 16 to 31 (at
                          // COOP_CTR_HB_MAP_SHIFT) the map the game's Link is in (coop_notices.c coop_map_here)
 } CoopCtrHb;
 
