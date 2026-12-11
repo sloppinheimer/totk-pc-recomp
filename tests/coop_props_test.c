@@ -23,7 +23,7 @@ int coop_net_remote(int id, NetState *s, uint64_t *age) { (void)id, (void)s; *ag
 static uint32_t coop_actor_id(uint64_t a) { (void)a; return 7; }
 static int prop_is(int e, uint64_t a) { return a && props[e].actor == a && props[e].gen == coop_actor_id(a); }
 static uint64_t coop_main_body(uint64_t a) { return a; }
-int coop_enemy_body_type(uint64_t b) { (void)b; return body; }
+int coop_body_type(uint64_t b) { (void)b; return body; }
 static int put_item(const char *n) { return !strncmp(n, "Item_", 5); }
 static int tree_whole(const char *n) { return !strncmp(n, "Obj_Tree", 8); }
 static int prop_skip_base(const char *n) { (void)n; return 0; }
