@@ -865,6 +865,8 @@ static void offer_to(En *e, int to, uint64_t now) {
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
 }
+// An offer of e taken back (it is this game's to run after all), said in the ownership log with why.
+static void offer_withdraw(En *e, const char *why) { e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", why); }
 static void unsynced_set(uint64_t hash, int why, int tell) {
     En *e = en_by_hash(hash);
     if (e && e->life == EN_UNSYNCED) return;
@@ -2081,19 +2083,19 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 // it (below), as a part's enemy's game does.
                 En *pl = !en_touched_here(e) ? rider_root(e) : NULL;
                 if (pl && pl->owner != me && owner_available(pl, me, now)) {
-                    if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a rider goes with its platform");
+                    if (e->offered && !e->offer_all) offer_withdraw(e, "a rider goes with its platform");
                     continue;
                 }
             }
             if (en_part_of(e, now) >= 0) {   // (a part: never offered by itself; the game that runs its enemy claims it, below)
-                if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a part goes with its enemy");
+                if (e->offered && !e->offer_all) offer_withdraw(e, "a part goes with its enemy");
                 continue;
             }
             if (r) {
                 e->notrun_ns = 0;
                 if (e->offered && !e->offer_all && !e->offer_to) e->offered = 0, en_log_own(e, "offer withdrawn", "this game runs it again");
                 if (e->offered && e->offer_to && now - e->offer_ns >= 2 * SEC)   // the nearer player's game did not take it: not asked again for 10 s
-                    e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
+                    e->no_offer_until_ns = now + 10 * SEC, offer_withdraw(e, "the nearer player's game did not take it");
                 if (!e->offered && an_rule(e) && an_still(e, now) && now - e->owner_ns >= HAND_HOLD * SEC && now >= e->no_offer_until_ns) {   // (an animal its game leaves still: "An animal goes to the nearer player's game")
                     float dm, db;
                     int to = an_nearer(e, AN_GAIN_M, &dm, &db);
@@ -2105,7 +2107,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0 && an_rule(e)) {   // (an animal this game no longer runs, its actor here: to a nearer player's game alone, or kept; above)
                 if (!e->notrun_ns) e->notrun_ns = now;
                 if (e->offered && e->offer_to && now - e->offer_ns >= 2 * SEC)
-                    e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
+                    e->no_offer_until_ns = now + 10 * SEC, offer_withdraw(e, "the nearer player's game did not take it");
                 if (e->offered && !e->offer_to && !e->offer_all) e->offered = 0, en_log_own(e, "offer withdrawn", "an animal goes to a nearer player's game alone");
                 // (and HAND_HOLD after a take, as the still offer above: two players circling it at the 6 m edge would pass
                 // it on at every crossing, up to the budget's 3 in 65 s; the lead's review of c3f385df4)
