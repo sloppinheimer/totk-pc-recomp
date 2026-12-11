@@ -336,7 +336,7 @@ typedef struct { uint64_t a[32]; int n; } Dummies;
 static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     (void)key;
     Dummies *d = arg;
-    if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && coop_actor_live(a)) d->a[d->n++] = a;
+    if (d->n < 32 && name && en_is_treant(name) && strstr(name, "_Dummy") && coop_actor_live(a)) d->a[d->n++] = a;
 }
 // TOTK_COOP_TEST_DUMMY_PROBE=1: once a second, each Evermean Dummy here and its Real (holder slot Real): their states
 // (+0x24) and sleep masks (+0x28), and this Link's distance. The written question (research enemy/gaps R80 2): in the
@@ -390,7 +390,7 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
 // [that this kept them asleep is inferred: the probe above was off]. So such a Dummy, and no other, is held out of that skip by
 // the hold lod_hold uses (bit LOD_HOLD_N + 3 of [comps+0xb0]+0x90, what main+0x4e6a4c and main+0x2b244fc set and clear [read]),
 // and its own graph wakes its Real; let go once the Real is awake or none runs elsewhere.
-// A tree whose Real is made and not yet in its holder's slot too (slot_real): the slot's link is taken in the tree's own calc
+// A tree whose Real is made and not yet in its holder's slot too: the slot's link is taken in the tree's own calc
 // [inferred], so one skipped from its make on knew of no Real and was never held. In build/run3-1201/Treant_D, game A, the tree
 // 131addad stood at 49 m in state 4 with "its Real 0" from 37539 on, its child made at 37539.59, and the Evermean made by name
 // beside it trembled in it for 42 s, until the slot had the child (log 17571).
@@ -488,7 +488,7 @@ static int treant_wanted(void) {
     uint64_t me = coop_ctr_me(), now = en_now();
     for (int i = 0; i < EN_N; i++) {
         const En *e = &en_tab[i];
-        if (!e->used || e->id.b != EN_RT || e->cell >= 0 || e->life != EN_LIVE || !e->owner || e->owner == me || !e->snap_w || strncmp(e->name, "Enemy_Treant", 12)) continue;
+        if (!e->used || e->id.b != EN_RT || e->cell >= 0 || e->life != EN_LIVE || !e->owner || e->owner == me || !e->snap_w || !en_is_treant(e->name)) continue;
         uint8_t sl = e->st[(e->snap_w - 1) % EN_SNAP_N].slp;
         if ((sl & 0x80) && !(sl & 1) && e->st_new_ns && now - e->st_new_ns < 3000000000ull) return 1;
     }

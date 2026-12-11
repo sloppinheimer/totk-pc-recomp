@@ -1537,7 +1537,7 @@ static int sw_seated(uint64_t me) {
     uint32_t id = ~0u, rid = 0;
     if (ref && coop_rd(R + 0x30, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     char nm[48];
-    return a && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaTentacle", 14);
+    return a && en_is_gloom_hand(coop_actor_name(a, nm, sizeof nm));
 }
 static void sw_seat_tick(uint64_t me) {
     if (sw_seated(me)) { sw_seat_frames++; if (++sw_seat_run > sw_seat_long) sw_seat_long = sw_seat_run; }
@@ -1552,7 +1552,7 @@ typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
     SwList *l = arg;
     char nm[48];
-    if (l->n < 8 && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaSwarm", 11)) l->a[l->n++] = a;
+    if (l->n < 8 && en_is_swarm(coop_actor_name(a, nm, sizeof nm))) l->a[l->n++] = a;
 }
 static void swarm_line(void) {
     SwList l = {0};

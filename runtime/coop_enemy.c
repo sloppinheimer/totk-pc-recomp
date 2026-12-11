@@ -1574,7 +1574,7 @@ static void handover(En *e, uint64_t now) {
         // (coop_enemy_swarm.c coop_swarm_held_phase0) is what is tested
         static int hon = -1, hfr, hmax = 1, hdone;
         if (hon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HOLD"); hon = v && sscanf(v, "%d,%d", &hfr, &hmax) >= 1; }
-        if (hon && hdone < hmax && !strncmp(e->name, "MiasmaSwarm", 11) && hand_n && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+        if (hon && hdone < hmax && en_is_swarm(e->name) && hand_n && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
             int held = coop_swarm_held_frames();
             if (held >= hfr) {
                 int to = hand_ids[0];
@@ -1759,7 +1759,7 @@ static void handover(En *e, uint64_t now) {
     if (lift_state_of(e->actor) > 0) return;
     // Nor a Gloom Hands swarm while one of its hands is in a hold: a hold torn across games
     // would leave its stand-in seated on a hand no game holds it with (coop_enemy_swarm.c).
-    if (!strncmp(e->name, "MiasmaSwarm", 11) && coop_swarm_holding()) return;
+    if (en_is_swarm(e->name) && coop_swarm_holding()) return;
     offer_to(e, to, now);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d%s)",
@@ -2047,7 +2047,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
             {   // (a Gloom swarm and its hands whose hand holds someone: kept through this game's stand, the hold pausing
                 // with its world, as a ridden mount; step 3 of PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
-                // The same rule as the menu hold of what this game's Link stands on, touch_claims)
+                // The same rule as the menu hold of what this game's Link stands on, touch_resolve)
                 static uint8_t kept[EN_N];
                 int i = (int)(e - en_tab);
                 if (stands && coop_swarm_keep_through_stand(e->name)) {
@@ -2320,7 +2320,7 @@ static void remake_pass(uint64_t now) {
         // woken by its owner's prepare, was made here by name a frame before the replayed prepare woke this game's own:
         // two Chins in game A, the one made by name never back in a reserve, its copy in B asleep (build/survey-parts,
         // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
-        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && (coop_enemy_rel_pool_key((uint32_t)e->id.a) || (!strncmp(e->name, "Enemy_Treant", 12) && coop_enemy_rel_dummy_key((uint32_t)e->id.a)));
+        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && (coop_enemy_rel_pool_key((uint32_t)e->id.a) || (en_is_treant(e->name) && coop_enemy_rel_dummy_key((uint32_t)e->id.a)));
         // (a pool wait is held POOL_WAIT_NS at most, from its first pass for that enemy: an owner that never states its
         // count would leave the part unmade for good; past it the part is made by name as before, counted)
         static uint64_t pool_since[EN_N], pool_last[EN_N];

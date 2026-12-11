@@ -57,8 +57,8 @@ void rt_dispatch(Cpu *c);
 
 
 // The hashes of the placed enemies other games run and state here. Phase 0 writes buffer (seq + 1) & 1 and then bumps
-// seq; a reader reads buffer seq & 1 and reads again (counted) when seq moved by 2 or more meanwhile, which means the
-// buffer it read may have been written under it.
+// seq; a reader reads buffer seq & 1 and reads again (counted) when seq moved at all meanwhile (by 2 or more the buffer
+// it read may have been written under it; by 1 it was not, but the reader cannot tell the two apart cheaply), at most 4 times.
 #define WANT_N 1024
 static uint64_t want[2][WANT_N];
 static _Atomic uint32_t want_seq;

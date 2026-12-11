@@ -70,7 +70,6 @@ int ctn_part_edges(Cpu *c, uint64_t actor, CtnEdge *out, int max);
 int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]);
 // one SetTransform of a main body, exempt from G1
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]);
-// one SetTransform of a foreign island to its newest pose (S 12.1)
 // the recipe (S 9.1) and the maker (S 9.2)
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member);
 int ctn_make_busy(void);

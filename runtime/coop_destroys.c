@@ -613,7 +613,7 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
 // which deletes it, never does. Every other game holds a copy of it (arrow_copies), which was let go when this game no
 // longer listed it, so no blast happened there and an enemy another game runs took none of it (the lead, 2026-11-23:
 // "make every blast go off in every game"). Told at once as a destroy notice by its number (no COOP_OBJ_KEYED), which
-// sets the copy off there (made_died_apply). Not a fused arrow material: its copy goes off by arrow_copies already.
+// sets the copy off there (destroy_apply's made-object part). Not a fused arrow material: its copy goes off by arrow_copies already.
 static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
 static CoopObj mdied[COOP_OBJS_PER_PACKET];
 static int mdied_n;

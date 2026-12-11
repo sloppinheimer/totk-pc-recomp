@@ -60,7 +60,7 @@
 
 // ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
 // An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,
-// or the death of kind 16): for a made object another game killed of which this game holds no copy (made_died_apply's
+// or the death of kind 16): for a made object another game killed of which this game holds no copy (destroy_apply's made-object part's
 // "no copy of it here"), and for the test TOTK_COOP_TEST_BOMB. The detonate call main+0x1b34b0c(chemical component,
 // flag, element index, place) sets off an actor's own explosive elements only [read], so a blast with no actor is
 // made with its actor. With `made`, the actor is also taken as this Link's made object (as obj_take_over takes one),
@@ -164,7 +164,7 @@ void blast_tick(Cpu *c) {
 // 8 m of the enemy (a Talus's ore, Enemy_Golem_WeakPoint), set off 0.2 s later; with own, an enemy this game runs): from that world second, <name> (BombFruit) is made 1.5 m above
 // the nearest enemy whose name begins with the prefix (Enemy_ without it) that this game holds a copy of, another game
 // running it (within 25 m; asked again each tick for 60 s till one is), taken as this Link's made object, and set off 1.5 s later: the other games make its copy, its death is told
-// to them, and their copy goes off where this one did (made_died_apply). Once.
+// to them, and their copy goes off where this one did (destroy_apply's made-object part). Once.
 static struct { const char *name; float p[3], at[3], best; } bomb_part;
 static void bomb_part_fn(uint64_t a, void *arg) {
     (void)arg;

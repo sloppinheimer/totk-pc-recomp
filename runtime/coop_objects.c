@@ -346,7 +346,7 @@ static int create_budget(const Slot *s) {
     return coop_rate_take(&rate[i], now, 32);
 }
 // A world object from the network with a usable place and rotation: finite, within 100 km of the map's middle (a
-// local place within 100 m of its frame), a rotation of length near 1 (senders normalise it, mat_quat).
+// local place within 100 m of its frame), a rotation of length near 1 (senders normalise it, coop_quat_unit_of_rot).
 static int obj_sane(const CoopObj *o) {
     float lim = o->flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK) ? 100.0f : 1e5f, l2 = 0;
     for (int i = 0; i < 3; i++) if (!isfinite(o->pos[i]) || fabsf(o->pos[i]) > lim) return 0;
@@ -783,7 +783,7 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
 }
 static int key_missing(uint32_t id);
 // A copy set off where its owner's went off: a fused arrow material where its arrow hit (arrow_copies), a made object
-// its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
+// its owner's game killed (destroy_apply's made-object part). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
 // "going off" branch lets it go after 3 s).
 static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {

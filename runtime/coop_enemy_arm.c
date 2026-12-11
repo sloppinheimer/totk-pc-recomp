@@ -428,7 +428,7 @@ int en_sweep_hook(Cpu *c, uint64_t off) {
     if (which < 0 || !m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !coop_rd(c->x[1], &hash, 4) || !hash) return 0;
     {   // (the Evermean only, so far)
         int16_t e0 = atomic_load(&m->en);
-        if (e0 < 0 || strncmp(en_tab[e0].name, "Enemy_Treant", 12)) return 0;
+        if (e0 < 0 || !en_is_treant(en_tab[e0].name)) return 0;
     }
     MSweep w;
     memset(&w, 0, sizeof w);
@@ -560,7 +560,7 @@ void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // (the owner's state) its sweep-out sets that are on, up to four (the Evermean only, as the requests)
 void en_sweep_state(uint64_t actor, const char *name, EnState *s) {
     s->swn = 0;
-    if (strncmp(name, "Enemy_Treant", 12)) return;
+    if (!en_is_treant(name)) return;
     uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x4a0), arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
     uint32_t cap = 0;
     if (!arr || !coop_rd(comp + 0x34, &cap, 4) || !cap || cap >= 4096) return;

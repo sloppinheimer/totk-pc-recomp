@@ -72,7 +72,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x2545e18) { en_ai_hide_calc(c->x[0]); }   // (OneShotModelSetVisible's calc: an ActionSeq's too, coop_enemy_copy.c "The AI's hide"; the calc runs)
     if (off == 0x2b4f008) { return en_hitfx_hook(c); }   // (a reaction request: a blow's spark and sound, coop_enemy_hitfx.c)
     if (off == 0x25f0c1c) { return en_appear_hook(c); }   // (an ambush's appear place: never on another player's stand-in, coop_enemy_act.c)
-    if (off == 0x243e81c || off == 0x243eb0c) { return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)
+    if (off == 0x243e81c || off == 0x243eb0c) { return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act_test.c)
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_standin_fx.c, "The shockwave")
     if (off == 0x1bfbaa4) { coop_players_shot_seen(c); }

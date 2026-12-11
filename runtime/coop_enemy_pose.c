@@ -2941,7 +2941,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     int strm = pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
-    if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
+    if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on)
         model_follow(actor, m, enemy_model(actor));
         int cell = en_cell(m), fresh = 0;
         int brec = m->show_brn >= 0;

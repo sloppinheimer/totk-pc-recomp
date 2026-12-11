@@ -768,7 +768,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // as if in the hand, and 0.8 s after it on its owner's (sessions/20261130-012910, game 1's log 5904 and 5909, game 2's 5646 and
 // 5706). So a break of it here (a death of kind 1, 8 or 16) waits for its owner's: for HOLD_F frames it is refused, and it is
 // done when the owner's word comes (a destroyed thing of its name, coop_destroys.c destroy_apply; a made one that broke,
-// made_died_apply) or when none has by then (its Link was too far off to tell it). Explosives go by their own rules: not held.
+// destroy_apply's made-object part) or when none has by then (its Link was too far off to tell it). Explosives go by their own rules: not held.
 // A trunk's break is such a death [read]: its graph (AI/LumberedTreeTrunk.root), let go of by a hand, asks kind 16 at its body's
 // first contact (OneShotDeathRequestDeath, main+0x251722c -> main+0x1b4b738), as the life update does for one with no life left
 // (main+0x440d4c), and nothing else starts a death: main+0x1b4fb9c, which writes its kind, is called by main+0x1b4b738 alone. The

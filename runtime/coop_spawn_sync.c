@@ -478,7 +478,7 @@ static int reserve_child_name(const char *nm) {
     // walk_weakpoints, walk_dummies. A Real whose Dummy has neither a placement nor a spawn key is never sent: each game's
     // own Dummy makes its own.)
     if (en_talus_ore(nm)) return 1;
-    if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
+    if (en_is_treant(nm) && !strstr(nm, "_Dummy")) return 1;
     // An enemy's shots, the census's Shooter reserves of enemy names (research enemy/gaps/R3-data q1_child_actors.tsv,
     // "shootable"): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
     // which the relation walks. Each game's parent makes its own reserve at its load, the same in every game, and a

@@ -32,6 +32,8 @@
 // own test main+0x1cfbc70(its Link): a button of the pad mask 0x3275 pressed, or the stick swung); and before each of the
 // hold's updates the owner sets or clears bit 26 of the stand-in's Rider word by that answer, so the hold counts what the
 // held player does, and a word left set on a frame the stand-in's own update skipped is not counted again.
+enum { HP_GRAB_START = 14, HP_CATCH_WINDOW, HP_START_CATCH, HP_GRAB_LOOP, HP_GRAB_END, HP_GRAB_FAILED,
+       HP_20 };   // (the hold's phases, above; 20 is not named by its update, and is counted as holding)
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -234,7 +236,7 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
     uint64_t swarm = 0;
     for (int i = 0; i < EN_N; i++) {   // (its swarm: the one whose kernel names it)
         En *e = &en_tab[i];
-        if (!e->used || strncmp(e->name, "MiasmaSwarm", 11)) continue;
+        if (!e->used || !en_is_swarm(e->name)) continue;
         coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
         swarm = e->actor;
         break;
@@ -383,22 +385,22 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     h = hold_of(hand, 0);
     if (h) {
         was = h->phase;
-        if (ph == 16 && was != 16) h->catch_frame = fr, h->caught_standin = h->rider != 0;   // (the catch: the hold's start)
-        if ((ph == 18 || ph == 19 || ph == 14) && h->catch_frame && was != ph) {
+        if (ph == HP_START_CATCH && was != HP_START_CATCH) h->catch_frame = fr, h->caught_standin = h->rider != 0;   // (the catch: the hold's start)
+        if ((ph == HP_GRAB_END || ph == HP_GRAB_FAILED || ph == HP_GRAB_START) && h->catch_frame && was != ph) {
             static _Atomic int said_len;
             if (atomic_fetch_add(&said_len, 1) < 200)
                 rt_log("coop: swarm: hold: hand %llx's hold of %s lasted %u frames from its catch to its %s", (unsigned long long)hand,
-                       h->caught_standin ? "a stand-in" : "this game's Link", fr - h->catch_frame, ph == 18 ? "GrabEnd" : ph == 19 ? "GrabFailed" : "next GrabStart");
+                       h->caught_standin ? "a stand-in" : "this game's Link", fr - h->catch_frame, ph == HP_GRAB_END ? "GrabEnd" : ph == HP_GRAB_FAILED ? "GrabFailed" : "next GrabStart");
             h->catch_frame = 0;
-            if (ph == 14) h->caught_standin = 0;
+            if (ph == HP_GRAB_START) h->caught_standin = 0;
         }
-        if (ph == 14) h->caught_standin = 0;
+        if (ph == HP_GRAB_START) h->caught_standin = 0;
         h->phase = ph, h->frame = fr;
-        if (h->rider && (ph == 18 || ph == 19)) o = take_off(h, ph == 18 ? "its GrabEnd" : "its GrabFailed");
+        if (h->rider && (ph == HP_GRAB_END || ph == HP_GRAB_FAILED)) o = take_off(h, ph == HP_GRAB_END ? "its GrabEnd" : "its GrabFailed");
         else holding = h->rider != 0;
         // (a hold of this game's own Link is said too, with this game's player: the other game keeps the swarm with this
         // one through this game's stand, as for a stand-in's hold; held_answer acts only on its own player's number)
-        int own = !h->rider && (ph == 16 || ph == 17 || ph == 20);
+        int own = !h->rider && (ph == HP_START_CATCH || ph == HP_GRAB_LOOP || ph == HP_20);
         say = holding ? h->who : own ? coop_net_id() : h->end_frame && fr - h->end_frame <= HOLD_TAIL_FRAMES ? 0 : -1;
     }
     hl_unlock();
@@ -409,7 +411,7 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
         hl_lock();
         if ((h = hold_of(hand, 0)) != NULL) cf = h->catch_frame, st = h->caught_standin;
         hl_unlock();
-        if (cf && (ph == 16 || ph == 17 || ph == 20)) hold_place_log(c, hand, node, ph, st, fr - cf);
+        if (cf && (ph == HP_START_CATCH || ph == HP_GRAB_LOOP || ph == HP_20)) hold_place_log(c, hand, node, ph, st, fr - cf);
     }
     if (was != ph) {
         static _Atomic int said;
@@ -525,7 +527,7 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
             // (counted for an entry in a hold only, phases 14 to 20 or a stand-in on it: every hand of the swarm has an
             // entry, and dry-blk2 counted 600 for a 150-frame menu)
             static uint32_t blk_n, runs, last_fr;
-            int in_hold = h->rider || (h->phase >= 14 && h->phase <= 20);
+            int in_hold = h->rider || (h->phase >= HP_GRAB_START && h->phase <= HP_20);
             if (in_hold) {
                 blk_n++;
                 if (fr != last_fr && fr != last_fr + 1) runs++;
@@ -571,7 +573,7 @@ static int word_holds(const Hold *h, uint32_t fr) {
     char nm[32] = "";
     if (!m || atomic_load_explicit(&m->gen, memory_order_relaxed) != h->gen || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     if (!coop_actor_gen_is(h->hand, h->gen)) return 0;
-    return !strncmp(coop_actor_name(h->hand, nm, sizeof nm), "MiasmaTentacle", 14);
+    return en_is_gloom_hand(coop_actor_name(h->hand, nm, sizeof nm));
 }
 static uint64_t selector_actor(uint64_t sel) {
     uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
@@ -660,7 +662,7 @@ void coop_swarm_held_phase0(Cpu *c) {
     if (on && !(me_seat.seated && on == me_seat.hand)) {   // (with SWARM_HELD off a copy hand never seats this Link: the lead's review)
         EnCell *hm = en_cell_of(on);
         char nm[32] = "";
-        if (hm && atomic_load_explicit(&hm->state, memory_order_relaxed) == EM_COPY && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) {
+        if (hm && atomic_load_explicit(&hm->state, memory_order_relaxed) == EM_COPY && en_is_gloom_hand(coop_actor_name(on, nm, sizeof nm))) {
             coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_GET_OFF, r, 1, 1, 0);
             if (link) seat_bit(link, 0);
             rt_log("coop: swarm: held: this game's Link is taken off hand %llx, now another game's copy (a change of owner in its hold), at frame %u, %.3f s (session clock): it %s",
@@ -692,7 +694,7 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return 0;
     uint64_t r = rider_of(link), on = r ? rides(r) : 0;
-    { char nm0[32] = ""; gloom_log(link, on && !strncmp(coop_actor_name(on, nm0, sizeof nm0), "MiasmaTentacle", 14)); }
+    { char nm0[32] = ""; gloom_log(link, on && en_is_gloom_hand(coop_actor_name(on, nm0, sizeof nm0))); }
     uint32_t fr = coop_sess_frame_no();
     Hold *hw = NULL;
     hl_lock();
@@ -737,7 +739,7 @@ void en_swarm_pick_seen(Cpu *c) {
     uint32_t fr = coop_sess_frame_no();
     uint64_t r = rider_of(link), on = r ? rides(r) : 0;
     char nm[32] = "";
-    if (on && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) last_on = fr;
+    if (on && en_is_gloom_hand(coop_actor_name(on, nm, sizeof nm))) last_on = fr;
     if (!last_on || fr - last_on > 120) return;
     uint8_t huge = 0, eaten = 0;
     coop_rd(sel + 0x26, &huge, 1), coop_rd(sel + 0x2b, &eaten, 1);
@@ -756,7 +758,7 @@ int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2) {
     if (attacker <= 0x10000) return 0;
     EnCell *m = en_cell_of(attacker);
     char nm[32] = "";
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || strncmp(coop_actor_name(attacker, nm, sizeof nm), "MiasmaTentacle", 14)) return 0;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !en_is_gloom_hand(coop_actor_name(attacker, nm, sizeof nm))) return 0;
     {   // (only while the hand's owner's game runs: one gone, paused or loading leaves a copy that no word comes from until
         // the hand-over takes it, and its Eat is then this game's to decide; the lead's review, 2026-11-22)
         Enid id;
@@ -795,7 +797,7 @@ int en_swarm_eaten_hook(Cpu *c) {
         uint64_t lnk = e + ((f94 & 1) ? 0x78 : 0x60), ref = coop_rd_ptr(lnk + 8), att = ref ? coop_rd_ptr(ref + 0x40) : 0;
         EnCell *m = att > 0x10000 ? en_cell_of(att) : NULL;
         char nm[32] = "";
-        if (!m || strncmp(coop_actor_name(att, nm, sizeof nm), "MiasmaTentacle", 14)) continue;
+        if (!m || !en_is_gloom_hand(coop_actor_name(att, nm, sizeof nm))) continue;
         int st = atomic_load_explicit(&m->state, memory_order_relaxed);
         if (st == EM_COPY) copy_eat = 1, from = att; else if (st == EM_OWNED) own_eat = 1;
     }
@@ -841,7 +843,7 @@ int coop_swarm_keep_through_stand(const char *name) {
     hl_lock();
     for (int i = 0; i < HOLD_N && !any; i++) {
         const Hold *h = &holds[i];
-        any = h->hand && h->node && ((h->phase >= 15 && h->phase <= 18) || h->phase == 20) && fr - h->frame <= HOLD_LOST_FRAMES + stand;
+        any = h->hand && h->node && ((h->phase >= HP_CATCH_WINDOW && h->phase <= HP_GRAB_END) || h->phase == HP_20) && fr - h->frame <= HOLD_LOST_FRAMES + stand;
     }
     hl_unlock();
     return any;
@@ -865,7 +867,7 @@ int coop_swarm_held_frames(void) {
     hl_lock();
     for (int i = 0; i < HOLD_N; i++) {
         const Hold *h = &holds[i];
-        if (h->hand && h->catch_frame && h->phase >= 16 && h->phase <= 18 && fr - h->frame <= HOLD_LOST_FRAMES && (int)(fr - h->catch_frame) > best)
+        if (h->hand && h->catch_frame && h->phase >= HP_START_CATCH && h->phase <= HP_GRAB_END && fr - h->frame <= HOLD_LOST_FRAMES && (int)(fr - h->catch_frame) > best)
             best = (int)(fr - h->catch_frame);
     }
     hl_unlock();
@@ -875,7 +877,7 @@ int coop_swarm_holding(void) {
     uint32_t fr = coop_sess_frame_no();
     int any = 0;
     hl_lock();
-    for (int i = 0; i < HOLD_N && !any; i++) any = holds[i].hand && holds[i].phase >= 14 && holds[i].phase <= 18 && fr - holds[i].frame <= HOLD_LOST_FRAMES;
+    for (int i = 0; i < HOLD_N && !any; i++) any = holds[i].hand && holds[i].phase >= HP_GRAB_START && holds[i].phase <= HP_GRAB_END && fr - holds[i].frame <= HOLD_LOST_FRAMES;
     hl_unlock();
     return any;
 }
@@ -969,7 +971,7 @@ void en_swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
+        if (!e->used || e->cell < 0 || !e->owner || !en_is_swarm(e->name) || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t hands[16];
         int n = coop_swarm_hands(coop_actor_comps(e->actor), hands, 16);
         for (int k = 0; k < n; k++) {
@@ -1006,7 +1008,7 @@ int en_swarm_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
+        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || !en_is_swarm(e->name) || !coop_actor_is(e->actor, e->gen)) continue;
         if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
         uint64_t hands[16];
         int n = coop_swarm_hands(coop_actor_comps(e->actor), hands, 16);
@@ -1029,7 +1031,7 @@ int en_swarm_msg(const CoopCtrMsg *m) {
     return 1;
 }
 int8_t en_swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
-    if (strncmp(name, "MiasmaSwarm", 11)) return 0;
+    if (!en_is_swarm(name)) return 0;
     swarm_kill_test(actor);
     uint64_t k = coop_rd_ptr(coop_actor_comps(actor) + 0x340);
     int32_t st = -1;
@@ -1117,7 +1119,7 @@ void en_swarm_hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTenta
     uint64_t slot = 0;
     for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
         En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
+        if (!e->used || e->cell < 0 || !en_is_swarm(e->name) || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t k = coop_rd_ptr(coop_actor_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
         uint32_t ns = 0;
         if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;

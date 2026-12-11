@@ -21,7 +21,6 @@ void own_owe_ent(Ent *e, int peer);
 void own_req(Ent *e, uint8_t kind, uint32_t value);
 // the id of an open request on e's island, 0 none
 uint32_t own_req_open_for(const Ent *e);
-// this Link's Ultrahand took hold of e
 // S 5.5: the refusal message; read back and resent
 void own_grant(uint64_t asker, uint32_t id, uint64_t new_owner, Ent **mem, int n, uint32_t epoch, uint8_t kind);
 void own_fused_tick(Cpu *c);

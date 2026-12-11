@@ -83,7 +83,7 @@ typedef struct {
     float start[3];               // a held projectile's shoot: where its owner's body stood as it was shot (shot_start); 0 0 0 none
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t bare;                 // a shoot: its owner's record was not prepared before it (state +0xdf not 1), a shot with no prepare
-    uint16_t seq;                 // its number among its enemy's stated shots in its owner's game (shot_seq)
+    uint16_t seq;                 // its number among its enemy's stated shots in its owner's game
     uint8_t sub;                  // a shot of a projectile's own Shooter: that projectile is record pkey/pidx of via's Shooter
     uint32_t pkey; int32_t pidx;
     uint8_t q[Q_SZ];
@@ -1662,7 +1662,7 @@ void coop_recall_follow(Cpu *c) {
         for (int k = 0; k < 3; k++) ok &= isfinite(q.pos[k]);
         for (int k = 0; k < 9; k++) ok &= isfinite(q.rot[k]);
         if (!ok || !coop_players_near_sender(id, q.pos, 60.0f)) { rcl_release(c, id, ok ? "its caster is over 60 m off" : "a pose that is no number"); continue; }
-        {   // (a rotation whose rows are unit and at right angles, or not followed: mat_quat's quaternion is then of unit length)
+        {   // (a rotation whose rows are unit and at right angles, or not followed: coop_quat_of_rot's quaternion is then of unit length)
             float d0 = q.rot[0] * q.rot[0] + q.rot[1] * q.rot[1] + q.rot[2] * q.rot[2], d1 = q.rot[3] * q.rot[3] + q.rot[4] * q.rot[4] + q.rot[5] * q.rot[5];
             float d2 = q.rot[6] * q.rot[6] + q.rot[7] * q.rot[7] + q.rot[8] * q.rot[8], x01 = q.rot[0] * q.rot[3] + q.rot[1] * q.rot[4] + q.rot[2] * q.rot[5];
             if (fabsf(d0 - 1) > 0.05f || fabsf(d1 - 1) > 0.05f || fabsf(d2 - 1) > 0.05f || fabsf(x01) > 0.05f) { atomic_fetch_add(&n_rcl_badq, 1); rcl_release(c, id, "a rotation that is not one"); continue; }
@@ -2205,7 +2205,7 @@ static struct { _Atomic int cell; uint32_t fn, a1, a2; uint8_t via; uint32_t fra
 // the cause: the record sleeps (main+0x1bfa698, main+0x1bfa4e0) are let through, among them en_shot_end_held's, which
 // ends a held beam in the game that has just become its copy (the King Gleeok's beams stuck on, the tester's play; the
 // lead's review of f05ae750c: the first form refused all three). A refused sleep that no owner's sleep or shot of
-// that enemy follows within 2 s is made after all (shs_own_late): a lost or dropped statement leaves no Shooter awake
+// that enemy follows within 2 s is made after all (en_shs_precalc): a lost or dropped statement leaves no Shooter awake
 // for good. Counted: refused, of a projectile's own let be, made late, overtaken by the owner's.
 static struct { uint64_t s; uint32_t frame; } shs_own_held[EN_MAP_N];   // (a copy's refused sleep-all, by its cell: its Shooter, the frame)
 static void shs_own_over(int cell) {   // (an owner's sleep or shot of this enemy came: the refused one is not made)

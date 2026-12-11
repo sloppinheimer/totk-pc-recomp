@@ -330,7 +330,7 @@ typedef struct {
     _Atomic uint8_t eq_watch;         // slots (a bit each) whose last create's outcome is still to be logged: filled, or empty a second on
     uint8_t eq_said;                  // slots (a bit each) of eq_watch whose "still empty a second after" line is out (the look then waits for the fill)
     _Atomic uint8_t eq_pend;          // slots (a bit each) whose create this code made and the game has not finished (eq_create_state; driven in the reduced body)
-    _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body (eq_drive), all told
+    _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body, all told
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
     _Atomic uint32_t atk_frame, prep_frame, fire_frame;   // (run here) the frame an attack of it was last armed, a shot of its last prepared and last shot (coop_enemy_arm.c, coop_enemy_shot.c; coop_enemy.c "A fight's owner held steady")
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
@@ -349,7 +349,7 @@ typedef struct {
     uint8_t ai_bit;                   // (copy) its drawn bit is clear by its AI's hide: cleared here by its owner's request, or by this game's own AI before it was given away
     _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
     uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
-    uint8_t show_shark, shark_app, seen_sent, seen_or;
+    uint8_t show_shark, shark_app, seen_sent, seen_or;   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind"); seen_*: ENM_SEEN
     uint64_t shark_actor;   // (copy) the shark shark_app was for: a new one starts with nothing applied
     uint32_t seen_or_frame;   // (owner) a copy's game's "in view" looked up at this frame (en_view_calc), its answer seen_or
     uint32_t slow_frame, slow_since;   // (owner) the asked slow looked up at this frame (en_slow_calc), and since when it holds; (copy) when last asked
@@ -357,7 +357,7 @@ typedef struct {
     float slow_factor;                 // (owner) the factor its calc's step was last scaled by (en_slow_calc), at frame slow_applied
     uint32_t slow_applied;
     uint8_t slow_role;                 // 1 + (owner) the role the slow fields above were last used in: reset at a change of role
-    uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
+    uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_gauge, gauge_set, gauge_seed;   // (copy) its owner's battle-info word's bit 0; set here; its bit as this game's own AI left it is to be taken over (coop_enemy_copy.c "A hidden life gauge")
     uint8_t show_bur, bur_set, bur_seed; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; 1: this game's own AI ran it until now, what it left off is to be put back; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
@@ -498,3 +498,8 @@ void en_moon_local(void);
 #ifdef __cplusplus
 }
 #endif
+
+// The Gloom Hands' swarm (MiasmaSwarm and its _DekuTree, _LastDungeon kinds), one of its hands, and a Treant (by name)
+static inline int en_is_swarm(const char *nm) { return !strncmp(nm, "MiasmaSwarm", 11); }
+static inline int en_is_gloom_hand(const char *nm) { return !strncmp(nm, "MiasmaTentacle", 14); }
+static inline int en_is_treant(const char *nm) { return !strncmp(nm, "Enemy_Treant", 12); }
