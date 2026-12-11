@@ -906,6 +906,12 @@ void en_act_forget(int cell) {
     for (int i = 0; i < ACTQ; i++) if (atomic_load_explicit(&actq[i].cell, memory_order_relaxed) == cell) atomic_store(&actq[i].cell, 0);
 }
 
+// A cell taken for a new actor (coop_enemy.c en_cell_fresh), before its state is stored: this file's per-actor state starts again.
+void en_act_cell_fresh(EnCell *m) {
+    en_act_forget(en_cell(m) + 1);   // (none of an earlier actor's requests)
+    m->act_told = 0;
+}
+
 // A copy that thinks again (taken over, or its own): its queues are let go of, and each of its slots 1 to 4 that holds
 // a started request other than None is asked None, as the game's own fill does. Its utility, starting from its
 // default case, would never run the leave that asks it (R29 4.3: a Sub left in Ride keeps the lower body split). In

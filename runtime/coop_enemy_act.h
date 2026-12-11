@@ -49,6 +49,7 @@ void en_act_cct_phase_seen(void);
 void en_act_job_phase(uint64_t actor);
 void en_form_give(Cpu *c, uint64_t actor, const char *want);
 // its action queues (the old actor's requests) let go of
+void en_act_cell_fresh(EnCell *m);          // a cell taken for a new actor: its requests and told mark start again
 void en_act_forget(int cell);
 void en_act_leave(Cpu *c, uint64_t actor, EnCell *m);
 int en_appear_hook(Cpu *c);

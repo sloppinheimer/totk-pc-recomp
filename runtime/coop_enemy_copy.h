@@ -55,6 +55,7 @@ int coop_gohma_leg(uint64_t actor, uint64_t body);
 // coop_enemy_copy.c
 // on the actor's update thread, before its calc
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);
+void en_copy_cell_fresh(EnCell *m);         // a cell taken for a new actor: this file's per-actor state starts again
 void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns);           // an owner change, before its state is stored:
 void en_copy_owner_after(EnCell *gm, int mine, int took, int gave);          // and after (coop_enemy.c en_apply_owner)
 uint64_t en_bb_of(uint64_t actor);

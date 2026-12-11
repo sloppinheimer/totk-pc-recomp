@@ -26,6 +26,7 @@ void coop_blow_out(uint64_t copy, uint64_t entry);
 int en_blow_owed(Enid id, uint64_t actor);
 // this game gave e up: what it owed goes to its new owner
 void en_hit_hand_over(En *e);
+void en_hit_cell_fresh(EnCell *m);          // a cell taken for a new actor: this file's per-actor state starts again
 void en_hit_owner_before(EnCell *gm);             // an owner change, before its state is stored:
 void en_hit_owner_after(EnCell *gm, int mine);   // and after (coop_enemy.c en_apply_owner)
 void en_hit_msg(const CoopCtrMsg *m, int from);

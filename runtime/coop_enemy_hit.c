@@ -1422,6 +1422,14 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
     }
 }
 
+// A cell taken for a new actor (coop_enemy.c en_cell_fresh), before its state is stored: this file's per-actor state starts again.
+void en_hit_cell_fresh(EnCell *m) {
+    atomic_store(&m->hit_dmg, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0);
+    m->put_done = 0, m->dc_saved = 0, m->req_tries = 0, m->hit_ns = 0;
+    atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_made, 0), m->orphan_back = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+    atomic_store(&m->blow_ns, 0);
+}
+
 // What the hit's parts keep of an enemy's cell when its owner changes, in coop_enemy.c en_apply_owner's two halves around
 // its store of the cell's new state. mine: this game runs it now.
 void en_hit_owner_before(EnCell *gm) {

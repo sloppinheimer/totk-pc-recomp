@@ -9371,6 +9371,39 @@ void en_two_report(void) {
     memcpy(last, v, sizeof v);
 }
 
+// A cell taken for a new actor (coop_enemy.c en_cell_fresh), before its state is stored: this file's per-actor state starts again.
+void en_copy_cell_fresh(EnCell *m) {
+    atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0, m->ev_ease = 0;
+    m->born_frame = coop_sess_frame_no();
+    m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
+    memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
+    atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
+    for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
+    m->own_drop = 0, m->own_drop_id = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
+    atomic_store(&m->eq_watch, 0), atomic_store(&m->eq_pend, 0), atomic_store(&m->eq_drives, 0), m->eq_said = 0;
+    m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
+    m->clip_have = 0, m->clip_mark = 0, m->own_have = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
+    m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
+    atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
+    atomic_store(&m->eq_drop, 0);
+    m->pinned = 0, m->show_qev = m->qev_asked = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
+    m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
+    m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
+    m->node_said = 0;
+    // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
+    // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
+    // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
+    // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
+    m->show_ntc = m->ntc_done = 0;
+    m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
+    m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
+    m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
+    m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
+    m->eq_seen = 0, m->eq_start_frame = 0;
+}
+
 // ---- A change of owner -------------------------------------------------------------------------------------------
 // What the copy's parts keep of an enemy's cell when its owner changes, in coop_enemy.c en_apply_owner's two halves
 // around its store of the cell's new state: before it, nothing of the earlier owner is shown; after it, the role's seeds

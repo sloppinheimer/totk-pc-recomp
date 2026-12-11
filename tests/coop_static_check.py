@@ -412,7 +412,8 @@ for py, cfile, cname, src, scale in (('TRAVEL_M', 'coop_notices.c', 'TRAVEL_JUMP
     if pv != cv:
         print(f'FAIL mirror: tools/coop {py} is {pv}, {cfile} {cname} gives {cv}')
         fail = True
-# 12: every EnCell field is set when its cell starts again for a new actor (coop_enemy.c en_cell_fresh), or listed in
+# 12: every EnCell field is set when its cell starts again for a new actor (coop_enemy.c en_cell_fresh and the
+# en_<file>_cell_fresh resets it calls), or listed in
 # tests/coop_cell_kept.txt as kept across actors: a field added to the cell and to neither carried one actor's state
 # into the next actor at that address (coop_enemy.c map_touch's comments name three such bugs).
 def cell_fields():
@@ -431,6 +432,16 @@ def cell_fields():
     return out
 en_c = (rt / 'coop_enemy.c').read_text(encoding='utf-8')
 fresh = re.search(r'^static void en_cell_fresh\(EnCell \*m[^)]*\) \{\n.*?^\}', en_c, re.S | re.M).group()
+# (and the feature files' own resets it calls: en_<file>_cell_fresh(m), each in its coop_enemy_*.c)
+for fn in re.findall(r'\b(en_\w+_cell_fresh)\(m\)', fresh):
+    for p in rt.glob('coop_enemy_*.c'):
+        d = re.search(r'^void ' + fn + r'\(EnCell \*m\) \{\n.*?^\}', p.read_text(encoding='utf-8'), re.S | re.M)
+        if d:
+            fresh += d.group()
+            break
+    else:
+        print(f'FAIL cell: en_cell_fresh calls {fn}, which no coop_enemy_*.c defines')
+        fail = True
 fields = cell_fields()
 set_there = {f for f in fields if re.search(r'm->' + f + r'\b', fresh)}
 kept = {ln.split('|')[0].strip() for ln in (root / 'tests' / 'coop_cell_kept.txt').read_text(encoding='utf-8').splitlines()
