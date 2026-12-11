@@ -21,7 +21,8 @@ try {
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-443.0,132.5,609.2;$common"
     $envB = "TOTK_COOP_TEST_TRAVEL=12,-440.5,132.5,609.2;$common"
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\idle.txt -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
-    "pair exit: $LASTEXITCODE"
+    $rc = $LASTEXITCODE
+    "pair exit: $rc"
     New-Item -ItemType Directory -Force $Records | Out-Null
     foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
         New-Item -ItemType Directory -Force (Join-Path $Records $g[0]) | Out-Null
@@ -30,3 +31,4 @@ try {
 } finally {
     & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
 }
+exit $rc   # (run_pair.ps1's verdict: a guard's VOID or check.py's FAIL is this test's too)

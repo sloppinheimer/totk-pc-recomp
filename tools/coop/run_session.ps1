@@ -16,17 +16,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records the checker reads: off in a plain game)
-Get-Process totk -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep 2
 $a = Join-Path $root 'build\v143'; $b = Join-Path $root 'build\v143b'
-if (-not (Test-Path $b)) { New-Item -ItemType Directory $b | Out-Null }
-foreach ($f in Get-ChildItem $a -Force) {
-    $t = Join-Path $b $f.Name
-    if ($f.Name -in 'logs', 'obj') { continue }
-    if (Test-Path $t) { if ($f.PSIsContainer) { continue }; Remove-Item -Force $t }
-    if ($f.PSIsContainer) { New-Item -ItemType Junction $t -Target $f.FullName | Out-Null }
-    else { New-Item -ItemType HardLink $t -Target $f.FullName | Out-Null }
-}
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')
+Stop-GamesIn $a, $b   # (this script's own games only: never another on this PC)
+Start-Sleep 2
+Set-GameLinks $a $b
 foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -ErrorAction SilentlyContinue }   # (an older run's must not stand in)
 . (Join-Path $PSScriptRoot 'quiet.ps1')
 Remove-Item Env:TOTK_COOP_RELAY, Env:TOTK_COOP_HOST_CODE, Env:TOTK_COOP_TEST_HOST, Env:TOTK_COOP_TEST_JOIN, Env:TOTK_COOP_TEST_LEAVE, Env:TOTK_MENU_TEST, Env:TOTK_MENU_TEST_DIR -ErrorAction SilentlyContinue
@@ -70,3 +64,4 @@ foreach ($d in $a, $b) {
 }
 "=== check"
 & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'check.py') $a $b
+exit $LASTEXITCODE   # (check.py's verdict as this script's exit code: a FAIL read as success otherwise)

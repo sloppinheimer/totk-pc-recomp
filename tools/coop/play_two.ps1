@@ -60,14 +60,8 @@ Start-Sleep 2
 # which the test scripts use too: a game left there that cannot be stopped holds its files, and the links could not
 # be made again; 2026-11-07.)
 $a = Join-Path $root 'build\v143'; $b = Join-Path $root 'build\v143play'
-if (-not (Test-Path $b)) { New-Item -ItemType Directory $b | Out-Null }
-foreach ($f in Get-ChildItem $a -Force) {
-    $t = Join-Path $b $f.Name
-    if ($f.Name -in 'logs', 'obj') { continue }
-    if (Test-Path $t) { if ($f.PSIsContainer) { continue }; Remove-Item -Force $t }
-    if ($f.PSIsContainer) { New-Item -ItemType Junction $t -Target $f.FullName | Out-Null }
-    else { New-Item -ItemType HardLink $t -Target $f.FullName | Out-Null }
-}
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')
+Set-GameLinks $a $b
 
 # (a game that never reaches the world writes no audit: an older run's must not stand in for it)
 foreach ($d in $a, $b) {

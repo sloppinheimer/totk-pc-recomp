@@ -159,18 +159,10 @@ if (-not (Test-Path (Join-Path $root $Profile))) {
     exit 16
 }
 
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
-foreach ($d in @($a, $b) | Where-Object { $_ -ne $src }) {
-    if (-not (Test-Path $d)) { New-Item -ItemType Directory $d | Out-Null }
-    foreach ($f in Get-ChildItem $src -Force) {
-        $t = Join-Path $d $f.Name
-        if ($f.Name -in 'logs', 'obj') { continue }
-        if (Test-Path $t) { if ($f.PSIsContainer) { continue }; Remove-Item -Force $t }
-        if ($f.PSIsContainer) { New-Item -ItemType Junction $t -Target $f.FullName | Out-Null }
-        else { New-Item -ItemType HardLink $t -Target $f.FullName | Out-Null }
-    }
-}
+foreach ($d in @($a, $b) | Where-Object { $_ -ne $src }) { Set-GameLinks $src $d }
 # The exe guard: both games run the build's own totk.exe. A link step that broke left a worktree's build\v143b on an
 # older exe and a move tour's game B ran it (pose-pack's moves-foot1, 2026-11-24). Exit 16, logged void (path).
 $srcExe = Get-Item (Join-Path $src 'totk.exe') -ErrorAction SilentlyContinue
