@@ -111,7 +111,7 @@ static int have_n(const MMode *m) {
 
 // ---- The owner -------------------------------------------------------------------------------------------------------
 static struct { uint64_t id_a; uint32_t id_b, epoch, hash; uint64_t sent_ns; } sent[EN_N];   // per en_tab entry: the mode last sent
-static void mode_send(const En *e, int now_anyway, const char *why) {
+static void mode_send(const En *e, int now_anyway) {
     MMode m;
     if (!e->actor || !mode_read(e->actor, e, &m)) return;
     int ei = (int)(e - en_tab);
@@ -123,20 +123,20 @@ static void mode_send(const En *e, int now_anyway, const char *why) {
     sent[ei].id_a = e->id.a, sent[ei].id_b = e->id.b, sent[ei].epoch = e->epoch, sent[ei].hash = h, sent[ei].sent_ns = now;
     en_send_all(ENM_MODE, &m, MODE_HEAD + 4 * m.nints);
     static _Atomic int said;
-    if ((why || changed) && atomic_fetch_add(&said, 1) < 60)
-        rt_log("coop: en: mode: %s %016llx epoch %u stated (%s): %d of the table's %d keys found, %d of them s32", e->name, (unsigned long long)e->id.a, e->epoch,
-               why ? why : "changed", have_n(&m), m.nkeys, m.nints);
+    if (changed && atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: mode: %s %016llx epoch %u stated (changed): %d of the table's %d keys found, %d of them s32", e->name, (unsigned long long)e->id.a, e->epoch,
+               have_n(&m), m.nkeys, m.nints);
 }
 void en_mode_phase0(void) {
     if (!en_mode_on()) return;
     static int at;
     for (int k = 0; k < 4; k++, at = (at + 1) % EN_N) {   // (four entries a frame: the table once in about a second)
         const En *e = &en_tab[at];
-        if (e->used && e->owner == coop_ctr_me() && e->life == EN_LIVE && e->actor) mode_send(e, 0, NULL);
+        if (e->used && e->owner == coop_ctr_me() && e->life == EN_LIVE && e->actor) mode_send(e, 0);
     }
 }
 void en_mode_offer(const En *e) {
-    if (en_mode_on() && e->life == EN_LIVE) mode_send(e, 1, NULL);
+    if (en_mode_on() && e->life == EN_LIVE) mode_send(e, 1);
 }
 
 // ---- The other games -------------------------------------------------------------------------------------------------

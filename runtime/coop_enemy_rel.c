@@ -344,7 +344,7 @@ static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
 // Deer run, the by-name copy's in about 1 s. The Dummy's graph wakes the Real within 70 m when the holder's test
 // (main+0x1b129f0) finds it in state 6 or 3. A Real held in another state answers that; a Real in 6 or 3 that stays
 // asleep points at the Dummy's own update (its AI's update count is not read here: no offset is known).
-static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {   // (walk_holder's tree read, one slot's first actor)
+static uint64_t holder_slot(uint64_t parent, int *entries) {   // (walk_holder's tree read: the "Real" slot's first actor)
     uint64_t H = coop_rd_ptr(coop_actor_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
     int sp = 0, visited = 0;
     *entries = -1;
@@ -355,7 +355,7 @@ static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {  
         if (r && sp < 64) stack[sp++] = r;
         uint32_t cnt = 0;
         char kn[32] = "";
-        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, want) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, "Real") || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
         *entries = (int)cnt;
         for (uint32_t i = 0; i < cnt; i++) {
             uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? coop_link_actor_live(e + 0x28) : 0;
@@ -370,7 +370,7 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DUMMY_PROBE"); on = v && *v == '1'; }
     if (!on || said >= 600) return;
     int ents = -1;
-    uint64_t real = holder_slot(dm, "Real", &ents), me = coop_player_actor();
+    uint64_t real = holder_slot(dm, &ents), me = coop_player_actor();
     int32_t ds = -1, rs = -1;
     uint32_t dmask = 0, rmask = 0;
     float dp[3] = {0, 0, 0}, lp[3] = {0, 0, 0};
@@ -426,7 +426,7 @@ int coop_enemy_rel_dummy_key(uint32_t key) {
         if (!coop_rd(d.a[i] + COOP_ACTOR_STATE, &ds, 4) || ds < 2 || ds > 5 || !coop_rd(d.a[i] + COOP_ACTOR_POS, dp, 12)) continue;
         float x = dp[0] - lp[0], y = dp[1] - lp[1], z = dp[2] - lp[2];
         if (x * x + y * y + z * z >= 80.f * 80.f || dummy_real_key(d.a[i]) != key) continue;
-        holder_slot(d.a[i], "Real", &ents);
+        holder_slot(d.a[i], &ents);
         return ents > 0;
     }
     return 0;
@@ -435,7 +435,7 @@ static void dummy_wake(const Dummies *d) {
     static struct { uint64_t dm, lod, since; uint8_t done; } held[32];   // (done: held EMPTY_HOLD_NS with its slot still empty, let go till its Evermean runs nowhere else)
     for (int i = 0; i < d->n; i++) {
         int ents = -1, slot = -1, has = -1;
-        uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(coop_actor_comps(dm) + 0xb0);
+        uint64_t dm = d->a[i], real = holder_slot(dm, &ents), lod = coop_rd_ptr(coop_actor_comps(dm) + 0xb0);
         uint32_t key = real ? coop_enemy_rel_key(real) : ents > 0 ? dummy_real_key(dm) : 0;
         int32_t rs = real ? 0 : 3, ds = 0;
         coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);

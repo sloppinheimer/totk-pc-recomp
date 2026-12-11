@@ -1709,7 +1709,7 @@ static int an_rule(const En *e) {
 }
 // The running game whose Link is nearest the animal, when it is nearer than this game's by gain: its peer id, else 0;
 // the two distances out.
-static int an_nearer(const En *e, float gain, float *dme, float *dthem) {
+static int an_nearer(const En *e, float *dme, float *dthem) {
     float dm = 0, best = 1e30f;
     int to = 0;
     *dme = *dthem = -1;
@@ -1725,7 +1725,7 @@ static int an_nearer(const En *e, float gain, float *dme, float *dthem) {
         if (d < best) best = d, to = id;
     }
     *dme = dm, *dthem = to ? best : -1;
-    return to && best + gain < dm ? to : 0;
+    return to && best + AN_GAIN_M < dm ? to : 0;
 }
 // (run here) Its game has left its clip still for AN_STILL_NS (coop_enemy_copy.c clip_drive's own_live_ns)
 static int an_still(const En *e, uint64_t now) {
@@ -2012,7 +2012,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                     e->no_offer_until_ns = now + 10 * SEC, offer_withdraw(e, "the nearer player's game did not take it");
                 if (!e->offered && an_rule(e) && an_still(e, now) && now - e->owner_ns >= HAND_HOLD * SEC && now >= e->no_offer_until_ns) {   // (an animal its game leaves still: "An animal goes to the nearer player's game")
                     float dm, db;
-                    int to = an_nearer(e, AN_GAIN_M, &dm, &db);
+                    int to = an_nearer(e, &dm, &db);
                     if (to && an_offer(e, to, now, "its game leaves still", dm, db)) continue;
                 }
                 if (!e->offered && !coop_mount_keep(e) && !en_touched_here(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c; nor what this Link stands on or climbs)
@@ -2027,7 +2027,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 // it on at every crossing, up to the budget's 3 in 65 s; the lead's review of c3f385df4)
                 if (!e->offered && now - e->notrun_ns >= SEC / 2 && now >= e->no_offer_until_ns && now - e->owner_ns >= HAND_HOLD * SEC) {
                     float dm, db;
-                    int to = an_nearer(e, AN_GAIN_M, &dm, &db);
+                    int to = an_nearer(e, &dm, &db);
                     if (!to || !an_offer(e, to, now, "this game no longer runs", dm, db)) {
                         static Enid kept_id[EN_N];
                         static uint32_t kept_ep[EN_N];

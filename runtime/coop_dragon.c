@@ -56,7 +56,7 @@
 #include "coop_world.h"
 
 #define DR_N 4                                   // Fire, Ice, Electric, Light
-#define DR_KEY 0x4452414730000000ull             // "DRAG0" | its index: the latest-only slot's key
+#define DR_KEY EN_DRAGON_A(0)                    // "DRAG0" | its index: the latest-only slot's key, the shots' dragon id (coop_enemy.h)
 #define DR_COMP 0x1e0                            // the Dragon component in the actor's component table
 #define DR_FAR_LINK 300.f                        // a put at once only with this game's Link farther than this
 #define DR_HYST 50.f                             // another game takes a dragon over when its Link is this much nearer
