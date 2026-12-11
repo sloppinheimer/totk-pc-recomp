@@ -804,8 +804,7 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(MIRS(s)[k].actor);
     setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
-    if (life >= 0) coop_set_life(MIRS(s)[k].actor, 0);
-    else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, MIRS(s)[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
+    coop_end_life(c, MIRS(s)[k].actor, life);   // (no life: the owner's death, above)
     static int said;
     if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
                             slot_index(s), frame_step_world_us() / 1e6, what, MIRS(s)[k].name, MIRS(s)[k].id, life,
@@ -2633,9 +2632,7 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
         int life = coop_life_of(d);
         atomic_store(&fuse_set_off[fuse_set_off_n % 8].gen, coop_actor_id(d)), atomic_store(&fuse_set_off[fuse_set_off_n++ % 8].actor, d);
         dkilled_put(d);   // (not told back, and its blast is the other game's)
-        if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, d, 8, 0, 0);
-        else if (life >= 0) coop_set_life(d, 0);
-        else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, d, 16, 0, 0);
+        coop_set_off(c, d, o->name, life);
     } else if (ball || strstr(o->name, "Bomb")) {
         uint64_t me = coop_player_actor();
         float mp[3];

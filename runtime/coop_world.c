@@ -139,6 +139,16 @@ void coop_set_life(uint64_t a, int v) {
     uint64_t p = life_word(a, 0);
     if (p) ST32(p, (uint32_t)(v < 0 ? 0 : v));
 }
+void coop_end_life(Cpu *c, uint64_t a, int life) {
+    if (life >= 0) coop_set_life(a, 0);
+    else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, 16, 0, 0);
+}
+void coop_set_off(Cpu *c, uint64_t a, const char *name, int life) {
+    // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync sends to
+    // its copies: research notes sync-v3/m2/p5/rocket-timebomb)
+    if (!strncmp(name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, 8, 0, 0);
+    else coop_end_life(c, a, life);
+}
 int coop_life_max_of(uint64_t a) {   // most life, -1 none
     uint32_t v = 0;
     uint64_t p = life_word(a, 1);

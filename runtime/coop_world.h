@@ -21,6 +21,8 @@ void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);
 // an actor's life points, -1 without a life component
 int coop_life_of(uint64_t a);
 void coop_set_life(uint64_t a, int v);
+void coop_end_life(Cpu *c, uint64_t a, int life);   // life to 0, or the death request (kind 16) where it has none (life < 0)
+void coop_set_off(Cpu *c, uint64_t a, const char *name, int life);   // a Zonai device by its death of kind 8, else coop_end_life
 int coop_life_max_of(uint64_t a);
 // the key of an actor placed nowhere
 uint32_t coop_world_enemy_key(const char *name, const float home[3]);
