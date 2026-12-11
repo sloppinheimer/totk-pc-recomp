@@ -1678,7 +1678,6 @@ void ctn_make_pass(Cpu *c) {
 }
 
 // ---- The group views: device state at the owner, requests put on the parts, the drive ------------------------------------------
-uint64_t ctn_payer_hint;   // the player whose request the next ctn_toggle_put carries out (it pays)
 // The devices of an island this game owns, as its pose message carries them (bit r: member r, ascending Eid).
 void ctn_owner_state(Cpu *c, Grp *g) {
     int64_t now = frame_step_world_us();
@@ -1704,7 +1703,7 @@ void ctn_owner_state(Cpu *c, Grp *g) {
 // A toggle another player asked of a device this game owns: every switched device of its island set to the state
 // wanted (the game keeps a build's devices in one state), and that player pays.
 int ctn_part_on(uint64_t a) { return part_switch(a) && part_on(a); }
-void ctn_toggle_put(Cpu *c, uint64_t actor, int want) {
+void ctn_toggle_put(Cpu *c, uint64_t actor, int want, uint64_t payer) {   // payer: the player whose request this carries out (it pays); 0 this game
     (void)c;
     coop_lock_wait(&grp_lock);
     for (int i = 0; i < GRP_N; i++) {
@@ -1713,14 +1712,13 @@ void ctn_toggle_put(Cpu *c, uint64_t actor, int want) {
         if (g->used != 1 || !g->mine) continue;
         for (int r = 0; r < g->n; r++) in |= g->parts[r] == actor;
         if (!in) continue;
-        if (want) g->payer = ctn_payer_hint ? ctn_payer_hint : coop_ctr_me(), g->payer_us = frame_step_world_us();
+        if (want) g->payer = payer ? payer : coop_ctr_me(), g->payer_us = frame_step_world_us();
         dev_set_later(g->parts, g->n, want ? g->sw : 0, 'a');
         break;
     }
-    ctn_payer_hint = 0;
     plat_mutex_unlock(&grp_lock);
 }
-void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits) {   // a switch event another player's attack put on its copy
+void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits, uint64_t payer) {   // a switch event another player's attack put on its copy
     if (bits & 5) {   // (set on: that player pays, as for a toggle)
         coop_lock_wait(&grp_lock);
         for (int i = 0; i < GRP_N; i++) {
@@ -1728,11 +1726,10 @@ void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits) {   // a switch e
             int in = 0;
             if (g->used != 1 || !g->mine) continue;
             for (int r = 0; r < g->n; r++) in |= g->parts[r] == actor;
-            if (in) { g->payer = ctn_payer_hint ? ctn_payer_hint : coop_ctr_me(), g->payer_us = frame_step_world_us(); break; }
+            if (in) { g->payer = payer ? payer : coop_ctr_me(), g->payer_us = frame_step_world_us(); break; }
         }
         plat_mutex_unlock(&grp_lock);
     }
-    ctn_payer_hint = 0;
     plat_mutex_lock(&ev_lock);
     if (ev_put_n < EVQ) ev_put[ev_put_n].actor = actor, ev_put[ev_put_n].bits = bits, ev_put[ev_put_n].gen = gen, ev_put_n++;
     else queue_full("switch events to put");

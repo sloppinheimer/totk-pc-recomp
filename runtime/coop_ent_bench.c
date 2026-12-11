@@ -258,7 +258,7 @@ static void part_hit_tick(Cpu *c, uint64_t me) {
         }
         if (d[i].st == 2 && now > d[i].on && coop_actor_live(d[i].a)) {   // (its entity is there a frame after it is minted; asked again till it is on)
             d[i].on = now + 1;
-            if (!ctn_part_on(d[i].a)) ctn_toggle_put(c, d[i].a, 1);
+            if (!ctn_part_on(d[i].a)) ctn_toggle_put(c, d[i].a, 1, 0);
         }
     }
     float mp[3], q[3], best = 25.f * 25.f, ep[3];
@@ -341,7 +341,7 @@ void coop_ent_bench_tick(Cpu *c, uint64_t me) {
             done_on = 1;
             for (int i = 0; i < ENT_N; i++) {
                 Ent e = ents[i];
-                if (e.used && e.owner == coop_ctr_me() && e.actor && e.life == LIFE_LIVE && ctn_alive_as(e.actor, e.gen)) ctn_toggle_put(c, e.actor, 1), n++;
+                if (e.used && e.owner == coop_ctr_me() && e.actor && e.life == LIFE_LIVE && ctn_alive_as(e.actor, e.gen)) ctn_toggle_put(c, e.actor, 1, 0), n++;
             }
             rt_log("coop: bench: %.1f s: the devices of %d entities of this game are switched on", now, n);
         }

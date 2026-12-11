@@ -85,13 +85,11 @@ int ctn_make_is(Eid root);
 // 0: the maker is busy or waits
 int ctn_make_start(Cpu *c, int st_i);
 void ctn_make_pass(Cpu *c);
-// (the asker pays for what it switches on)
-extern uint64_t ctn_payer_hint;
-void ctn_toggle_put(Cpu *c, uint64_t actor, int want);
+void ctn_toggle_put(Cpu *c, uint64_t actor, int want, uint64_t payer);
 // at the owner: sw, on, fw, fk, fb, fp, burn, pf, payer of an owned island
 void ctn_owner_state(Cpu *c, Grp *g);
 int ctn_part_on(uint64_t a);
-void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits);
+void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits, uint64_t payer);
 void ctn_death_put(uint64_t actor, uint32_t gen, uint32_t kind);
 
 #ifdef __cplusplus

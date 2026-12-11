@@ -575,9 +575,8 @@ static void req_in(Cpu *c, const CoopCtrMsg *m) {
     if (q.kind == REQ_FUSED) {   // (done also for one that is dead here: a REQ that comes late or again)
         if (!e || (e->owner == coop_ctr_me() && own_fused_away(c, e))) a->reason = REQ_DONE;   // (no row: dead and dropped already)
     } else if (e && e->owner == coop_ctr_me() && e->actor) {
-        ctn_payer_hint = m->from;
-        if (q.kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)q.value);
-        else ctn_event_put(e->actor, e->gen, (uint8_t)q.value);
+        if (q.kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)q.value, m->from);   // (the asker pays)
+        else ctn_event_put(e->actor, e->gen, (uint8_t)q.value, m->from);
         a->reason = REQ_DONE;
     }
     ans_send(a);
@@ -923,7 +922,7 @@ void own_timers(Cpu *c) {
             continue;
         }
         if (!e || !e->actor) { a->used = 0; continue; }
-        if (e->owner == me) { if (a->kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)a->value); else ctn_event_put(e->actor, e->gen, (uint8_t)a->value); a->used = 0; continue; }
+        if (e->owner == me) { if (a->kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)a->value, 0); else ctn_event_put(e->actor, e->gen, (uint8_t)a->value, 0); a->used = 0; continue; }
         uint8_t cls = ent_class(e);
         if (now - a->opened > 1000 && (ent_peer_loading(e->owner) || (ent_peer_paused(e->owner) && cls == CLS_IDLE) || !ent_peer_here(e->owner))) {
             Ent *set[64], *mem[ENT_MEMBERS];
