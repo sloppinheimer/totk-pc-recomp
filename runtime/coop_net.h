@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,7 +31,15 @@ enum { COOP_PKT_HELLO = 1, COOP_PKT_WELCOME = 2, COOP_PKT_STATE = 3, COOP_PKT_LE
 #define COOP_STATE_FRESH_NS 2000000000ull
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
 #define COOP_NAME_SIZE 17     // a player's name: HELLO's 16 bytes and a NUL
-#define COOP_HELLO_LEN (COOP_NAME_SIZE - 1 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
+#define COOP_HELLO_NAME (COOP_NAME_SIZE - 1)   // HELLO's name bytes; the code follows them
+#define COOP_HELLO_LEN (COOP_HELLO_NAME + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
+#define COOP_WELCOME_ENTRY (1 + COOP_HELLO_NAME)   // WELCOME's entry per other player: its id byte, then its name
+// The packet header, written by the game and its relay alike, and the test that a packet is of this protocol.
+static inline void coop_pkt_header(uint8_t *p, int kind, int id) {
+    memcpy(p, "TKCO", 4), p[4] = COOP_NET_VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)id, p[7] = 0;
+}
+static inline int coop_pkt_ours(const uint8_t *b, int n) { return n >= COOP_PKT_HEADER && !memcmp(b, "TKCO", 4) && b[4] == COOP_NET_VERSION; }
+static inline char coop_code_upper(char c) { return (char)(c >= 'a' && c <= 'z' ? c - 32 : c); }   // a session code's letters, upper case
 void coop_name_clean(char *s, int n);   // control bytes of a name from the network become '?'
 
 typedef struct NetState NetState;   // (coop_state.h)

@@ -61,13 +61,13 @@ static void set_live(int id, int live) {   // (lock held)
     if (!live) others[id].name[0] = 0, others[id].gear_have = 0;   // (a new player given this id was shown with the one before's name, or would be with its gear)
 }
 
-static void header(uint8_t *p, int kind) { memcpy(p, "TKCO", 4), p[4] = COOP_NET_VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)my_id, p[7] = 0; }
+static void header(uint8_t *p, int kind) { coop_pkt_header(p, kind, my_id); }
 // HELLO: this player's name (16 bytes) and the host's session code (COOP_CODE_LEN bytes), each NUL padded.
 static void hello(uint8_t *p, const char *name) {
     header(p, COOP_PKT_HELLO);
     memset(p + COOP_PKT_HEADER, 0, COOP_HELLO_LEN);
-    snprintf((char *)p + COOP_PKT_HEADER, 16, "%s", name ? name : "Player");
-    memcpy(p + COOP_PKT_HEADER + 16, my_code, strlen(my_code));
+    snprintf((char *)p + COOP_PKT_HEADER, COOP_HELLO_NAME, "%s", name ? name : "Player");
+    memcpy(p + COOP_PKT_HEADER + COOP_HELLO_NAME, my_code, strlen(my_code));
 }
 
 // The same address and port (IPv4 or IPv6).
@@ -485,7 +485,7 @@ static void net_thread(void *arg) {
                 if (others[i].live && tn - others[i].at_ns > COOP_PEER_SILENCE_NS) rt_log("coop net: player %d silent for 6 s: gone", i), set_live(i, 0);
             plat_mutex_unlock(&lock);
         }
-        if (n < COOP_PKT_HEADER || memcmp(buf, "TKCO", 4) || buf[4] != COOP_NET_VERSION) continue;
+        if (!coop_pkt_ours(buf, n)) continue;
         nr_count(1, buf, n);
         heard_ns = plat_now_ns();
         int kind = buf[5], id = buf[6];
@@ -496,14 +496,14 @@ static void net_thread(void *arg) {
             joined = 1;
             set_my_id(id);
             uint32_t seated = 0;   // the relay's list of everyone else seated now
-            for (int off = COOP_PKT_HEADER; off + 17 <= n; off += 17) {
+            for (int off = COOP_PKT_HEADER; off + COOP_WELCOME_ENTRY <= n; off += COOP_WELCOME_ENTRY) {
                 int other = buf[off];
-                if (other < 1 || other > COOP_MAX_PLAYERS) continue;
+                if (!coop_net_valid_id(other)) continue;
                 seated |= 1u << other;
                 plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
-                memcpy(others[other].name, buf + off + 1, 16);
-                coop_name_clean(others[other].name, 16);
+                memcpy(others[other].name, buf + off + 1, COOP_HELLO_NAME);
+                coop_name_clean(others[other].name, COOP_HELLO_NAME);
                 plat_mutex_unlock(&lock);
             }
             // A player the relay no longer seats has left, though its LEAVE (sent once) was lost: it stayed here, a
@@ -625,7 +625,7 @@ void coop_net_join(const char *relay, const char *name) {
         const char *c = sp + 1;
         while (*c == ' ' || *c == '	') c++;
         int k = 0;
-        for (; c[k] && c[k] != ' ' && k < COOP_CODE_LEN; k++) my_code[k] = (char)(c[k] >= 'a' && c[k] <= 'z' ? c[k] - 32 : c[k]);
+        for (; c[k] && c[k] != ' ' && k < COOP_CODE_LEN; k++) my_code[k] = coop_code_upper(c[k]);
         my_code[k] = 0;
     }
     snprintf(my_name, sizeof my_name, "%s", name && *name ? name : "Player");

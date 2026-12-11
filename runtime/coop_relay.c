@@ -28,10 +28,6 @@ static PlatMutex host_lock = PLAT_MUTEX_INIT;   // the router's forward opened b
 
 typedef struct { struct sockaddr_in addr; int id; char name[COOP_NAME_SIZE]; uint64_t seen_ns; } Peer;
 
-static void put_header(uint8_t *p, int kind, int id) {
-    memcpy(p, "TKCO", 4), p[4] = COOP_NET_VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)id, p[7] = 0;
-}
-
 static int same(const struct sockaddr_in *a, const struct sockaddr_in *b) {
     return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
 }
@@ -74,20 +70,20 @@ static void relay_thread(void *arg) {
         for (int i = 0; i < np;)   // quiet for 5 s: gone
             if (now - peers[i].seen_ns > COOP_RELAY_SILENCE_NS) {
                 rt_log("coop relay: player %d \"%s\" left (timed out)", peers[i].id, peers[i].name);
-                put_header(out, COOP_PKT_LEAVE, peers[i].id);
+                coop_pkt_header(out, COOP_PKT_LEAVE, peers[i].id);
                 for (int j = 0; j < np; j++)
                     if (j != i) sendto(s, (const char *)out, COOP_PKT_HEADER, 0, (struct sockaddr *)&peers[j].addr, sizeof peers[j].addr);
                 peers[i] = peers[--np];
             } else
                 i++;
-        if (n < COOP_PKT_HEADER || memcmp(buf, "TKCO", 4) || buf[4] != COOP_NET_VERSION) continue;
+        if (!coop_pkt_ours(buf, n)) continue;
         int kind = buf[5], at = -1;
         for (int i = 0; i < np; i++) if (same(&peers[i].addr, &from)) at = i;
         if (kind == COOP_PKT_HELLO) {
             if (at < 0) {
                 char code[COOP_CODE_LEN + 1] = "";
-                if (n >= COOP_PKT_HEADER + COOP_HELLO_LEN) memcpy(code, buf + COOP_PKT_HEADER + 16, COOP_CODE_LEN);
-                for (int i = 0; code[i]; i++) if (code[i] >= 'a' && code[i] <= 'z') code[i] -= 32;
+                if (n >= COOP_PKT_HEADER + COOP_HELLO_LEN) memcpy(code, buf + COOP_PKT_HEADER + COOP_HELLO_NAME, COOP_CODE_LEN);
+                for (int i = 0; code[i]; i++) code[i] = coop_code_upper(code[i]);
                 if (strcmp(code, relay_code)) {   // (logged at most 5 times, then every 1000th: a flood must not fill the log)
                     static unsigned refused;
                     if (refused++ < 5 || refused % 1000 == 0) {
@@ -110,31 +106,31 @@ static void relay_thread(void *arg) {
                 at = np++;
                 memset(&peers[at], 0, sizeof peers[at]);
                 peers[at].addr = from, peers[at].id = id;
-                memcpy(peers[at].name, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER >= 16 ? 16 : n - COOP_PKT_HEADER);
-                coop_name_clean(peers[at].name, 16);
+                memcpy(peers[at].name, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER >= COOP_HELLO_NAME ? COOP_HELLO_NAME : n - COOP_PKT_HEADER);
+                coop_name_clean(peers[at].name, COOP_HELLO_NAME);
                 char ip[64];
                 inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
                 rt_log("coop relay: player %d \"%s\" joined from %s:%d; %d connected", id, peers[at].name, ip,
                        ntohs(from.sin_port), np);
             }
             peers[at].seen_ns = now;
-            put_header(out, COOP_PKT_WELCOME, peers[at].id);
+            coop_pkt_header(out, COOP_PKT_WELCOME, peers[at].id);
             int o = COOP_PKT_HEADER;
             for (int i = 0; i < np; i++)
-                if (i != at) out[o] = (uint8_t)peers[i].id, memcpy(out + o + 1, peers[i].name, 16), o += 17;
+                if (i != at) out[o] = (uint8_t)peers[i].id, memcpy(out + o + 1, peers[i].name, COOP_HELLO_NAME), o += COOP_WELCOME_ENTRY;
             sendto(s, (const char *)out, o, 0, (struct sockaddr *)&from, sizeof from);
         } else if ((kind == COOP_PKT_STATE || kind == COOP_PKT_WORLD || kind == COOP_PKT_HIT || kind == COOP_PKT_POSE || kind == COOP_PKT_OBJS || kind == COOP_PKT_EPOSE || kind == COOP_PKT_CTR) && at >= 0) {
             peers[at].seen_ns = now;
             int to = kind == COOP_PKT_CTR ? buf[7] : 0;   // (CTR: one player, or everyone else when 0)
             memcpy(out, buf, n);
-            put_header(out, kind, peers[at].id);
+            coop_pkt_header(out, kind, peers[at].id);
             out[7] = (uint8_t)to;
             for (int i = 0; i < np; i++)
                 if (i != at && (!to || peers[i].id == to))
                     sendto(s, (const char *)out, n, 0, (struct sockaddr *)&peers[i].addr, sizeof peers[i].addr);
         } else if (kind == COOP_PKT_BYE && at >= 0) {
             rt_log("coop relay: player %d \"%s\" left (said bye)", peers[at].id, peers[at].name);
-            put_header(out, COOP_PKT_LEAVE, peers[at].id);
+            coop_pkt_header(out, COOP_PKT_LEAVE, peers[at].id);
             for (int i = 0; i < np; i++)
                 if (i != at) sendto(s, (const char *)out, COOP_PKT_HEADER, 0, (struct sockaddr *)&peers[i].addr, sizeof peers[i].addr);
             peers[at] = peers[--np];
@@ -178,7 +174,7 @@ static void new_code(void) {
         int k = 0;   // (letters and digits only, upper case: what a join string can carry after its space)
         for (; *fixed && k < COOP_CODE_LEN; fixed++)
             if ((*fixed >= '0' && *fixed <= '9') || (*fixed >= 'A' && *fixed <= 'Z') || (*fixed >= 'a' && *fixed <= 'z'))
-                relay_code[k++] = (char)(*fixed >= 'a' ? *fixed - 32 : *fixed);
+                relay_code[k++] = coop_code_upper(*fixed);
         relay_code[k] = 0;
         if (k) return;
     }
