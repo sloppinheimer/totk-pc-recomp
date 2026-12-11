@@ -2679,7 +2679,21 @@ void coop_players_tick(Cpu *c) {
         if (away_follows()) st.flags |= COOP_ST_FOLLOWS_AWAY;   // (follow mode: "A drop whose owner goes away")
         coop_net_publish(&st);
         coop_follow_tick(c, me, &st);   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), lowfell_tick(c), gone_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        // placed objects co-op players move; riding them; destroyed
+        props_receive(c);
+        ride_resolve();
+        ride_carry(c, me);
+        destroy_watch_timed(me);
+        old_items_tick(c);
+        blast_tick(c);
+        cut_tick(c);
+        lowfell_tick(c);
+        gone_tick(c);
+        glog_tick(c, me);
+        coop_recall_follow(c);
+        fuse_tick(c);
+        bomb_test(c);
+        hold_test(c);
         coop_enemy_carry_tick(c);   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         en_zstuck_frame(c);   // (a Gibdo's stuck items let go of at its death, in both games: coop_enemy_zstuck.c)
         coop_sage_tick(c, me);   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)

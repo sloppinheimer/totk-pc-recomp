@@ -11,7 +11,7 @@ enum { FREE, WANTED, REQUESTED, LIVE, LET_GO };
 enum { SRC_NET = 1 };
 typedef struct {                       // a copy here of an object another player sent (arrow_copies)
     uint32_t id;
-    int state;                     // 0 free, 1 wanted, 2 requested, 3 live
+    int state;                     // FREE, WANTED, REQUESTED or LIVE
     char name[48];
     uint8_t flags;                 // the owner's CoopObj.flags
     uint8_t blowing;               // set off here (its life taken): runs its own update to do so
