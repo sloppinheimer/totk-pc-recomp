@@ -38,13 +38,13 @@
 #include "coop_math.h"
 #include "coop_net.h"
 #include "host.h"
+#include "input.h"
 #include "layout.h"
 #include "coop_ent_log.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
 
-int input_mark_key(void);                             // input_win.c: Home or numpad 0 is down (in any window)
 int rt_mark_shot(const char *path);                   // boot.c: the next picture presented is saved there
 
 static int rec_on(void) {

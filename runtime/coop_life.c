@@ -48,7 +48,6 @@
 #include "coop_spawn_sync.h"
 #include "coop_world.h"
 
-int64_t frame_step_world_us(void);
 
 #define DELETE_DEFER 0x63b6b0
 #define BOND_MAKER 0x1916830
@@ -775,7 +774,7 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
         // Link, standing with no input, moved 0.3 m at each of B's puts onto it). So in follow mode no body of this
         // Link or of the gear it holds (its EquipmentUser rows, as the stand-ins' are read above) collides with any
         // of a stand-in's or its gear's.
-        uint64_t coop_follow_link(void), me = coop_follow_link();
+        uint64_t me = coop_follow_link();
         int nl = me && ns ? actor_holders(c, me, veto_buf[w].l, 0, VETO_S, NULL, 0) : 0;
         for (int row = 0; nl && row < 24; row++) {
             uint64_t ref = coop_eq_row_ref(me, row), item = ref ? coop_rd_ptr(ref + 0x40) : 0;

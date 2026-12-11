@@ -3517,7 +3517,7 @@ static float near2_net(const float *q) {
     static float at[COOP_MAX_PLAYERS + 1][3];   // (the players' places, read once a tick)
     static int n, tick = -1;
     float best = 1e18f;
-    uint16_t coop_map_here(void), here = coop_map_here();
+    uint16_t here = coop_map_here();
     if (tick != prop_tick) {
         tick = prop_tick, n = 0;
         for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {

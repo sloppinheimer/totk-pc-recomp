@@ -710,7 +710,7 @@ static int spawn_send(uint64_t a, const char *nm) {
         if (a == coop_spawn_test_foe()) sp.pad = 1, atomic_store(&test_foe_key, sp.key);
         {   // (a horse's coat and feet, as its game drew or took them from the save: pad bits 8..15 coat + 1, 16..19 feet + 1;
             // the copy is made with them, spawn_make. coop_mount.c coop_horse_look)
-            int coop_horse_look(uint64_t a, int *coat, int *feet), coat = 0, feet = 0;
+            int coat = 0, feet = 0;
             if (!strncmp(nm, "GameRomHorse", 12) && coop_horse_look(a, &coat, &feet)) sp.pad |= (uint32_t)(coat + 1) << 8 | (uint32_t)(feet + 1) << 16;
         }
     }

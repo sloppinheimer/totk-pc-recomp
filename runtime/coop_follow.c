@@ -33,6 +33,7 @@
 #include "coop_state.h"
 #include "coop_sess.h"
 #include "host.h"
+#include "input.h"
 #include "layout.h"
 #include "platform/platform.h"
 #include "coop_follow.h"
@@ -213,7 +214,6 @@ int coop_follow_stands_by(void) {
 // small, medium and huge hits, a guarded hit, a guard break, a hard landing among them) [read; that each enter is one
 // reaction's is inferred from the count and from the eaten node's]. A shield raised without a hit leaves it clear
 // (build/follow-hit-new4, the guard hold: 24 samples). Sent in follow mode only.
-int input_camera_context(void);   // (input.h: the camera mode the hooks saw last, mouse_direct.c)
 // The bit alone missed throws: in build/follow-hit-new1 game B's Link, hit twice with the bit clear, flew 12 m at up to
 // 25 m/s. So a life lost counts too, for a second after it (the record's react: 1 the selector's bit, 8 a life lost),
 // when it is 4 or more (a heart; a Bokoblin's club took 5 to 61, while burning and arrows took 1 or 2 a second without a

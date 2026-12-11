@@ -48,7 +48,7 @@
 #include "coop_world.h"
 #include "coop_sess.h"
 
-int coop_is_copy(uint64_t a), coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a), coop_runs_for_ms(void);
+int coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a), coop_runs_for_ms(void);
 
 #define SAME_M 0.75f      // the same thing: within this, the nearest of its name both ways,
 #define SAME_COS 0.866f   // and turned less than 30 degrees

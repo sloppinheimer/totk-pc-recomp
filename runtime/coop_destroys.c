@@ -430,7 +430,7 @@ static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
 int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) {
     char nm[48];
     float p[3] = {0};
-    uint64_t coop_actor_hash(uint64_t a), h = a ? coop_actor_hash(a) : 0;   // coop_world.c
+    uint64_t h = a ? coop_actor_hash(a) : 0;
     if (!h) return a ? (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0) & 1) : 0;
     coop_actor_name(a, nm, sizeof nm), coop_rd(a + COOP_ACTOR_POS, p, 12);
     dkilled_put(a);
@@ -1176,7 +1176,7 @@ static void destroy_watch(uint64_t me) {
                 o->id = COOP_OBJ_KEYED | dwatch[i].key;
                 snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
                 coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
-                uint64_t coop_actor_hash(uint64_t a), ph = coop_actor_hash(dwatch[i].actor);   // coop_world.c
+                uint64_t ph = coop_actor_hash(dwatch[i].actor);
                 gw[ng - 1].a = dwatch[i].actor, gw[ng - 1].no = coop_actor_id(dwatch[i].actor), gw[ng - 1].place = coop_rd_ptr(dwatch[i].actor + 0x370), gw[ng - 1].hash = ph;
                 if (!strncmp(dwatch[i].name, "FldObj_KorokTarget", 18)) {
                     uint32_t n = ++n_target_told;
@@ -1561,10 +1561,10 @@ static int placed_guard(uint64_t a) {
 static void placed_set_off(Cpu *c, uint64_t a) {   // (its life taken when it has one, so it breaks with its own effect; else deleted)
     char nm[48];
     int tree = tree_whole(coop_actor_name(a, nm, sizeof nm)), stand = tree && tree_stands(a);
-    uint64_t coop_enemy_hand_holder(uint64_t actor), hh = coop_enemy_hand_holder(a);   // coop_enemy_copy.c
+    uint64_t hh = coop_enemy_hand_holder(a);
     if (!hh || coop_enemy_role(hh) != 1) setoff_put(a);   // (its drop is the other game's: "A drop once"; not for what an enemy run here holds, whose copy's drop is not made)
     if (coop_life_of(a) > 0 && !stand) {   // (its own death then marks its record, as in the game it was destroyed in)
-        uint64_t coop_actor_hash(uint64_t a), ph = coop_actor_hash(a);   // coop_world.c
+        uint64_t ph = coop_actor_hash(a);
         float gp[3] = {0};
         if (ph && coop_rd(a + COOP_ACTOR_POS, gp, 12)) gone_watch(a, coop_actor_id(a), coop_rd_ptr(a + 0x370), ph, nm, gp, "set off", 0);
         coop_set_life(a, 0);

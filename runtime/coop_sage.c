@@ -289,7 +289,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     uint64_t now = plat_now_ns();
     float lp[3];
     int have_lp = me && coop_rd(me + COOP_ACTOR_POS, lp, 12);
-    int coop_story_event_playing(void), busy = coop_sess_loading() ? 1 : coop_story_event_playing() ? 2 : 0;   // coop_story.c
+    int busy = coop_sess_loading() ? 1 : coop_story_event_playing() ? 2 : 0;
     if (mgr && atomic_load(&n_copies))   // (a copy in this game's own follower slot: registered after all; counted, deleted)
         for (int k = 0; k < SAGE_N; k++) {
             uint64_t a = slot_actor(mgr, k);

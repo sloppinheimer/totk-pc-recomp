@@ -255,7 +255,7 @@ void coop_switch_phase0(Cpu *c) {
         // What was turned here since is told again as they come (what they hear already so is no news: n_same). The lowest
         // id of those inside tells it.
         static uint16_t there[COOP_MAX_PLAYERS + 1];
-        uint16_t coop_map_here(void), here = coop_map_here();
+        uint16_t here = coop_map_here();
         int low = coop_net_id(), came = 0;
         for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
             NetState st;

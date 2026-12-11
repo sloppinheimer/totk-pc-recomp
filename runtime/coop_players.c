@@ -977,7 +977,7 @@ static void body_matrix(Slot *s, float m[12]) {
     owner_matrix(s, m);
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) return;   // (held by a Gloom hand here)
     if (coop_swarm_holds_standin(s->actor)) {   // (its seat not read this frame: its body keeps its own matrix, the lead's review)
-        uint64_t coop_main_body(uint64_t a), b = coop_main_body(s->actor);
+        uint64_t b = coop_main_body(s->actor);
         float bm[12];
         if (b && coop_rd(b + 0x98, bm, sizeof bm)) { memcpy(m, bm, sizeof bm); return; }
     }
@@ -1742,7 +1742,7 @@ static void ride_carry(Cpu *c, uint64_t me) {
     }
     {   // On a sand seal's sled this game sends (link_rides): stated in its frame, so the stand-in sits on its copy, whatever
         // the two lag (the sled's place and the Link's come in different packets); the seat itself carries this Link
-        uint64_t coop_mount_link_on(void), sled = coop_mount_link_on();   // coop_mount.c
+        uint64_t sled = coop_mount_link_on();
         char sn[48];
         float bp[3], br[9];
         int owner = 0;

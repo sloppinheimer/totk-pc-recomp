@@ -54,7 +54,6 @@
 #include "platform/platform.h"
 #include "coop_sess.h"
 
-int64_t frame_step_world_us(void);
 
 typedef struct {
     char magic[4];       // "CTR1"
