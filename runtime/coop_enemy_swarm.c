@@ -42,6 +42,7 @@ enum { HP_GRAB_START = 14, HP_CATCH_WINDOW, HP_START_CATCH, HP_GRAB_LOOP, HP_GRA
 
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_enemy_act.h"
 #include "coop_ctr.h"
 #include "coop_net.h"
 #include "coop_sess.h"
@@ -1025,11 +1026,9 @@ int8_t en_swarm_state_of(uint64_t actor, const char *name) {   // (the owner: it
 // state, and a copy runs no AI, so the copy takes them from the state it follows. At the spring-out (state 5) the owner
 // sets BodyType 0, "Ganondorf", and resets its BSA form; back to the swarm (state 6) BodyType 1, "Swarm", and the form
 // "Swarm" [read: the graphs; that only these two states carry the swaps is not read]. The body: main+0x1bb9974(kernel,
-// BodyType), the controller's matter body, kernel+0x134, a no-op when it matches. The form: main+0x88d524(BSA+0x1a88,
-// &key, reset), which keeps the key's pointer (so a static one), then for a change clears BSA+0x24 bit 0x4000, for a
-// reset calls main+0x88d794(BSA) and sets it (ChangeForm main+0xd1417c, ResetForm main+0x2502b40) [read]. The model's
+// BodyType), the controller's matter body, kernel+0x134, a no-op when it matches. The form: coop_enemy_act.c
+// en_form_give, as the game's ChangeForm and ResetForm nodes give one [read]. The model's
 // visibility, ForceNoHit and perception, other nodes of that step, are not made here.
-static const char *const sw_key_swarm = "Swarm", *const sw_key_default = "cReservedDefaultFormChangeKey";
 static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     // (the Phantom Ganon body from the owner's state 5 to its state 6; the form the body's: "Swarm" with the swarm body,
     // the reset one with the Ganon body. Each made only when it differs, and tried again at most once in 30 frames: a
@@ -1048,16 +1047,7 @@ static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     if (!coop_rd(k + 0x134, &body, 4) || (body == want_body && (form_ok || !bsa))) return;
     m->sw_try = fr;
     if (body != want_body) coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
-    if (bsa && !form_ok) {
-        if (want_body == 1) {   // (ChangeForm, main+0xd1417c)
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
-            ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
-        } else if (!(LD32(bsa + 0x24) & 0x4000u)) {   // (ResetForm, main+0x2502b40: only while its bit is clear, as there)
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_SET, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_FORM_DEFAULT, bsa, 0, 0, 0);
-            ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
-        }
-    }
+    if (bsa && !form_ok) en_form_give(c, actor, want_body == 1 ? "Swarm" : "");   // (ChangeForm or ResetForm, as their nodes make them)
     int32_t now = -1;
     char form2[16] = "";
     coop_rd(k + 0x134, &now, 4);
