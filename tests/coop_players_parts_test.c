@@ -54,6 +54,7 @@ void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uint
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
 #define COOP_ACTOR_STATE 0x24
 static int prop_tick, held_here, taken_by, del_n;
+static int obj_tick(void) { return prop_tick; }   // (as coop_objects.c)
 static uint64_t del_a;
 int coop_held_here(uint64_t a) { (void)a; return held_here; }
 static int fuse_busy(uint64_t a) { (void)a; return 0; }
