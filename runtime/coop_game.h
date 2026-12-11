@@ -82,6 +82,7 @@ int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash);
 int coop_body_pose(uint64_t body, float p[3], float r[9]);
 // An actor's main physics body, [[[[actor+0x228]+0x50]+0x20]+0x150] (the components, physics, its controller), as
 // main+0x98b050 reads it; 0: none.
+uint64_t coop_attention_sender(uint64_t actor);   // its AttentionSender component (comps+0x130), whose +0x18 is the actor; 0 none
 uint64_t coop_main_body(uint64_t actor);
 int coop_create_refused(const char *name);   // a name never made on another game's word (coop_game.c)
 uint64_t coop_resident_named(const char *name, uint64_t *ref_out);   // actor (and its reference object) or 0

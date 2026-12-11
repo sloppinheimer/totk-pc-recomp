@@ -374,14 +374,13 @@ static uint32_t enemy_of(int cell, uint64_t a, char *nm, size_t n) {
     return strncmp(nm, "Enemy_", 6) ? 0 : cell_key(cell, a, nm);
 }
 
-static float dist3(const float a[3], const float b[3]);
 // Every live enemy here, refreshed each world tick (dup_count): coop_enemy_within, and the spawn sync's scan.
-uint64_t coop_world_enemies[512];
+uint64_t coop_world_enemies[COOP_WORLD_ENEMIES_MAX];
 int coop_world_n_enemies;
 static void dup_one(int cell, uint64_t a, void *arg) {
     (void)arg, (void)cell;
     char nm[64];
-    if ((!strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_", 6) || coop_mount_kind(nm) || coop_enemy_test_kind(nm)) && coop_world_n_enemies < 512) coop_world_enemies[coop_world_n_enemies++] = a;
+    if ((!strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_", 6) || coop_mount_kind(nm) || coop_enemy_test_kind(nm)) && coop_world_n_enemies < COOP_WORLD_ENEMIES_MAX) coop_world_enemies[coop_world_n_enemies++] = a;
 }
 static void dup_count(void) { coop_world_n_enemies = 0, each_live(dup_one, NULL); }
 // Whether a live enemy of this game (synced or not) stands within m of p: a weapon there is in its hand (or was), not
@@ -393,7 +392,7 @@ int coop_enemy_within(const float p[3], float m) {
         float q[3];
         int32_t st = 0;
         if (!coop_rd(coop_world_enemies[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(coop_world_enemies[i] + COOP_ACTOR_POS, q, 12)) continue;
-        if (dist3(p, q) < m) return 1;
+        if (coop_dist3(p, q) < m) return 1;
     }
     return 0;
 }
@@ -534,9 +533,6 @@ int coop_is_skeleton(uint64_t s) {
 }
 
 // ---- what the contact code and the spawn sync share
-static float dist3(const float a[3], const float b[3]) {
-    return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-}
 uint64_t coop_world_me;   // this game's Link (set each world tick)
 // Test (TOTK_COOP_TEST_LINKDUMP=<s>[,<s2>[,<s3>[,<s4>]]]): at those world seconds, this Link's actor (0x3000 bytes) and the
 // first 0x800 bytes of each object its +0x228 table points to (128 of them, in table order, zeros for none) to

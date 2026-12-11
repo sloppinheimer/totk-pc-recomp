@@ -385,6 +385,10 @@ int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
     return -1;
 }
 
+uint64_t coop_attention_sender(uint64_t a) {
+    uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;
+    return s && coop_rd_ptr(s + 0x18) == a ? s : 0;
+}
 uint64_t coop_main_body(uint64_t a) {
     uint64_t k = coop_actor_comps(a), phys = k ? coop_rd_ptr(k + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
     return ctl ? coop_rd_ptr(ctl + 0x150) : 0;

@@ -40,7 +40,8 @@ void coop_actors_recent_st(int lo, void (*fn)(uint64_t actor, const char *name, 
 uint32_t coop_actor_world_key(uint64_t a);
 int coop_enemy_within(const float p[3], float m);
 // every live enemy here, as last listed
-extern uint64_t coop_world_enemies[512];
+#define COOP_WORLD_ENEMIES_MAX 512
+extern uint64_t coop_world_enemies[COOP_WORLD_ENEMIES_MAX];   // (read only outside coop_world.c)
 extern int coop_world_n_enemies;
 int coop_is_skeleton(uint64_t s);
 // coop_world.c: a Link's path from the actor to its body skeleton, and the skeleton test.

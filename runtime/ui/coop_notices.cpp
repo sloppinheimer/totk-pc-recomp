@@ -12,7 +12,10 @@
 #include "coop_picture.h"
 
 extern "C" {
+#include "cfg.h"
+#include "host.h"
 #include "coop_notices.h"
+#include "ui/coop_menu.h"
 }
 
 extern "C" void coop_notices_draw(float w, float h, float scale, bool menu_open) {
@@ -44,8 +47,6 @@ extern "C" void coop_notices_draw(float w, float h, float scale, bool menu_open)
 
 // Test (TOTK_COOP_TEST_NOTICESHOT=1): each notice's frame, overlay and all, 0.6 s after it is told (faded in), to
 // TOTK_MENU_TEST_DIR (else TOTK_SHOTS_DIR, else the game's folder) as notice-<id>.png; the file is logged.
-extern "C" const char *cfg_get(const char *name);
-extern "C" void rt_log(const char *fmt, ...);
 extern "C" const char *coop_notices_shot(void) {
     static int on = -1;
     static uint32_t done;

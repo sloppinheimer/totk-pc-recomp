@@ -28,9 +28,6 @@
 #include "coop_story.h"
 #include "coop_world.h"
 
-static float dist3(const float a[3], const float b[3]) {
-    return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-}
 
 // Enemies made at run time (no place in the map: a night's Stalkoblins, a spawner's) are made in the other games
 // too; each such actor's key is the one its maker gave it, kept here.
@@ -452,7 +449,7 @@ static uint32_t part_key(uint64_t a, const char *nm) {
         int32_t st = 0;
         coop_actor_name(t, tn, sizeof tn);
         if (!en_talus_body(tn)) continue;
-        if (!coop_rd(t + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = dist3(p, q)) > bd) continue;
+        if (!coop_rd(t + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = coop_dist3(p, q)) > bd) continue;
         uint64_t xa = 0;
         uint32_t xb = 0;
         if (!coop_enemy_key(t, &xa, &xb)) continue;
@@ -577,7 +574,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     float p[3], r[9];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) { send_soft = 1; return 0; }
     for (int k = 0; k < 32 && !ours; k++)
-        if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
+        if (made[k].state == 1 && !strcmp(made[k].name, nm) && coop_dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
     uint32_t pkey = coop_enemy_rel_key(a);
     // (A Talus arm is never sent under its part key, the key of its Talus and name, before the relation walk keys it: the
@@ -634,7 +631,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             st < 2 || st > 6)
             continue;
         if (pkey && made_held[k].key != pkey) continue;   // (an arm takes only its own key's copy)
-        if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;   // (sp.key is still the place key here: the salt below comes after this match)
+        if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || coop_dist3(q, p) > 3)) continue;   // (sp.key is still the place key here: the salt below comes after this match)
         uint32_t key = made_held[k].key;
         int from = made_held[k].from;
         keyed_drop(b);
@@ -1181,7 +1178,7 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         if (!a || atomic_load(&keyed[i].key) != key || coop_world_spawn_key(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
             strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_rd(a + COOP_ACTOR_POS, q, 12))
             continue;
-        float d = dist3(q, pos);
+        float d = coop_dist3(q, pos);
         if (!(d >= REMAKE_STALE_M)) continue;
         // (only a copy this game made for another game's SPAWN: keyed[] holds this game's own animals too, the ones it
         // made and sent. One of those another game took over and runs is asked again here once its own actor here is
@@ -1267,7 +1264,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             char tn[48];
             float q[3];
             coop_actor_name(t, tn, sizeof tn);
-            if (!en_talus_body(tn) || !coop_rd(t + COOP_ACTOR_POS, q, 12) || dist3(q, pos) > 40)
+            if (!en_talus_body(tn) || !coop_rd(t + COOP_ACTOR_POS, q, 12) || coop_dist3(q, pos) > 40)
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: this game's own %s here makes its own arms (keyed when one runs)", name, key, why, tn);
@@ -1279,7 +1276,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         // Made by name, they stood beside that Talus's own as a second set: build/moves-r2 Golem_Fort_D, B's three by-name
         // arms of A's Fort Talus at 89323.5, its parts 4 in A and 7 in B for 142 s.)
         for (int k = 0; k < 32; k++) {
-            if (!made[k].state || made[k].gone || !en_talus_body(made[k].name) || dist3(made[k].pos, pos) > 40)
+            if (!made[k].state || made[k].gone || !en_talus_body(made[k].name) || coop_dist3(made[k].pos, pos) > 40)
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: the %s being made here makes its own arms (keyed when one runs)", name, key, why, made[k].name);
@@ -1299,7 +1296,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         float q[3];
         char nm[48];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
-            dist3(q, pos) > 3 || strcmp(coop_actor_name(a, nm, sizeof nm), name))
+            coop_dist3(q, pos) > 3 || strcmp(coop_actor_name(a, nm, sizeof nm), name))
             continue;
         keyed_set(a, key);
         rt_log("coop: spawn sync: %s %08x %s: this game's own one there takes its key", name, key, why);
@@ -1316,7 +1313,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         float q[3], d;
         char nm[48];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
-            (d = dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
+            (d = coop_dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
             continue;
         best = a, bd = d;
     }
@@ -1340,7 +1337,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             float q[3], d;
             char nm[48];
             if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
-                (d = dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
+                (d = coop_dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
                 continue;
             mb = a, md = d;
         }
@@ -1447,8 +1444,8 @@ static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Lin
     float m = strncmp(sp->name, "Animal_", 7) || (sp->pad & 1) ? 0 : show_m(sp->name), p[3];
     uint64_t link = coop_player_actor(), age;
     NetState st;
-    if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || dist3(p, sp->pos) <= m) return 0;
-    return coop_net_remote(from, &st, &age) && age < COOP_STATE_FRESH_NS && dist3(st.pos, sp->pos) > m;
+    if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || coop_dist3(p, sp->pos) <= m) return 0;
+    return coop_net_remote(from, &st, &age) && age < COOP_STATE_FRESH_NS && coop_dist3(st.pos, sp->pos) > m;
 }
 static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
     if (!asleep_far(sp, from)) return 0;
@@ -1481,7 +1478,7 @@ static void asleep_prune(void) {
 // it would that of the copy made here. 0: none.
 static uint32_t asleep_own(const char *nm, const float p[3]) {
     for (int k = 0; k < ASLEEP_N; k++) {
-        if (!asleep[k].used || strcmp(asleep[k].sp.name, nm) || dist3(asleep[k].sp.pos, p) > 3) continue;
+        if (!asleep[k].used || strcmp(asleep[k].sp.name, nm) || coop_dist3(asleep[k].sp.pos, p) > 3) continue;
         asleep[k].used = 0;
         return asleep[k].sp.key;
     }

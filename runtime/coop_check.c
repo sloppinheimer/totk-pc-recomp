@@ -524,8 +524,13 @@ static int loop_key(const char *key) {
     size_t n = strlen(key);
     return strstr(key, "Track") || (n >= 4 && !strcmp(key + n - 4, "Loop"));
 }
-__thread int coop_check_emit_redo;   // (set as this hook runs the emit: coop_spawn.c's entry of it takes it and runs no hook,
+static __thread int coop_check_emit_redo;   // (set as this hook runs the emit: coop_spawn.c's entry of it takes it and runs no hook,
                                      // so the hooks before this one, which returned 0, run once per emit, not again inside it)
+int coop_check_emit_reentered(void) {
+    if (!coop_check_emit_redo) return 0;
+    coop_check_emit_redo = 0;
+    return 1;
+}
 int coop_check_emit_made(Cpu *c) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return 0;
     int what = 1;

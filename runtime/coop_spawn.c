@@ -434,7 +434,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     }
     if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
         {   // (the checker's own run of this emit: every hook below ran already. Taken once, so an emit the body makes runs its hooks)
-            if (coop_check_emit_redo) { coop_check_emit_redo = 0; return 0; }
+            if (coop_check_emit_reentered()) return 0;
         }
         if (coop_sage_emit(c)) return 1;   // coop_sage.c: this game's Sages' carried to their copies, a copy's own refused
         if (coop_linkfx_emit(c)) return 1;   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused

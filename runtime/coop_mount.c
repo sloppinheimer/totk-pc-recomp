@@ -299,7 +299,7 @@ uint64_t coop_mount_link_on(void) {
     return link ? mount_of_rider(rider_of(link), NULL, NULL) : 0;
 }
 uint64_t coop_mount_copy_rider_of(uint64_t a) {
-    for (int i = 0; a && i < coop_world_n_enemies && i < 512; i++) {
+    for (int i = 0; a && i < coop_world_n_enemies; i++) {
         uint64_t r = coop_world_enemies[i];
         if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
     }

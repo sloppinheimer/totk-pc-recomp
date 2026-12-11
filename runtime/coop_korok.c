@@ -49,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -198,7 +199,6 @@ static struct { uint64_t hash; float p[3]; uint16_t map; uint8_t carry, from; } 
 static int left_next;
 static struct { float p[3]; uint64_t hash; uint8_t found; int8_t a, c, h, f, st, req; } kr_at[KN];                          // the hidden Koroks loaded here (the last scan's)
 static int nkr_at;
-static float far3(const float *a, const float *b) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 static void found_here(uint64_t h, const float p[3], uint16_t map, int carry, int set) {   // (and it is this player's now: no longer left)
     plat_mutex_lock(&lk);
     int k = 0;
@@ -250,7 +250,7 @@ static int rock_piece(uint64_t a, const float at[3], int *walked, int *koroks) {
             miss = 0, ++*walked;
             if (memcmp(nm, "Npc_HiddenKorok", 15)) continue;
             ++*koroks;
-            if (far3(p, at) <= PART_M) return 1;
+            if (coop_dist3(p, at) <= PART_M) return 1;
         }
     return *koroks ? 0 : -1;
 }
@@ -296,7 +296,7 @@ static int rock_free(uint64_t a, const float p[3]) {   // (lk held) 1: no Korok'
     for (int i = 0; i < ROCK_N; i++) {
         if (!rock[i].actor) continue;
         if (a && rock[i].actor == a) return rock[i].piece == 0;
-        float d = far3(rock[i].p, p);
+        float d = coop_dist3(rock[i].p, p);
         if (!a && d < bd) bd = d, b = i;
     }
     return b >= 0 && rock[b].piece == 0;
@@ -306,8 +306,8 @@ int coop_korok_piece(const char *nm, const float p[3]) {
     int k = piece_name(nm), near = k == 1;
     if (k != 2) return near;
     plat_mutex_lock(&lk);
-    for (int i = 0; i < nkr_at && !near; i++) near = !kr_at[i].found && far3(kr_at[i].p, p) <= PART_M;
-    for (int i = 0; i < LEFT_N && !near; i++) near = left[i].hash && !left[i].carry && left[i].map == me_at.map && far3(left[i].p, p) <= PART_M;
+    for (int i = 0; i < nkr_at && !near; i++) near = !kr_at[i].found && coop_dist3(kr_at[i].p, p) <= PART_M;
+    for (int i = 0; i < LEFT_N && !near; i++) near = left[i].hash && !left[i].carry && left[i].map == me_at.map && coop_dist3(left[i].p, p) <= PART_M;
     plat_mutex_unlock(&lk);
     return near;
 }
@@ -321,10 +321,10 @@ int coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int mad
     uint16_t map = me_at.map;
     for (int i = 0; i < LEFT_N && !no; i++) {
         if (!left[i].hash || left[i].map != map) continue;
-        float d = far3(left[i].p, p);
+        float d = coop_dist3(left[i].p, p);
         no = left[i].carry ? d <= PART_M && !strncmp(nm, "KorokCarry", 10) : (d <= SPOT_M && strncmp(nm, "Obj_Tree", 8)) || (d <= PART_M && k && !made);
     }
-    if (!no && k && !made && me_at.have && !(k == 2 && rock_free(actor, p))) no = !(far3(me_at.p, p) <= (k == 1 ? TAKE_M : TAKE_ROCK_M));
+    if (!no && k && !made && me_at.have && !(k == 2 && rock_free(actor, p))) no = !(coop_dist3(me_at.p, p) <= (k == 1 ? TAKE_M : TAKE_ROCK_M));
     if (no) atomic_fetch_add_explicit(&n_left_moves, 1, memory_order_relaxed);
     plat_mutex_unlock(&lk);
     return no;
@@ -533,7 +533,7 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     int there = 0;
     if (k.kind <= KIND_CARRY && !coop_sess_loading()) {
         plat_mutex_lock(&lk);
-        there = me_at.have && me_at.map == k.map && far3(me_at.p, k.pos) <= THERE_M;
+        there = me_at.have && me_at.map == k.map && coop_dist3(me_at.p, k.pos) <= THERE_M;
         plat_mutex_unlock(&lk);
     }
     uint32_t w = atomic_load(&in_w);
@@ -608,7 +608,7 @@ static void korok_test(Cpu *c, uint64_t now_ns) {
         int b = -1;
         float bd = 60.0f, p[3];
         for (int i = 0; i < nkr; i++)
-            if (kr[i].hide == 1 && kr[i].req != 1 && coop_rd(kr[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < bd) bd = far3(p, at), b = i;
+            if (kr[i].hide == 1 && kr[i].req != 1 && coop_rd(kr[i].actor + COOP_ACTOR_POS, p, 12) && coop_dist3(p, at) < bd) bd = coop_dist3(p, at), b = i;
         memset(&w, 0, sizeof w);
         if (b < 0) rt_log("coop: test: korok: none hidden within 60 m of this Link at %.1f %.1f %.1f (%d loaded): solved by the script, or found in this save", at[0], at[1], at[2], nkr);
         else w.hash = kr[b].hash, rt_log("coop: test: korok: %016llx, %.1f m off, is still hidden: its event asked for here", (unsigned long long)w.hash, bd);
@@ -626,7 +626,7 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     int own = 0;
     uint32_t id = 0;
     int keeper = !strcmp(nm, "KorokCarryProgressKeeper");
-    if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && far3(p, cl_look.at) > 60.0f)) return;
+    if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && coop_dist3(p, cl_look.at) > 60.0f)) return;
     if (keeper) {
         cl_look.n++;
         rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)coop_actor_hash(a), p[0], p[1], p[2], plug_out(a, coop_murmur3(KEEPER_IS_CLEAR)));
@@ -635,7 +635,7 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     cl_look.n++;
     int known = coop_obj_ident(a, &own, &id), copy = known && own != coop_net_id();   // (the mirror's, still warming up or on the move too)
     rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d, IsInClearDist %d, its pair's keeper %d", frame_step_world_us() / 1e6, nm,
-           (unsigned long long)coop_actor_hash(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"), bb_bool(a, "IsInClearDist"), keeper_clear(coop_rd_ptr(a + 0x370)));
+           (unsigned long long)coop_actor_hash(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], coop_dist3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"), bb_bool(a, "IsInClearDist"), keeper_clear(coop_rd_ptr(a + 0x370)));
 }
 static void carry_look(void) {
     static int64_t next;
@@ -669,7 +669,7 @@ static void carry_test(Cpu *c) {
         plat_mutex_lock(&lk);
         memcpy(at, me_at.p, 12);
         plat_mutex_unlock(&lk);
-        for (int i = 0; i < nkd; i++) if (coop_rd(kd[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kd[i].actor, hash = coop_actor_hash(a);
+        for (int i = 0; i < nkd; i++) if (coop_rd(kd[i].actor + COOP_ACTOR_POS, p, 12) && coop_dist3(p, at) < best) best = coop_dist3(p, at), a = kd[i].actor, hash = coop_actor_hash(a);
         rt_log("coop: test: carry: the friend %016llx, %.1f m from this Link, reads IsInClearDist from now on (%d loaded, its pair's keeper reads clear %d)", (unsigned long long)hash,
                a ? best : -1.0f, nkd, a ? keeper_clear(coop_rd_ptr(a + 0x370)) : -1);
         state = a ? 1 : 2;
@@ -714,7 +714,7 @@ void en_korok_phase0(Cpu *c) {
             uint32_t n = atomic_fetch_add(&n_not_there, 1) + 1;
             if (n <= 40 || n % 50 == 0)
                 rt_log("coop: korok: %016llx %s by player %d at %.1f %.1f %.1f, this player not there (%.0f m off): not found here, nor later (%u so far)", (unsigned long long)k.hash,
-                       carry ? "brought to its friend" : "found", k.player, k.pos[0], k.pos[1], k.pos[2], me_at.have && me_at.map == k.map ? far3(me_at.p, k.pos) : -1.0f, n);
+                       carry ? "brought to its friend" : "found", k.player, k.pos[0], k.pos[1], k.pos[2], me_at.have && me_at.map == k.map ? coop_dist3(me_at.p, k.pos) : -1.0f, n);
             left_add(k.hash, k.pos, k.map, carry, k.player);
             continue;
         }

@@ -392,6 +392,24 @@ if float(to) != silence:
     print(f'FAIL relay: server/coop_relay.py TIMEOUT is {to}, coop_net.h COOP_RELAY_SILENCE_NS says {silence}')
     fail = True
 print(f'relay: {len(want) - 1} protocol values the same in server/coop_relay.py')
+# ... and the port: coop_net.h COOP_PORT, the relay's default and every port the Co-op tab's texts name
+port = int(re.search(r'#define COOP_PORT (\d+)', neth).group(1))
+rport = int(re.search(r"add_argument\('--port', type=int, default=(\d+)\)", relay).group(1))
+if rport != port:
+    print(f'FAIL relay: server/coop_relay.py --port defaults to {rport}, coop_net.h COOP_PORT is {port}')
+    fail = True
+for t in sorted(rt.glob('coop_text_*.inc')):
+    for p in sorted(set(re.findall(r'(?<![\d.])(4\d{4})(?![\d.])', t.read_text(encoding='utf-8'))) - {str(port)}):
+        print(f'FAIL port: {t.name} names port {p}, coop_net.h COOP_PORT is {port}')
+        fail = True
+# the checker's mirrors of the game's distances (tools/coop/check.py), each beside the C value it copies
+chk = (root / 'tools' / 'coop' / 'check.py').read_text(encoding='utf-8')
+for py, cfile, cname in (('TRAVEL_M', 'coop_notices.c', 'TRAVEL_JUMP_M'), ('FRAME_NEAR', 'coop_check.c', 'CHECK_NEAR')):
+    pv = float(re.search(r'^%s = ([\d.]+)' % py, chk, re.M).group(1))
+    cv = float(re.search(r'#define %s ([\d.]+)f?' % cname, (rt / cfile).read_text(encoding='utf-8')).group(1))
+    if pv != cv:
+        print(f'FAIL mirror: tools/coop/check.py {py} is {pv}, {cfile} {cname} is {cv}')
+        fail = True
 # 12: every EnCell field is set when its cell starts again for a new actor (coop_enemy.c en_cell_fresh), or listed in
 # tests/coop_cell_kept.txt as kept across actors: a field added to the cell and to neither carried one actor's state
 # into the next actor at that address (coop_enemy.c map_touch's comments name three such bugs).

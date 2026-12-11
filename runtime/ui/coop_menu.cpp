@@ -12,14 +12,6 @@ extern "C" {
 #include "ui/coop_menu.h"
 #include "vk_tags.h"
 #include "coop_notices.h"
-bool coop_tags_wanted(void);   // ui/coop_tags.cpp: the other players' names over their Links
-void coop_tags_draw(float w, float h, float scale, bool menu_open);
-bool coop_markers_wanted(void);   // ui/coop_markers.cpp: the other players on the map and the minimap
-void coop_markers_draw(float w, float h, float scale, bool menu_open);
-const char *coop_markers_shot(uint64_t frame);
-int coop_notices_wanted(void);   // coop_notices.c: joins, leaves and fast travels to show (checked each frame)
-void coop_notices_draw(float w, float h, float scale, bool menu_open);   // ui/coop_notices.cpp
-const char *coop_notices_shot(void);   // ui/coop_notices.cpp: TOTK_COOP_TEST_NOTICESHOT's file for this frame, or NULL
 }
 
 extern "C" bool coop_overlay_wanted(void) {

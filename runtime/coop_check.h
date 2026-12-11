@@ -21,7 +21,9 @@ void coop_check_charge(uint64_t enemy, uint64_t fruit, uint32_t key, int32_t idx
 void coop_check_shot_use(uint64_t S, uint64_t r);
 extern __thread int coop_check_quiet;
 void coop_check_emit(Cpu *c, int sound);
-extern __thread int coop_check_emit_redo;
+// 1 once, inside the emit coop_check_emit_made runs itself: the hook list it came from runs no hook again for it.
+// coop_spawn.c tests this first on that address and coop_check_emit_made last.
+int coop_check_emit_reentered(void);
 int coop_check_emit_made(Cpu *c);
 void coop_check_emit_end(Cpu *c);
 void coop_check_reaction(uint64_t actor, const char *key);

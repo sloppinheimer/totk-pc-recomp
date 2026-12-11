@@ -173,12 +173,8 @@ static uint8_t record_flags(const Chest *e) { return (uint8_t)(e->opened ? F_OPE
 // opened only after its get window is closed [read: the flow]) the turn stays: for as long as that window is open, so no time limit.
 // A talk or another event of theirs, and any event of one who has not had it, keeps nobody from it.
 static uint32_t n_turns;
-static uint64_t sender_of(uint64_t a) {   // its AttentionSender, whose +0x18 is the actor (as coop_lightroot.c)
-    uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;
-    return s && coop_rd_ptr(s + 0x18) == a ? s : 0;
-}
 static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 does it for bit 0)
-    uint64_t s = sender_of(a), arr;
+    uint64_t s = coop_attention_sender(a), arr;
     uint32_t w = 0, n = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || !(w & HOLD_BIT) == !!on) return;
     if (on) {
@@ -200,7 +196,7 @@ static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) 
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         uint32_t ev = 0;
         if (id == me) {
-            uint64_t s = sender_of(e->actor);
+            uint64_t s = coop_attention_sender(e->actor);
             uint8_t res = 0;
             if (!live || !mine || !coop_rd(mine + COOP_ACTOR_POS, p, 12)) continue;
             ev = coop_story_event_name(en, sizeof en) == 2 || (s && coop_rd(s + 0xb4, &res, 1) && res);   // (or pressed and not answered yet)

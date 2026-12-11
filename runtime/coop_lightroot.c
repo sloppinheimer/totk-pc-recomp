@@ -70,9 +70,9 @@ static uint64_t root_live(int i) {   // root i's actor, still that one
     uint64_t a = root[i].actor;
     return coop_actor_live(a) && coop_actor_gen_is(a, root[i].gen) && coop_actor_hash(a) == root[i].hash ? a : 0;
 }
-static uint64_t sender_of(uint64_t a) {   // its AttentionSender (class main+0x366d528), whose +0x18 is the actor
-    uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;
-    return s && coop_rd_ptr(s) == MOD_MAIN_BASE + SENDER_VT && coop_rd_ptr(s + 0x18) == a ? s : 0;
+static uint64_t sender_of(uint64_t a) {   // its AttentionSender, of that class (main+0x366d528) itself
+    uint64_t s = coop_attention_sender(a);
+    return s && coop_rd_ptr(s) == MOD_MAIN_BASE + SENDER_VT ? s : 0;
 }
 static float at_m(uint64_t a, const float p[3]) {
     float q[3];

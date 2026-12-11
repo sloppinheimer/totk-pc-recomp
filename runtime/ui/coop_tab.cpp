@@ -11,6 +11,7 @@
 
 extern "C" {
 #include "cfg.h"
+#include "ui/coop_menu.h"
 #include "coop_chars.h"
 #include "coop_net.h"
 #include "host.h"
@@ -142,12 +143,13 @@ static void field(const char *id, UiTextId label, char *buf, size_t n, float sca
     }
 }
 
+static const char *copied_id;   // the copy button last pressed, and when (ImGui's clock)
+static double copied_at;
+
 // An action that looks like one: a filled button the width of the page, with what it does under it.
 static bool action(const char *id, UiTextId label, UiTextId desc, float scale, bool danger = false) {
     char l[160];
     // A copy button reads "Copied" for 2 s after it was pressed (copied_id, copied_at: ImGui's clock).
-    extern const char *copied_id;
-    extern double copied_at;
     bool copied = copied_id && !strcmp(copied_id, id) && ImGui::GetTime() - copied_at < 2;
     snprintf(l, sizeof l, "%s%s", menu_text(copied ? UI_MENU_COOP_COPIED : label), id);
     ImVec4 base = danger ? ImVec4(0.55f, 0.20f, 0.18f, 1) : ImVec4(0.80f, 0.60f, 0.20f, 1);
@@ -165,8 +167,6 @@ static bool action(const char *id, UiTextId label, UiTextId desc, float scale, b
     return pressed;
 }
 
-const char *copied_id;
-double copied_at;
 // A button that puts text on the clipboard (play test: the host's address with a copy button).
 static void copy_button(const char *id, UiTextId label, UiTextId desc, const char *text, float scale) {
     if (action(id, label, desc, scale) && plat_clipboard_set(text)) copied_id = id, copied_at = ImGui::GetTime();

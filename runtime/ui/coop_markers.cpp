@@ -16,7 +16,7 @@ extern "C" {
 #include "coop_net.h"
 #include "host.h"
 #include "coop_markers.h"
-int coop_markers_on(void);
+#include "ui/coop_menu.h"
 }
 
 // Something to draw: markers on and a session with others in it (or the self test).

@@ -19,8 +19,7 @@ extern "C" {
 #include "vk_tags.h"
 #include "coop_markers.h"
 #include "coop_players.h"
-int coop_markers_map_open(void);   // coop_markers.c: the game's full map shows
-uint32_t menu_font_gen(void);      // ui/menu.cpp: vk_tags_font's generation of the overlay font
+#include "ui/coop_menu.h"
 }
 
 static_assert(sizeof(ImDrawVert) == sizeof(VkTagVert) && sizeof(ImDrawIdx) == 2, "vk_tags.c reads ImGui's vertices");
