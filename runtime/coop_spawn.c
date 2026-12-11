@@ -406,13 +406,14 @@ void coop_ctl_leave(void) {
 }
 // When this Link last held something with Ultrahand: the beam's part object (x0) +0x18 is 5 while it holds, 3 while it
 // aims (main+0x916860). coop_players.c: an autobuilt copy that comes apart is passed on to its owner only then.
-_Atomic int64_t coop_ultrahand_hold_us;
+static _Atomic int64_t ultrahand_hold_us;
+int64_t coop_ultrahand_held_us(void) { return atomic_load(&ultrahand_hold_us); }
 static int beam_hook(Cpu *c, uint64_t addr) {
     static __thread int inside;
     if (inside) return 0;
     {
         int32_t st = 0;
-        if (coop_rd(c->x[0] + 0x18, &st, 4) && st == 5) atomic_store(&coop_ultrahand_hold_us, frame_step_world_us());
+        if (coop_rd(c->x[0] + 0x18, &st, 4) && st == 5) atomic_store(&ultrahand_hold_us, frame_step_world_us());
     }
     if (!plat_mutex_trylock(&beam_lock)) {
         if (atomic_fetch_add(&beam_waits, 1) < 5) rt_log("coop: the Ultrahand beam was drawn by two threads at once; one waits");
@@ -849,7 +850,7 @@ void coop_tick(struct Cpu *c) {
             rt_log("coop: watch phase %d: %s, vtable main+%llx", watch_phase,
                    watch_phase == 1 ? (first ? "controller 1" : "input object") : "controller 0",
                    (unsigned long long)(coop_rd_ptr(target) - MOD_MAIN_BASE));
-            if (target && coop_watch_arm(target, 0x200)) watch_left = 90;
+            if (target && coop_watch_arm(target, 0x200, 0)) watch_left = 90;
             else watch_phase++;
         }
     }

@@ -939,12 +939,13 @@ static void eat_probe(Cpu *c, uint64_t node) {
     float ap[3] = {0}, b0[3] = {0};
     if (act > 0x10000) coop_rd(act + COOP_ACTOR_POS, ap, 12);
     char balls[200] = "";
-    int nb = atomic_load(&coop_test_spawn_n), bl = 0;
+    const float (*spawn_pt)[3];
+    int nb = coop_test_spawn_points(&spawn_pt), bl = 0;
     for (int i = 0; i < nb && i < 8; i++) {
         float d = -1;
-        int b = act > 0x10000 ? coop_enemy_nearest_bone(act, coop_test_spawn_pt[i], &d, b0) : -1;
+        int b = act > 0x10000 ? coop_enemy_nearest_bone(act, spawn_pt[i], &d, b0) : -1;
         bl += snprintf(balls + bl, sizeof balls - (size_t)bl, "%s ball %d at %.1f %.1f %.1f: bone %d %.1f m", i ? ";" : "", i + 1,
-                       coop_test_spawn_pt[i][0], coop_test_spawn_pt[i][1], coop_test_spawn_pt[i][2], b, d);
+                       spawn_pt[i][0], spawn_pt[i][1], spawn_pt[i][2], b, d);
         if (bl >= (int)sizeof balls) break;
     }
     int has = (mode == 2 ? ec : e8) > 0;
@@ -957,7 +958,7 @@ static void eat_probe(Cpu *c, uint64_t node) {
         for (int k = 0; k < 3; k++) cen[k] = hp[k] + (l > 1e-6f ? 2.0f * hx[k] / l : 0);
         int cl = 0;
         for (int i = 0; i < nb && i < 8 && cl < (int)sizeof cd - 32; i++) {
-            float dx = coop_test_spawn_pt[i][0] - cen[0], dy = coop_test_spawn_pt[i][1] - cen[1], dz = coop_test_spawn_pt[i][2] - cen[2];
+            float dx = spawn_pt[i][0] - cen[0], dy = spawn_pt[i][1] - cen[1], dz = spawn_pt[i][2] - cen[2];
             cl += snprintf(cd + cl, sizeof cd - (size_t)cl, " ball %d %.1f m", i + 1, sqrtf(dx * dx + dy * dy + dz * dz));
         }
     }

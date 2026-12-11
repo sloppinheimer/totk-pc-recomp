@@ -1137,7 +1137,7 @@ void arrow_copies(Cpu *c, Slot *s) {
                     // this game's (the other player's stand-in put inside the contraption broke a plank off, and the
                     // whole contraption went in both games: autobuild_stick_3rd.txt pair test); made again, not passed
                     // on. Taken apart by this game's Link (Ultrahand holding in the last 2 s), the owner's comes apart too.
-                    if ((MIRS(s)[k].flags & COOP_OBJ_AUTOBUILT) && frame_step_world_us() - atomic_load(&coop_ultrahand_hold_us) > 2000000) {
+                    if ((MIRS(s)[k].flags & COOP_OBJ_AUTOBUILT) && frame_step_world_us() - coop_ultrahand_held_us() > 2000000) {
                         rt_log("coop: slot %d: the copy of autobuilt %u (%s) came apart here (state %d) with no Ultrahand on it here; made again",
                                slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name, st);
                         MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0;

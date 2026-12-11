@@ -17,7 +17,7 @@ void coop_ctl_leave(void);
 // 0 skips this fault (the camera-only watch)
 // waits without holding the caller's core
 void coop_lock_wait(PlatMutex *m);
-extern _Atomic int64_t coop_ultrahand_hold_us;
+int64_t coop_ultrahand_held_us(void);   // the world time (us) this Link last held something with Ultrahand
 
 #ifdef __cplusplus
 }

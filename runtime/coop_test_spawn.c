@@ -29,8 +29,9 @@
 #include "coop_world.h"
 
 // The test spawns' places, where spawn made each (a NoGravity cannonball stays there): the move tour reads them.
-float coop_test_spawn_pt[8][3];
-_Atomic int coop_test_spawn_n;
+static float coop_test_spawn_pt[8][3];
+static _Atomic int coop_test_spawn_n;
+int coop_test_spawn_points(const float (**pts)[3]) { *pts = coop_test_spawn_pt; return atomic_load(&coop_test_spawn_n); }
 
 static const char *names[2] = {"Item_Fruit_A", "Npc_Kokiri007"};   // [1]: TOTK_COOP_TEST_SPAWN can change it
 // The handle the manager fills when the actor exists; it keeps the address, so it outlives the call.

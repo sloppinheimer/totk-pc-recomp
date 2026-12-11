@@ -20,7 +20,7 @@ static volatile LONG armed;
 static uint64_t lo, hi, page_lo, page_hi;   // the watched range and its pages
 static DWORD old_prot;
 static struct { volatile LONG64 fn; volatile LONG hits; volatile LONG min_off, max_off; } seen[SLOTS];
-int coop_watch_writes;   // set: only writes to the range are counted
+static int writes_only_on;   // only writes to the range are counted (coop_watch_arm)
 static volatile LONG outside;                // faults on the pages outside the range
 
 static void note(uint64_t fn, uint64_t addr) {
@@ -49,7 +49,7 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *ep) {
     if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
     uint64_t a = (uint64_t)er->ExceptionInformation[1];
     if (a < page_lo || a >= page_hi || !page_lo) return EXCEPTION_CONTINUE_SEARCH;
-    if (a >= lo && a < hi && (!coop_watch_writes || er->ExceptionInformation[0] == 1)) note(rt_lifted_function((uintptr_t)ep->ContextRecord->Rip), a);
+    if (a >= lo && a < hi && (!writes_only_on || er->ExceptionInformation[0] == 1)) note(rt_lifted_function((uintptr_t)ep->ContextRecord->Rip), a);
     else InterlockedIncrement(&outside);
     DWORD o;
     VirtualProtect((void *)(uintptr_t)page_lo, page_hi - page_lo, old_prot, &o);
@@ -57,9 +57,10 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *ep) {
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
-int coop_watch_arm(uint64_t addr, uint64_t len) {
+int coop_watch_arm(uint64_t addr, uint64_t len, int writes_only) {
     static int installed;
     if (armed) return 0;
+    writes_only_on = writes_only;
     rt_lifted_function(1);   // builds its table now, not inside the handler
     if (!installed) { AddVectoredExceptionHandler(1, veh); installed = 1; }
     memset((void *)seen, 0, sizeof seen);

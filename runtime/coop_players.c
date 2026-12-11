@@ -2163,7 +2163,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
         return;
     }
     if (which == 4) {   // 4: which code writes [comp107]+0x398 (the word the game puts back): a write watch for 1 s at 30 s
-        if (stage == 3 && now > 30) coop_watch_writes = 1, coop_watch_arm(c107 + 0x398, 4), stage = 4, rt_log("coop: test: fanset: watching writes");
+        if (stage == 3 && now > 30) coop_watch_arm(c107 + 0x398, 4, 1), stage = 4, rt_log("coop: test: fanset: watching writes");
         else if (stage == 4 && now > 31) coop_watch_disarm(), stage = 5;
         return;
     }
