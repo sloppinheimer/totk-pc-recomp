@@ -49,7 +49,6 @@ static struct {
     _Atomic int home_ok;
     _Atomic uint64_t home_of;   // the actor home is of: a reader takes home only for its own actor (below)
     uint32_t name_hash;   // its name's, when first seen (an actor in a gone one's memory has another)
-    uint64_t first_ns;    // when first seen (plat_now_ns: how long this game has run it, for whose an enemy is)
 } seen[SEEN_N];
 uint32_t coop_world_name_hash(uint64_t a) {
     char nm[48];
@@ -60,15 +59,24 @@ uint32_t coop_world_name_hash(uint64_t a) {
 }
 // Its first place, set where it is first seen (its first update): set at the first scan instead, up to 0.1 s later,
 // an enemy that moved by then had another key in each game (code review, 2026-11-06).
-static void set_home(int h, uint64_t actor) {
-    float p[3];
-    atomic_store_explicit(&seen[h].home_ok, 0, memory_order_relaxed);
-    seen[h].name_hash = coop_world_name_hash(actor);
-    seen[h].first_ns = plat_now_ns();
-    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
-    memcpy(seen[h].home, p, 12);
+// The cell's home taken from where its actor is now (0: its place not read)
+static int home_take(int h, uint64_t actor) {
+    if (!coop_rd(actor + COOP_ACTOR_POS, seen[h].home, 12)) return 0;
     atomic_store_explicit(&seen[h].home_of, actor, memory_order_release);
     atomic_store_explicit(&seen[h].home_ok, 1, memory_order_release);
+    return 1;
+}
+static void set_home(int h, uint64_t actor) {
+    atomic_store_explicit(&seen[h].home_ok, 0, memory_order_relaxed);
+    seen[h].name_hash = coop_world_name_hash(actor);
+    home_take(h, actor);
+}
+// The seen table's first cell for an actor (a run of 32 from it holds the actor)
+static inline uint32_t seen_h0(uint64_t a) { return (uint32_t)((a >> 4) * 2654435761u) & (SEEN_N - 1); }
+// The actor of a cell that ran its calc in the last second, or 0
+static inline uint64_t seen_live(int i, int64_t now) {
+    uint64_t a = atomic_load_explicit(&seen[i].actor, memory_order_relaxed);
+    return a && now - atomic_load_explicit(&seen[i].at_us, memory_order_relaxed) < 1000000 ? a : 0;
 }
 // home is the cell's own actor's (set by set_home, or by a scan for this actor)
 static int home_is(int h, uint64_t actor) {
@@ -78,7 +86,7 @@ static int home_is(int h, uint64_t actor) {
 void coop_actor_seen(uint64_t actor) {
     if (!actor) return;
     int64_t now = frame_step_world_us();
-    uint32_t h0 = (uint32_t)((actor >> 4) * 2654435761u) & (SEEN_N - 1), h = h0;
+    uint32_t h0 = seen_h0(actor), h = h0;
     // Its own cell first, over the whole run: taking the first free one before looking further moved an actor whose
     // cell was later in the run to an earlier one freed by a gone actor, and its key changed (the first position is
     // the cell's), so the other game no longer matched it (code review, 2026-11-06).
@@ -109,16 +117,16 @@ void coop_actor_seen(uint64_t actor) {
 static void each_live(void (*fn)(int cell, uint64_t actor, void *arg), void *arg) {
     int64_t now = frame_step_world_us();
     for (int i = 0; i < SEEN_N; i++) {
-        uint64_t a = atomic_load_explicit(&seen[i].actor, memory_order_relaxed);
-        if (a && now - atomic_load_explicit(&seen[i].at_us, memory_order_relaxed) < 1000000) fn(i, a, arg);
+        uint64_t a = seen_live(i, now);
+        if (a) fn(i, a, arg);
     }
 }
 
 void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg) {
     int64_t now = frame_step_world_us();
     for (int i = 0; i < SEEN_N; i++) {
-        uint64_t a = atomic_load_explicit(&seen[i].actor, memory_order_relaxed);
-        if (a && now - atomic_load_explicit(&seen[i].at_us, memory_order_relaxed) < 1000000) fn(a, arg);
+        uint64_t a = seen_live(i, now);
+        if (a) fn(a, arg);
     }
 }
 
@@ -188,7 +196,7 @@ uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3])
     return k ? k : coop_world_enemy_key(name, home);
 }
 int coop_world_live_now(uint64_t a) {   // ran its calc in the last second (the seen table)
-    uint32_t h = (uint32_t)((a >> 4) * 2654435761u) & (SEEN_N - 1);
+    uint32_t h = seen_h0(a);
     int64_t now = frame_step_world_us();
     for (int k = 0; k < 32; k++, h = (h + 1) & (SEEN_N - 1))
         if (atomic_load_explicit(&seen[h].actor, memory_order_relaxed) == a)
@@ -201,17 +209,13 @@ int coop_world_live_now(uint64_t a) {   // ran its calc in the last second (the 
 void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key, int first, void *arg), void *arg) {
     int64_t now = frame_step_world_us();
     for (int i = 0; i < SEEN_N; i++) {
-        uint64_t a = atomic_load_explicit(&seen[i].actor, memory_order_relaxed);
-        if (!a || now - atomic_load_explicit(&seen[i].at_us, memory_order_relaxed) >= 1000000) continue;
+        uint64_t a = seen_live(i, now);
+        if (!a) continue;
         char nm[48];
         coop_actor_name(a, nm, sizeof nm);
         int first = 0;
         static uint64_t first_of[SEEN_N];   // (the scan that first sees a cell's actor says so once)
-        if (!home_is(i, a)) {
-            if (!coop_rd(a + COOP_ACTOR_POS, seen[i].home, 12)) continue;
-            atomic_store_explicit(&seen[i].home_of, a, memory_order_release);
-            atomic_store_explicit(&seen[i].home_ok, 1, memory_order_release);
-        }
+        if (!home_is(i, a) && !home_take(i, a)) continue;
         if (first_of[i] != a) first_of[i] = a, first = 1;
         fn(a, nm, coop_world_actor_key(a, nm, seen[i].home), first, arg);
     }
@@ -224,7 +228,7 @@ void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key
 // entries in a row. fn gets the actor's name and its key: a placed one's by its placement; one made at run time by where
 // this game first saw it run, else by where it is now.
 static int seen_home(uint64_t actor, float out[3]) {
-    uint32_t h = (uint32_t)((actor >> 4) * 2654435761u) & (SEEN_N - 1);
+    uint32_t h = seen_h0(actor);
     for (int k = 0; k < 32; k++, h = (h + 1) & (SEEN_N - 1))
         if (atomic_load_explicit(&seen[h].actor, memory_order_relaxed) == actor) {
             if (!home_is((int)h, actor)) return 0;
@@ -370,11 +374,7 @@ uint32_t coop_actor_world_key(uint64_t a) {
 static uint32_t cell_key(int cell, uint64_t a, const char *nm) {
     uint32_t kk = coop_world_spawn_key(a);
     if (kk) return kk;
-    if (!home_is(cell, a)) {
-        if (!coop_rd(a + COOP_ACTOR_POS, seen[cell].home, 12)) return 0;
-        atomic_store_explicit(&seen[cell].home_of, a, memory_order_release);
-        atomic_store_explicit(&seen[cell].home_ok, 1, memory_order_release);
-    }
+    if (!home_is(cell, a) && !home_take(cell, a)) return 0;
     return coop_world_actor_key(a, nm, seen[cell].home);
 }
 // An enemy this game updates, with its key (0 if not an enemy); for the probes below.
