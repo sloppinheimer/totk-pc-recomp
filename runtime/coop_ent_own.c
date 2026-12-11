@@ -1040,7 +1040,7 @@ void own_causes(Cpu *c) {
     }
     for (int i = 0; i < ENT_N; i++) {   // a stick this Link rides whose island is another game's
         Ent *e = &ents[i];
-        if (!e->used || !e->actor || e->owner == me || !e->owner || !strstr(e->name, "Stick") || !ent_this_link_rides(e)) continue;
+        if (!e->used || !e->actor || e->owner == me || !e->owner || !ent_is_stick(e->name) || !ent_this_link_rides(e)) continue;
         if (own_req_open_for(e)) break;
         if (now - ride_closed < 1000) break;
         Req *r = req_open(e, TAKE_RIDE);

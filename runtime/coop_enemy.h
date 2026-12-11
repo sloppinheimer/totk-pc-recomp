@@ -481,6 +481,7 @@ void coop_enemy_phase0(Cpu *c);
 int coop_enemy_test_kind(const char *nm);
 int coop_weak_point_name(const char *nm);
 int coop_enemy_spawn_synced(const char *nm);
+int coop_enemy_part_name(const char *nm);   // a part, shot or helper of an enemy (a weak point, Dummy, Bullet, Tornado, Thorns, SecretStone): not an enemy of its own
 // (a menu in which phase 0 still runs: seen by the enemies not thinking)
 int coop_enemy_world_stands(void);
 // 2 a copy (another game runs it)

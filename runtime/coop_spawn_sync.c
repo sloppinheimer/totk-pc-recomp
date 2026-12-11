@@ -229,8 +229,7 @@ void coop_actor_marked(uint64_t a) {
         if (coop_mount_kind(nm)) born_add(a, 1);
         return;
     }
-    if (strncmp(nm, "Enemy_", 6) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
-        strstr(nm, "SecretStone") || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
+    if (strncmp(nm, "Enemy_", 6) || coop_enemy_part_name(nm) || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
         return;
     born_add(a, 1);
 }

@@ -270,7 +270,7 @@ static void link_read(void) {
     if (h) held_root = (int16_t)uf_find(ent_i(h));
     for (int i = 0; link_actor_now && i < ENT_N && ride_root < 0; i++) {   // (sticks only: the name is tested, not every part)
         Ent *e = &ents[i];
-        if (!e->used || !e->actor || !strstr(e->name, "Stick")) continue;
+        if (!e->used || !e->actor || !ent_is_stick(e->name)) continue;
         if (ctn_stick_rider(e->actor) == link_actor_now) ride_root = (int16_t)uf_find(i);
     }
 }
@@ -542,7 +542,7 @@ static void publish(Cpu *c) {
             if (cls != CLS_IDLE && now - cls_ms > 2000 && !ent_peer_paused(e->owner)) cls = CLS_IDLE;
             g->cls = cls;
             if (cls != CLS_IDLE)
-                for (int k = 0; k < nm; k++) if (strstr(mem[k]->name, "Stick")) set_add(ENT_SET_REFUSE_STICK, mem[k]->actor);
+                for (int k = 0; k < nm; k++) if (ent_is_stick(mem[k]->name)) set_add(ENT_SET_REFUSE_STICK, mem[k]->actor);
             uint64_t grp = ctn_part_group(mem[0]->actor);
             if (grp && nm >= 2) set_add(ENT_SET_FOLLOW_GROUP, grp);
         }

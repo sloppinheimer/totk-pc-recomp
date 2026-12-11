@@ -73,9 +73,7 @@ static void list_blockers(void) {
 }
 
 void coop_loadwatch_tick(void) {
-    uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
-    uint8_t b = 0;
-    int closed = mgr && coop_rd(mgr + 0xe1, &b, 1) && (b & 2);
+    int closed = coop_actors_teardown();
     static uint64_t since_ns, next_ns;
     static int reported;
     uint64_t now = plat_now_ns();

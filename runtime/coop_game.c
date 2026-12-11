@@ -437,6 +437,13 @@ int coop_actor_imaginary(uint64_t a) {
 // An ActorLink's actor (the game's handle to an actor: +8 its reference, +0x10 the id it was made for; the reference
 // holds the actor at +0x40 and its current id at +0x48): the actor while the ids agree, else 0 (it went, or the slot
 // holds another since). coop_link_actor_live also asks that it be in the world (coop_actor_live).
+// The actor manager's teardown flag (its byte +0xe1, bit 1): set when the game's delete-all-actors step starts, before
+// the first delete, and cleared after the last (research notes sync-v4/load-teardown).
+int coop_actors_teardown(void) {
+    uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
+    uint8_t b = 0;
+    return mgr && coop_rd(mgr + 0xe1, &b, 1) && (b & 2);
+}
 uint64_t coop_link_actor(uint64_t link) {
     uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
     uint32_t id = ~0u, rid = 0;

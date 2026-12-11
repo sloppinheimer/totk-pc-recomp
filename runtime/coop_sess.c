@@ -164,14 +164,8 @@ uint64_t coop_sess_frame_pc_ns(void) { return atomic_load(&frame_ns) - (uint64_t
 uint32_t coop_sess_frame_no(void) { return atomic_load(&frame_no); }
 uint32_t coop_sess_run_no(void) { return atomic_load(&run_no); }
 int coop_sess_paused(void) { return plat_now_ns() - atomic_load(&phase0_at) > 300000000ull; }
-// The game's teardown flag: set when its delete-all-actors step starts, before the first delete, and cleared after the
-// last (research notes sync-v4/load-teardown; the byte coop_loadwatch.c reads). Or no Link yet.
-int coop_sess_loading(void) {
-    uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
-    uint8_t b = 0;
-    if (mgr && coop_rd(mgr + 0xe1, &b, 1) && (b & 2)) return 1;
-    return !coop_player_actor();
-}
+// The game's teardown (coop_actors_teardown), or no Link yet.
+int coop_sess_loading(void) { return coop_actors_teardown() || !coop_player_actor(); }
 
 // Test (TOTK_COOP_TEST_SCRIPT_SYNC=1, tools/coop/follow_test.ps1's walk): the input script's timed lines ("@<ms>",
 // input.c script_apply_to) start in step in both games of a pair on one PC. Each game's world clock starts at its own

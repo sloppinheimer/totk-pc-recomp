@@ -75,7 +75,7 @@ int coop_weak_point_name(const char *nm) { return nm && (strstr(nm, "WeakPoint")
 static int kind_of(const char *nm);
 // A part of an enemy, by the census's categories, no whole enemy: weak points and secret stones (WeakPoint), dummies
 // (ObjectStaticActive), bullets, tornadoes and thorns (Shootable, ObjectGeneralActive). The spawn sync takes these.
-static int en_part_name(const char *nm) {
+int coop_enemy_part_name(const char *nm) {
     return coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
            strstr(nm, "SecretStone");
 }
@@ -83,7 +83,7 @@ int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind taken in by a
     // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
     if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
-    return kind_of(nm) || en_part_name(nm);
+    return kind_of(nm) || coop_enemy_part_name(nm);
 }
 
 
@@ -151,7 +151,7 @@ static int kind_of(const char *nm) {
     // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
     // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
     // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
-    if (en_part_name(nm) || strstr(nm, "EventStarter") || !strcmp(nm, "Enemy_Drake_Attention") || !strcmp(nm, "Enemy_Giant_Attention"))
+    if (coop_enemy_part_name(nm) || strstr(nm, "EventStarter") || !strcmp(nm, "Enemy_Drake_Attention") || !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
         if (!strncmp(nm, pre[i], strlen(pre[i]))) {
