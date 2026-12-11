@@ -29,6 +29,18 @@
 #include "coop_spawn.h"
 #include "coop_sess.h"
 
+#define REQ_N 64
+#define ASK_N 16
+#define ANS_N 64
+enum { RQ_FREE, RQ_OPEN, RQ_GRANTED, RQ_REFUSED, RQ_EXPIRED };
+enum { TAKE_GRAB = 1, TAKE_RIDE };
+typedef struct { uint32_t id; uint8_t state, reason, forwarded; Eid member; uint64_t to; int64_t opened, sent, closed; } Req;
+typedef struct { uint8_t used; uint32_t id; Eid e; uint8_t kind; uint32_t value; int64_t opened, sent; } Ask;
+typedef struct {            // the owner's memory of an answer, stored as fields and built again when sent
+    uint8_t used; uint64_t from; uint32_t id; uint8_t kind, type, reason, send, n; int64_t ms, until, sent;
+    uint64_t owner, asker; uint32_t epoch; Eid m[2 * ENT_MEMBERS]; uint32_t sw, on; uint64_t payer;
+} Ans;
+
 
 static Req reqs[REQ_N];
 static Ask asks[ASK_N];

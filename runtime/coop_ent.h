@@ -19,12 +19,6 @@ extern "C" {
 #define ISL_N 768
 #define BOND_N 1024
 #define STATED_N 128
-#define REQ_N 64
-#define OP_N 16
-#define SERVE_N 8
-#define ASK_N 16
-#define ANS_N 64
-#define ENT_PEND_N 64
 #define EV_N 1024
 #define GRP_N 512
 #define REC_N 64
@@ -119,25 +113,11 @@ typedef struct {            // a statement of two or more members, or of one mem
     uint8_t mk_fail;                               // the copy maker's runs for it that failed, one after another (coop_ent_rec.c)
 } Stated;
 
-enum { RQ_FREE, RQ_OPEN, RQ_GRANTED, RQ_REFUSED, RQ_EXPIRED };
-enum { TAKE_GRAB = 1, TAKE_RIDE };
-typedef struct { uint32_t id; uint8_t state, reason, forwarded; Eid member; uint64_t to; int64_t opened, sent, closed; } Req;
 
-enum { OP_FREE, OP_WAIT_GRANT_X, OP_SENT, OP_BREAKING };
-typedef struct {
-    uint32_t op; uint8_t state; Eid x, t; uint8_t sx, st; float rel[12];
-    uint64_t edge, to; int64_t opened, sent; uint8_t forwards, break_tries;
-} Op;
 
-typedef struct { uint8_t used; uint64_t from; uint32_t op; Eid x, t; uint8_t sx, st; uint32_t epoch_x; float rel[12]; int64_t since; uint8_t made; } Serve;
-typedef struct { uint8_t used; uint32_t id; Eid e; uint8_t kind; uint32_t value; int64_t opened, sent; } Ask;
 
-enum { ANS_TAKE = 1, ANS_BOND, ANS_REQ };
-typedef struct {            // the owner's memory of an answer, stored as fields and built again when sent
-    uint8_t used; uint64_t from; uint32_t id; uint8_t kind, type, reason, send, n; int64_t ms, until, sent;
-    uint64_t owner, asker; uint32_t epoch; Eid m[2 * ENT_MEMBERS]; uint32_t sw, on; uint64_t payer;
-} Ans;
 
+enum { ANS_TAKE = 1, ANS_BOND, ANS_REQ };   // an answer's kind (the owner's, coop_ent_own.c; its build, coop_ent_rec.c)
 typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms, ok_ms; uint32_t need_number; } EntPeer;   // ok_ms: when its index last agreed with this table
 
 enum { DEC_NONE, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };

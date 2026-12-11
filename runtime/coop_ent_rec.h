@@ -9,7 +9,6 @@
 extern "C" {
 #endif
 
-extern Op ops[OP_N];
 // max(game group count, our union) of its island
 // an operation of this game touches e's island
 int rec_op_open_for(const Ent *e);

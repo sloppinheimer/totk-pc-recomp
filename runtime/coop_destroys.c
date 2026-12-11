@@ -62,6 +62,16 @@
 #include "coop_players_int.h"
 #include "coop_enemy_held.h"
 
+#define TARGET_WATCH_M 120.0f
+// A Korok balloon or target on a pinwheel or a rail moves, and one made at run time is known by its name and the place each game
+// first saw it (coop_world.c coop_world_actor_key; a placed one by its placement), so the two games' keys differ for it. A told break whose
+// key is not here sets off the nearest live one of that name within TARGET_NEAR_M of the told place instead, one not
+// already set off: a pinwheel's balloons are told apart by place, not by which one, so each told break takes one here and
+// the Korok's count of them holds.
+#define TARGET_NEAR_M 8.0f
+#define TWATCH_N 2048
+#define TWATCH_LIVE 1024
+
 // An actor's Lumbered component: the entry of its component table with that class's vtable, 0 none; the entry's place is
 // the same for every actor, so it is looked for once.
 #define LUMBER_VT (MOD_MAIN_BASE + 0x3676238)

@@ -27,7 +27,16 @@
 #include "coop_ent_saved.h"
 #include "coop_korok.h"
 
-Op ops[OP_N];
+#define OP_N 16
+#define SERVE_N 8
+enum { OP_FREE, OP_WAIT_GRANT_X, OP_SENT, OP_BREAKING };
+typedef struct {
+    uint32_t op; uint8_t state; Eid x, t; uint8_t sx, st; float rel[12];
+    uint64_t edge, to; int64_t opened, sent; uint8_t forwards, break_tries;
+} Op;
+typedef struct { uint8_t used; uint64_t from; uint32_t op; Eid x, t; uint8_t sx, st; uint32_t epoch_x; float rel[12]; int64_t since; uint8_t made; } Serve;
+
+static Op ops[OP_N];
 static Serve serves[SERVE_N];
 static uint32_t op_next = 1;
 static struct { uint64_t from; uint32_t op; uint8_t ack, reason; uint64_t who; uint32_t epoch; int64_t ms; } bond_mem[16];

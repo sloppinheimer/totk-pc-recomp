@@ -77,6 +77,7 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
+#define VERB_WAIT 40
 
 
 #define FN_ACT 0x50ad74

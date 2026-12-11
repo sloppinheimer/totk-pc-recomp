@@ -38,6 +38,7 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
+#define GAIT_N 12   // (KIND_HORSE and KIND_ANIMAL: coop_enemy.h)
 
 
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11

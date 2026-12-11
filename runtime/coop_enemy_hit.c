@@ -40,6 +40,7 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_enemy_held.h"
+static void en_hit_hand_over(En *e);
 
 #define FN_RAG_RECOVER 0x1bdf2b4    // (ragdoll component): the recovery start, facts/enemies.md 8
 #define FN_RAG_STATE 0x1bdc9a0      // (ragdoll component, state): writes the state; the Recover module's end writes 0
@@ -574,7 +575,7 @@ int en_blow_hold_on(void) {
     return v;
 }
 // (this game gave e up: e->owner is the game that took it) what it owed the enemy goes there, and its life then
-void en_hit_hand_over(En *e) {
+static void en_hit_hand_over(En *e) {
     if (!e->owner || e->life != EN_LIVE) return;
     struct { int from; uint32_t serial; int32_t dmg; } owed[16];
     int n = 0, unnumbered = 0;

@@ -64,6 +64,39 @@
 #include "coop_players_int.h"
 #include "coop_enemy_held.h"
 
+typedef struct {                       // a copy here of an object another player sent (arrow_copies)
+    uint32_t id;
+    int state;                     // FREE, WANTED, REQUESTED or LIVE
+    char name[48];
+    uint8_t flags;                 // the owner's CoopObj.flags
+    uint8_t blowing;               // set off here (its life taken): runs its own update to do so
+    uint8_t launched;              // a beam's copy (beam_copy): 0 new, 1 its start known, 2 flying on its own
+    float b0[3], bv[3];            // ... its start, and its speed
+    float lpos[3], lrot[9];        // with COOP_OBJ_LOCAL: its place in the owner's bow's frame
+    float pos[3], rot[9];
+    _Alignas(16) uint8_t handle[0x40], link[0x40];
+    uint64_t actor, ref;
+    int ticks;
+    int keep_until;                // (taken_tick) an object handed over to its new owner: kept while its first report comes
+    uint8_t adopted;               // a copy enemy's own drop, paired with this object (adopt_for)
+    int pick_wait;                 // (taken_tick) an adopted one no longer listed: kept until then for its pick-up here
+    uint8_t trail;                 // an arrow's copy (arrow_trail): 0 not flown, 1 its trail made and flying, 2 ended
+    int tstill;                    // ... ticks it has not moved
+    float tlast[3];                // ... its place the tick before
+    uint32_t gen;                  // its actor's own id (coop_actor_id) when it became the copy (0 not read: fuse_take_copy)
+    char att_name[COOP_FUSE_NAME]; // what its owner's has fused to it, as this one was made ("A fused object lying in the world")
+    int32_t life, att_life;        // ... and its owner's lives, 0 not known
+    int32_t ex;                    // ... and its weapon's modifier (CoopObj.ex)
+    int att_off;                   // (taken_tick) since when its owner's has something else fused to it, 0 not
+    uint8_t life_set;              // bit 0: the weapon's put, bit 1: the material's
+    uint8_t att;                   // its attachment state as last logged (fuse_take_copy)
+    int fuse_until;                // (taken_tick) unlisted while a Fuse of it is under way here: kept until then
+    int fuse_ticks;                // ticks its attachment state stood at 2 or 3 while its steps could run (copy_fuse_busy)
+} ObjCopy;
+#define EHOLD_N 32
+typedef struct { float me[3]; int cand[32], n_cand, n_first_near; uint8_t cand_loot[32]; } PropScan;   // cand_loot: a noted drop (coop_enemy_loot.c), made past the new-objects gate
+#define AFX_N 24
+
 // The other player's stand-in is TotK Online's kind (read for behaviour only), an actor of its own, PlayerPuppet
 // (tools/coop/make_puppet_pack.py: Link's model, animations, equipment user and body, no Player component, so nothing
 // of its own moves it or its gear).

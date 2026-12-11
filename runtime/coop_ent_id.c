@@ -37,6 +37,8 @@
 #include "coop_world.h"
 #include "coop_sess.h"
 
+#define ENT_PEND_N 64
+
 
 // ---- The create hooks (S 4.2) ----------------------------------------------------------------------------------------------------
 static struct { _Atomic uint64_t r; _Atomic uint32_t info; } pend[ENT_PEND_N];   // pool record -> decision | batch << 8

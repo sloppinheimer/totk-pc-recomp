@@ -17,8 +17,6 @@ extern "C" {
 
 #define EN_N 256          // live entries
 #define EN_MAP_N 4096     // actors of a listed kind this game has
-#define EN_REST_N 1024    // resting records
-#define EN_TOMB_N 2048
 #define EN_SNAP_N 16      // states kept per copy
 #define EN_SLOT_N 6       // animation slots stated
 #define EN_PK_N 6         // random picks stated (coop_enemy_copy.c, "A random pick")

@@ -56,6 +56,8 @@
 #include "coop_spawn_sync.h"
 #include "coop_star.h"
 #include "coop_world.h"
+#define EN_REST_N 1024    // resting records
+#define EN_TOMB_N 2048
 
 
 // A weak point's actor name, whichever case its "p" has. A Talus's ore and Gohma's are WeakPoint

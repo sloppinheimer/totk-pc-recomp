@@ -7,7 +7,6 @@
 
 // An action verb (a request's +0x28 or +0x4c): None, and Wait (the verb a copy is asked for to leave its root).
 #define VERB_NONE 0x11c
-#define VERB_WAIT 40
 
 #ifdef __cplusplus
 extern "C" {
