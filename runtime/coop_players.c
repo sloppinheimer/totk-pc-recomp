@@ -538,7 +538,6 @@ static int ride_place(const Slot *s, float out[3]);   // the owner rides an obje
 static void shield_place(Cpu *c, Slot *s);
 static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade);
 static int item_local(uint64_t link, uint64_t item, float local[3]);
-#define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
 static void keep_player_eq(uint64_t me, uint64_t my_eq);
 // the proxy's back each frame (surf.txt, 2026-11-05). shield_place puts it where the owner's is instead.
 static int surf_shield(uint64_t actor) {
@@ -997,7 +996,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
     if (!body) return;
     _Alignas(16) float V[4] = {s->vel[0], s->vel[1], s->vel[2], 0};
     float rv[3], was[3] = {0};
-    int riding = s->ride_owner && s->ride_owner != COOP_RIDE_MOUNT && s->ride_actor && coop_ent_is(s->ride_actor) && (rb = coop_main_body(s->ride_actor)) != 0;
+    int riding = s->ride_owner && s->ride_actor && coop_ent_is(s->ride_actor) && (rb = coop_main_body(s->ride_actor)) != 0;
     if (riding && coop_rd(rb + 0xf8, rv, sizeof rv)) V[0] = rv[0], V[1] = rv[1], V[2] = rv[2];
     {   // (seated on this game's copy of its mount, coop_mount_seat: placed on the seat bone each frame, no velocity of
         // its own; its owner's spiked to 16 m/s through a Lynel's rodeo and moved it 0.26 m between placements)
@@ -1613,7 +1612,7 @@ static int ride_place(const Slot *s, float out[3]) {
     }
     uint64_t a = s->ride_actor;
     float p[3], r[9];
-    if (!s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id || !a) return 0;
+    if (!s->ride_owner || !s->ride_id || !a) return 0;
     if (!coop_actor_live(a) || !coop_actor_gen_is(a, s->ride_gen) ||
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
@@ -1653,7 +1652,7 @@ int coop_riders(uint64_t *ridden, float (*at)[3], int max) {
 static void ride_resolve(void) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
-        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || s->ride_owner == COOP_RIDE_DRAGON || !s->ride_id) {
+        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_DRAGON || !s->ride_id) {
             s->ride_actor = 0;   // (a dragon's body is found by ride_place itself: coop_dragon.c)
             continue;
         }
@@ -2879,7 +2878,7 @@ void coop_players_tick(Cpu *c) {
             float mx = 0;
             int ok = 1;
             for (int j = 0; j < 3; j++) ok &= isfinite(s->ride_off[j]), mx = fmaxf(mx, fabsf(s->ride_off[j]));
-            if (!ok || (s->ride_owner == COOP_RIDE_MOUNT && mx > 4.0f) || (s->ride_owner == COOP_RIDE_LIFT && mx > 8.0f)) {
+            if (!ok || (s->ride_owner == COOP_RIDE_LIFT && mx > 8.0f)) {
                 static int said;
                 if (!said++) rt_log("coop: slot %d: ride (owner %d, id %08x) with offset %g %g %g ignored", (int)(s - slots),
                                     s->ride_owner, s->ride_id, s->ride_off[0], s->ride_off[1], s->ride_off[2]);

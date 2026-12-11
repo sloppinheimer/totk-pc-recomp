@@ -46,8 +46,6 @@ typedef struct {
     int objs_first[COOP_OBJS];         // ... and first (taken_tick)
     uint64_t world;                    // its game's world (OBJS kind 9), 0 not stated yet: "What a leaving player's enemies dropped"
 } ObjPeer;
-#define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
-#define COOP_RIDE_LIFT 0xfb                              // ride_owner of a placed lift the game moves (coop_story.c; ride_id its placement hash, folded)
 #define EHOLD_N 32
 
 // ---- A fused object lying in the world ---------------------------------------------------------------------------------

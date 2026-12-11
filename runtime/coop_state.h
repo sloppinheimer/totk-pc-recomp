@@ -82,8 +82,7 @@ typedef struct NetState {
     float day_seconds;                // time of day, 0..86400 (-1 unknown): the host's is followed
     int32_t weather;                  // weather type at the player (-1 unknown): the host's is followed
     uint8_t ride_owner;               // riding: the player whose object this Link stands on (0 none), or
-                                      // COOP_RIDE_MOUNT (a horse: no longer sent; a rider so stated rides nothing)
-                                      // or 0xfb, a placed lift the game moves (coop_story.c, "Lifts")
+                                      // one of the COOP_RIDE_* values below (an entity, a sky dragon, a lift)
     uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_standin_fx.c, "The Earthwake"):
                                       // bits 0-1 its grave woke (a charge), 2-3 the burst message, 4-5 the end message
                                       // sent to it; bits 6-7 the charge ratio (EquipmentUser +0x4614) at the burst
@@ -147,7 +146,11 @@ typedef struct NetState {
 #define COOP_ST_EVENT_SHIFT 17             // 2 bits: event kind
 #define COOP_ST_FUSEDEV_SHIFT 20           // 2 bits: fused Zonai device, its shield on
 #define COOP_ST_FOLLOWS_AWAY (1u << 25)
-#define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
+// NetState.ride_owner values above the player ids (COOP_MAX_PLAYERS): what a rider stands on that no player owns.
+// 0xfe was a horse, no longer sent: a game reading it finds nothing of that owner and rides nothing.
+#define COOP_RIDE_ENTITY 0xfd   // an entity, named by its Eid in every game (coop_ent_ride_name)
+#define COOP_RIDE_DRAGON 0xfc   // a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
+#define COOP_RIDE_LIFT 0xfb     // a placed lift the game moves (coop_story.c, "Lifts"; ride_id its placement hash)
 // The STATE packet (net version 51) is not the struct: a u8 of parts (bit 0 the gear part), a u16 of the used slots
 // (bit i: anim[i] sent) and a u8 count of masks, then the core (the struct up to gear), the gear part (gear up to
 // anim) if sent, the used slots, and each mask's first 8 bytes with its nb bytes and nw words (coop_net.c).
