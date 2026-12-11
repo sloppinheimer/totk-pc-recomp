@@ -8,7 +8,6 @@ is left out as map-placed only while its game holds no more of them live there t
 Run: .venv\\Scripts\\python.exe tests\\coop_check_uses.py"""
 import contextlib, io, json, os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'coop'))
-sys.argv = ['check.py']
 import check  # noqa: E402
 
 N = 'Rock_Weapon'

@@ -87,6 +87,13 @@ def main():
             print(o.stdout.rstrip(), o.stderr.rstrip()[:400])
             if o.returncode:
                 bad = 1
+    # the checker's own tests (tools/coop/check.py's judges against made-up records)
+    for t in sorted((root / 'tests').glob('coop_check_*.py')):
+        o = subprocess.run([sys.executable, str(t)], cwd=root, capture_output=True, text=True, timeout=300)
+        print(f'== {t.stem}')
+        print(o.stdout.rstrip()[-1500:], o.stderr.rstrip()[-400:])
+        if o.returncode:
+            bad = 1
     return bad
 
 

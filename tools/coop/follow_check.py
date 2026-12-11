@@ -15,9 +15,9 @@ between samples). It passes when B's Link stayed within --level metres of A's (l
 yaws within --yaw degrees, and B 1.5 m or less above or below A (not fallen through the ground), at every sample of
 it. Exit 0 pass, 1 fail, 2 nothing to judge.
 """
-import json
 import math
 import re
+import record
 import sys
 from pathlib import Path
 
@@ -26,13 +26,7 @@ def load(arg):
     p = Path(arg)
     for f in (p / 'logs' / 'follow.jsonl', p / 'follow.jsonl', p):
         if f.is_file():
-            out = []
-            for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
-                try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    pass
-            return sorted(out, key=lambda s: s['t'])
+            return sorted(record.rows(f), key=lambda s: s['t'])
     sys.exit(f'follow_check: no follow.jsonl in {arg}')
 
 

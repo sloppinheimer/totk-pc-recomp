@@ -5,7 +5,6 @@ Run: .venv\Scripts\python.exe tests\coop_check_tex.py"""
 import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'coop'))
-sys.argv = ['check.py']
 import check  # noqa: E402
 
 

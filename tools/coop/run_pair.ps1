@@ -83,8 +83,8 @@ $src = Join-Path $root $(if ($env:COOP_RUN_SRC) { $env:COOP_RUN_SRC } else { 'bu
 if ($env:COOP_RUN_SRC -and (@($a, $b) -contains (Join-Path $root 'build\v143'))) { throw "COOP_RUN_SRC=$($env:COOP_RUN_SRC) with build\v143 as a game folder would relink it; give -ADir and -BDir other folders" }
 # Only this pair's games (from its two folders): another pair may run beside it, and a game of another checkout may be
 # someone playing.
-Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path.StartsWith("$a\", [StringComparison]::OrdinalIgnoreCase) -or $_.Path.StartsWith("$b\", [StringComparison]::OrdinalIgnoreCase)) } | Stop-Process -Force
-Start-Sleep 2
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')
+Close-Games @() @($a, $b)   # (gone before the folders are linked again)
 # The clash guard: no pair starts while any other game runs, another pair's or the tester's own, unless the lead's
 # build\gpu-two-pairs.flag allows two pairs. A slot's claim alone did not stop it: a builder ran a second pair in slot
 # 1's folders while it held slot 2's lock (the lead, 2026-11-23). Exit 15, logged void (clash); the runner that claimed
@@ -159,7 +159,6 @@ if (-not (Test-Path (Join-Path $root $Profile))) {
     exit 16
 }
 
-. (Join-Path $PSScriptRoot 'pair_lib.ps1')
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
 foreach ($d in @($a, $b) | Where-Object { $_ -ne $src }) { Set-GameLinks $src $d }

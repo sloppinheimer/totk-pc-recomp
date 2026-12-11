@@ -18,8 +18,7 @@ Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records the checker reads: off in a plain game)
 $a = Join-Path $root 'build\v143'; $b = Join-Path $root 'build\v143b'
 . (Join-Path $PSScriptRoot 'pair_lib.ps1')
-Stop-GamesIn $a, $b   # (this script's own games only: never another on this PC)
-Start-Sleep 2
+Close-Games @() @($a, $b)   # (this script's own games only, gone before the folders are linked again)
 Set-GameLinks $a $b
 foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -ErrorAction SilentlyContinue }   # (an older run's must not stand in)
 . (Join-Path $PSScriptRoot 'quiet.ps1')
@@ -56,8 +55,7 @@ foreach ($g in @(@{dir = $a; prof = 'build\prof-coop-a'; script = $ScriptA; name
 }
 $deadline = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited })) { Start-Sleep 1 }
-$games | Where-Object { -not $_.HasExited } | Stop-Process -Force
-Start-Sleep 1
+Close-Games $games @($a, $b)
 foreach ($d in $a, $b) {
     "=== $d"
     Select-String -Path (Join-Path $d 'logs\totk.log') -Pattern 'coop (net|relay)|coop: (test|slot \d: (Player|its)|remote player|player slot)|FATAL' | Select-Object -ExpandProperty Line

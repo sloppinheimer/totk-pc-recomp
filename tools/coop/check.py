@@ -5718,6 +5718,24 @@ def sky_falls(d):
     return out
 
 
+def record_span(d):
+    """The first and last frame time ("f" lines) of a game's check.jsonl, (None, None) with none."""
+    t0 = t1 = None
+    path = logf(d, 'check.jsonl')
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if line.startswith('{"k":"f"'):
+                    i = line.find('"t":')
+                    try:
+                        t = float(line[i + 4:line.index(',', i)])
+                    except ValueError:
+                        continue
+                    t0 = t if t0 is None else t0
+                    t1 = t
+    return t0, t1
+
+
 def sky_judged(args, fail, game_names=('A', 'B')):
     """Each sky drop's block (Obj_SkyFallenBox*, made by the scene's JunkBoxMgr; docs/coop/sky-drops.md) is to land in both
     games at one place and time: one game drops it and the object mirror makes and drives the other game's. Each block that
@@ -5728,22 +5746,7 @@ def sky_judged(args, fail, game_names=('A', 'B')):
     if not any(F):
         print('sky drops: none recorded (no "sk" lines: an older build, or no block fell near a Link)')
         return
-    span = []
-    for d in args[:2]:
-        t0 = t1 = None
-        path = logf(d, 'check.jsonl')
-        if os.path.exists(path):
-            with open(path, encoding='utf-8', errors='replace') as f:
-                for line in f:
-                    if line.startswith('{"k":"f"'):
-                        i = line.find('"t":')
-                        try:
-                            t = float(line[i + 4:line.index(',', i)])
-                        except ValueError:
-                            continue
-                        t0 = t if t0 is None else t0
-                        t1 = t
-        span.append((t0, t1))
+    span = [record_span(d) for d in args[:2]]
     used = [set(), set()]
     rows, n_pair, n_unj = [], 0, 0
     for g in (0, 1):
@@ -5947,22 +5950,7 @@ def strikes_judged(args, fail, game_names=('A', 'B')):
     if not any(S):
         print('lightning strikes: none recorded (no "ls" lines: an older build, or no strike near a Link)')
         return
-    span = []
-    for d in args[:2]:
-        t0 = t1 = None
-        path = logf(d, 'check.jsonl')
-        if os.path.exists(path):
-            with open(path, encoding='utf-8', errors='replace') as f:
-                for line in f:
-                    if line.startswith('{"k":"f"'):
-                        i = line.find('"t":')
-                        try:
-                            t = float(line[i + 4:line.index(',', i)])
-                        except ValueError:
-                            continue
-                        t0 = t if t0 is None else t0
-                        t1 = t
-        span.append((t0, t1))
+    span = [record_span(d) for d in args[:2]]
     used = [set(), set()]
     rows, n_pair, n_unj = [], 0, 0
     for g in (0, 1):

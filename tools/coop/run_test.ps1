@@ -7,8 +7,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
 . (Join-Path $PSScriptRoot 'pair_lib.ps1')
-Stop-GamesIn (Join-Path $root 'build\v143')   # (this script's own game only: never another on this PC)
-Start-Sleep 2
+Close-Games @() @((Join-Path $root 'build\v143'))   # (this script's own game only, gone before it starts again)
 $profDir = Join-Path $root 'build\prof-coop'
 if (Test-Path $profDir) { Remove-Item -Recurse -Force $profDir }
 Copy-Item -Recurse (Join-Path $root 'build\profile-v143') $profDir
@@ -23,6 +22,5 @@ $env:TOTK_COOP_PROF = $Prof
 $p = Start-Quiet (Join-Path $root 'build\v143\totk.exe') '' (Join-Path $root 'build\v143')
 $deadline = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep 1 }
-if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-Start-Sleep 1
+Close-Games @($p) @((Join-Path $root 'build\v143'))
 Select-String -Path build\v143\logs\totk.log -Pattern 'coop:|FATAL' | Select-Object -ExpandProperty Line

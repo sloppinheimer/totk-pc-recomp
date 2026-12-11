@@ -275,14 +275,25 @@ def flight_info(a):
     return out
 
 
+_no_record_said = set()
+
+
+def no_record(path):
+    """A record a run should have left is missing: said once on stderr, so the matrix's "not seen" is not mistaken for the
+    game's."""
+    if path not in _no_record_said:
+        _no_record_said.add(path)
+        print(f'behaviour_matrix: no record: {path}', file=sys.stderr)
+
+
 def frames_of(path):
     """check.jsonl's frame lines: [(t, {sync id: (x, y, z)})], every synced actor the game shows, run here or a copy"""
     out = []
     try:
         for d in record.rows(path, prefix='{"k":"f"'):
             out.append((d['t'], {e[0][1:]: (e[1], e[2], e[3]) for e in d.get('a', []) if isinstance(e, list) and len(e) > 3}))
-    except OSError:
-        pass
+    except OSError as e:
+        no_record(e.filename)
     return out
 
 
@@ -296,8 +307,8 @@ def world_of(path):
                     m = re.search(r'"t":([\d.]+),.*?"world":([\d.]+)', l)
                     if m:
                         out.append((float(m.group(1)), float(m.group(2))))
-    except OSError:
-        pass
+    except OSError as e:
+        no_record(e.filename)
     return out
 
 
@@ -368,8 +379,8 @@ def near_frames(run, tid):
                         except ValueError:
                             continue
                         pose[gi].append((float(mt.group(1)), x, y, z, 2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)))
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
     return links, pose
 
 
@@ -396,8 +407,8 @@ def near_targets(run, tid):
                         rows.append((t, int(a), int(b)))
                     else:
                         rows.append((t, -1, -1))
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
         out[gi] = rows if any_tg else []
     return out
 
@@ -435,8 +446,8 @@ def claims_of(run):
                             t = int(m.group(2)) / 1e9
                             if t < out.get(m.group(1), 1e30):
                                 out[m.group(1)] = t
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
     return out
 
 
@@ -462,8 +473,8 @@ def frames_by_id(run):
                         for a in r.get('a', []):
                             if str(a.get('id', ''))[:1] in ('r', 'p') and 'hp' in a:
                                 hp[gi].setdefault(a['id'][1:], []).append((r['t'], a['hp']))
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
         for d in (fr[gi], hp[gi]):   # (in time order: near_at bisects them, and a product's first frame is the earliest)
             for xs in d.values():
                 xs.sort()
@@ -563,8 +574,8 @@ def main():
                         m = ATT_LINE.search(l)
                         if m and m.group(4) == dev and ids.get(m.group(2)) in toured:
                             seen.setdefault(ids[m.group(2)], set()).add((gi, m.group(3)))
-            except OSError:
-                pass
+            except OSError as e:
+                no_record(e.filename)
         good = [i for i, s in seen.items() if {w for _, w in s} >= {'run here', 'a copy'}]
         where = '; '.join(f"{i}: " + ', '.join(f"{'AB'[gi]} {w}" for gi, w in sorted(s)) for i, s in seen.items())
         print(f"  setup: {dev} fused: {where or 'never seen on the toured enemy'}{'' if good else ' (not on one enemy as both its owner and its copy)'}")
@@ -600,8 +611,8 @@ def main():
                         mt = re.match(r'\{"t":([\d.]+)', la)
                         if mt:
                             stood_t.append((gi, float(mt.group(1))))
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
     changes = []
     for gi, _, a in owners:
         ot = a.get('own_t', [])
@@ -644,8 +655,8 @@ def main():
                             mn = re.match(r'\{"k":"mk[a-z]*","t":[\d.]+,"n":"([^"]+)"', lc)   # (its name from its own create record, the sync's lines aside)
                             if mn and not names.get('00000000' + mr.group(1)):
                                 names['00000000' + mr.group(1)] = mn.group(1)
-        except OSError:
-            pass
+        except OSError as e:
+            no_record(e.filename)
     # (a summon row, "v<N>&child[:<kind>,...]": its products, from both games' frames (frames_by_id, made and placed
     # ids). A child by relation is a product of each summon it stands in a frame after: a Wizzrobe's Keese stood as its
     # holder child, asleep, from the Wizzrobe's make on, and the summon woke it; its start is the sync's first stamped
