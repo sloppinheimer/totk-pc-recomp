@@ -554,24 +554,25 @@ static void hit_pass(En *e, int by, uint32_t blow, int32_t dmg, const char *why)
     rt_log("coop: en: hit: player %d's %d life%s on %s %016llx passed on to player %d, which runs it now (%s)", by, dmg, bl, e->name,
            (unsigned long long)e->id.a, en_peer_id(e->owner), why);
 }
+static _Atomic int any;   // (blows added and not yet cleared: coop_blow_add)
+// Test (TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]): see coop_blow_add; nohold: the offers do not wait for a blow (so a
+// hand-over passes it on: en_hit_hand_over)
+static int en_blow_hold_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); v = !(e && strstr(e, "nohold")); }
+    return v;
+}
 // 1: a blow sent whole waits here for that enemy's hit update, or was added and its life is not yet taken (its calc
 // takes it after the hit update that added it: blow_life looks 3 frames on)
-static _Atomic int any;   // (blows added and not yet cleared: coop_blow_add)
 int en_blow_owed(Enid id, uint64_t actor) {
     int r = 0;
+    if (!en_blow_hold_on()) return 0;
     if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed) && !atomic_load_explicit(&any, memory_order_relaxed)) return 0;
     plat_mutex_lock(&blow_lk);
     for (int k = 0; k < 8 && !r; k++) r = blow_in[k].used && enid_eq(blow_in[k].id, id);
     for (int k = 0; k < 8 && !r && actor; k++) r = blow_added[k].dc && blow_added[k].hp >= 0 && blow_added[k].actor == actor;
     plat_mutex_unlock(&blow_lk);
     return r;
-}
-// Test (TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]): see coop_blow_add; nohold: the offers do not wait for a blow (so a
-// hand-over passes it on: en_hit_hand_over)
-int en_blow_hold_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); v = !(e && strstr(e, "nohold")); }
-    return v;
 }
 // (this game gave e up: e->owner is the game that took it) what it owed the enemy goes there, and its life then
 static void en_hit_hand_over(En *e) {

@@ -36,8 +36,6 @@ void en_hit_owner_after(EnCell *gm, int mine);   // and after (coop_enemy.c en_a
 void en_hit_msg(const CoopCtrMsg *m, int from);
 // another player's blows on this game's enemy, whole
 void coop_blow_add(Cpu *c, uint64_t dc);
-// the offers wait for it (TOTK_COOP_EN_TEST_BLOW_WAIT ...,nohold: not)
-int en_blow_hold_on(void);
 void en_hsm_copy(uint64_t actor, EnCell *m);
 // hits sent and applied, deaths seen
 void en_hit_phase0(void);

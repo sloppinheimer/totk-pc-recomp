@@ -1659,7 +1659,7 @@ static void handover(En *e, uint64_t now) {
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         int flinch = e->cell >= 0 && atomic_load(&en_map[e->cell].flinch);
-        int owed = en_blow_hold_on() && en_blow_owed(e->id, e->actor);   // (a blow sent whole waits here: coop_enemy_hit.c, "A hand-over's life")
+        int owed = en_blow_owed(e->id, e->actor);   // (a blow sent whole waits here: coop_enemy_hit.c, "A hand-over's life")
         if (e->pend_dmg || owed || flinch || (rq & 1) || rs) {
             static int said;   // (not again for the enemy and epoch last said: this is asked every frame while a flinch lasts)
             static uint64_t said_id;
@@ -1738,7 +1738,7 @@ static int an_still(const En *e, uint64_t now) {
 }
 // Offered to that game alone, as the hand-over offers (handover's end), when nothing holds it here: 1 offered
 static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, float best) {
-    if (e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || (e->cell >= 0 && atomic_load(&en_map[e->cell].flinch)) || lift_state_of(e->actor) > 0) return 0;
+    if (e->pend_dmg || (en_blow_owed(e->id, e->actor)) || (e->cell >= 0 && atomic_load(&en_map[e->cell].flinch)) || lift_state_of(e->actor) > 0) return 0;
     int recent = 0;
     for (int k = 0; k < 3; k++)
         if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC) recent++;
@@ -1920,7 +1920,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         // (this game's world stands for this enemy: no runner of it entered since this pass first saw the stand)
         // (and no hit of another game's waiting: it is applied after this pass, en_hit_phase0, and an offer in the
         // pass that applies one left its flinch in the game that gave the enemy away, research R34 5b)
-        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && !e->pend_dmg && !(en_blow_hold_on() && en_blow_owed(e->id, e->cell >= 0 ? e->actor : 0)) && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
+        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && !e->pend_dmg && !(en_blow_owed(e->id, e->cell >= 0 ? e->actor : 0)) && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
@@ -2478,7 +2478,7 @@ static void take_msg(const CoopCtrMsg *m) {
         int32_t rs = 0;
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
-        const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
+        const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
                          e->cur.hide & 3 ? "it is not drawn" :
                          coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" :
                          en_touched_here(e) ? "this game's Link stands on or climbs it" : NULL;
