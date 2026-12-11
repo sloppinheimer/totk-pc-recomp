@@ -397,10 +397,10 @@ static void gone_children(uint64_t a, const char *nm) {
     int32_t n = 0;
     if (!list || !coop_rd(comp + 0x30, &n, 4)) return;
     for (int i = 0; i < n && i < 64; i++) {
-        uint64_t hold = coop_rd_ptr(list + 0x28ull * (uint64_t)i + 8), ch = hold ? coop_rd_ptr(hold + 0x40) : 0;
-        uint32_t id = 0, hid = 1, pf = 0;
+        uint64_t ch = coop_link_actor(list + 0x28ull * (uint64_t)i);
+        uint32_t pf = 0;
         uint16_t w = 0;
-        if (!ch || !coop_rd(list + 0x28ull * (uint64_t)i + 0x10, &id, 4) || !coop_rd(hold + 0x48, &hid, 4) || id != hid) continue;
+        if (!ch) continue;
         uint64_t dc = coop_rd_ptr(coop_actor_comps(ch) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
         if (!dc || !coop_rd(dc + 0x2c, &w, 2)) continue;
         if (!(w & 2)) {
@@ -532,9 +532,8 @@ void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret) {
     memcpy(f.name, nm, sizeof nm), memcpy(f.pos, p, 12), coop_quat_of_rot(m, f.q);
     size_t tl = strlen(nm);
     for (uint32_t i = 0; list && i < n && i < 4; i++) {   // (each 0x28: the name, the create's handle, its actor's link)
-        uint64_t ref = coop_rd_ptr(list + i * 0x28 + 0x18), x = ref ? coop_rd_ptr(ref + 0x40) : 0;
-        uint32_t lid = 0, rid = 0;
-        if (!x || !coop_rd(list + i * 0x28 + 0x20, &lid, 4) || !coop_rd(ref + 0x48, &rid, 4) || lid != rid) continue;
+        uint64_t x = coop_link_actor(list + i * 0x28 + 0x10);
+        if (!x) continue;
         coop_actor_name(x, pn, sizeof pn);
         if (strncmp(pn, nm, tl)) continue;
         if (!strcmp(pn + tl, "_Stump")) f.stump = x, f.stump_no = coop_actor_id(x);

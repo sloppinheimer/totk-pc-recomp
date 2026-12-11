@@ -5686,9 +5686,8 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
     {   // (its own meal, which its owner holds too and whose lift was let through: kept. It was let fall in the next pass,
         // and lay loose for its 10 s: build/run1b-1130/Bokoblin, B, "lifts its own holder child 15f106b10: let through" and
         // then "held something in this game", PLAN.md D14. The held actor: the link's holder +0xd8, its +0x40)
-        uint64_t h = coop_rd_ptr(lf + 0xd8), held = h > 0x10000 ? coop_rd_ptr(h + 0x40) : 0;
-        int32_t lid = -1, hid = 0;
-        if (held && coop_rd(lf + 0xe0, &lid, 4) && coop_rd(h + 0x48, &hid, 4) && lid == hid && en_holdkid_own(actor, held)) return;
+        uint64_t held = coop_link_actor(lf + 0xd0);
+        if (held && en_holdkid_own(actor, held)) return;
     }
     if (ref == m->lift_let && fr - m->lift_frame < 60) return;
     m->lift_let = ref, m->lift_frame = fr;
