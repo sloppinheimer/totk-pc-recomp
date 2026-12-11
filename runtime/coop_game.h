@@ -61,12 +61,12 @@ const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
 // An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a
 // gone actor's memory again, also for one of the same name, so a kept pointer is still that actor only while this matches.
 uint32_t coop_actor_id(uint64_t actor);
-// An actor's state (COOP_ACTOR_STATE) in the world: 2 to 6, past its making and not going away; of those, 3 and 6 are
-// asleep (the game's own test of a holder slot's actor takes them as asleep: main+0x1b129f0, research
-// parts-and-rain.md 1).
 // How many times a reader of a seqlocked copy (its count odd while a writer is in it, changed when the writer is done)
 // reads again before giving up for this call; what each reader does then follows its loop.
 #define COOP_SEQ_TRIES 4
+// An actor's state (COOP_ACTOR_STATE) in the world: 2 to 6, past its making and not going away; of those, 3 and 6 are
+// asleep (the game's own test of a holder slot's actor takes them as asleep: main+0x1b129f0, research
+// parts-and-rain.md 1).
 #define COOP_STATE_LIVE(st) ((st) >= 2 && (st) <= 6)
 #define COOP_STATE_ASLEEP(st) ((st) == 3 || (st) == 6)
 int coop_actor_live(uint64_t actor);

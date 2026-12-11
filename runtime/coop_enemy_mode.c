@@ -19,7 +19,7 @@
 //
 // The blackboard ([[[actor+0x228]+0]+0x10]): the bools' section at +0x198, the s32s' at +0xa8; each holds its count
 // (+0), values (+8), a hash table {u32 hash, s32 index} at +0x30 of the size at +0x3c, locks (+0x48) and change
-// counters (+0x58), a byte per key [read: coop_game.c coop_bb_index and coop_enemy_copy.c bk_cell, from the game's setter].
+// counters (+0x58), a byte per key [read: coop_bb.c coop_bb_index and coop_enemy_copy.c bk_cell, from the game's setter].
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>

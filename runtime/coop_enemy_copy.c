@@ -907,7 +907,7 @@ void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N],
 // The bools below travel in STATE as bits (0x80: stated at all; bit k: key k is true; a key the actor's blackboard does
 // not have reads false) and a copy's own blackboard is given them, so a game that takes the enemy over finds them.
 // The blackboard ([[[actor+0x228]+0]+0x10]): its bools' section at +0x198 (count +0, values +8, a table of {u32 hash,
-// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name: coop_game.c coop_bb_index), a lock byte per
+// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name: coop_bb.c coop_bb_index), a lock byte per
 // bool at [+0x1e0] and a change counter per bool at [+0x1f0], as the game's own setter writes them
 // (ExecuteBlackboardSetBool, main+0x740b68, its actor case: a locked bool is left, the counter goes up by one).
 static const char *const mem_keys[] = {"IsMagicWeather", "IsShootMagicObj"};

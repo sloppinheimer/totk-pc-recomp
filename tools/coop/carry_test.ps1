@@ -17,25 +17,20 @@
 param([string]$Python = '.venv\Scripts\python.exe', [string]$Records = 'build\carry1', [int]$Seconds = 200, [string]$Name = 'carry-test', [string]$Profile = 'build\profile-v143')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 7200
-"slot: $slot"
-if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
+. (Join-Path $PSScriptRoot 'slot_claim.ps1'); . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+try { $slot = Claim-Slot -Name $Name -TimeoutS 7200 } catch { "no slot: $_"; exit 3 }
+"slot: $($slot.SLOT)"
+$sp = Slot-PairArgs $slot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
 $t0 = Get-Date
 try {
     $envA = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-881.3,125.6,914.7;TOTK_COOP_TEST_PUT=62,-881.3,125.8,927.7;TOTK_COOP_TEST_CARRY=64'
     $envB = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-879.9,125.6,914.7;TOTK_COOP_TEST_PUT=62,-879.9,125.8,927.7;TOTK_COOP_TEST_CARRY=99999'
-    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\carry_press.txt -ScriptB tools\coop\carry_press_b.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
+    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\carry_press.txt -ScriptB tools\coop\carry_press_b.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name @sp
     $rc = $LASTEXITCODE
     "pair exit: $rc"
-    foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
-        New-Item -ItemType Directory -Force (Join-Path $Records $g[0]) | Out-Null
-        foreach ($f in 'check.jsonl', 'totk.log', 'audit.jsonl') {
-            $src = Join-Path $g[1] $f
-            if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $t0) { Copy-Item $src (Join-Path $Records $g[0]) -Force } else { "$($g[0]) $($f): not written by this run, not kept" }
-        }
-    }
+    Save-PairLogs @($slot.ADIR, $slot.BDIR) @('check.jsonl', 'totk.log', 'audit.jsonl') $Records $t0
 } finally {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
+    Release-Slot -Name $Name
 }
 foreach ($g in 'A', 'B') { "=== $g"; Select-String -Path (Join-Path $Records "$g\totk.log") -Pattern 'coop: korok: carry|coop: test: (carry|travel|put)|coop: story: this Link|KorokCarry|coop: sess: a save|FATAL' | Select-Object -ExpandProperty Line }
 if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }

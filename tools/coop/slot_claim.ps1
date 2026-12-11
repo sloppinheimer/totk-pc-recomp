@@ -29,3 +29,9 @@ function Keep-Slot([string]$Name) {
 function Release-Slot([string]$Name) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Dev\totkCoop\build\gpu-slot.ps1' -Name $Name -Release | Out-Null
 }
+# run_pair.ps1's arguments for a claimed slot, its folders, port, row and tag: $sp = Slot-PairArgs $s; & run_pair.ps1 ... @sp
+function Slot-PairArgs($s) {
+    $h = @{ ADir = $s.ADIR; BDir = $s.BDIR; Port = [int]$s.PORT; Row = [int]$s.ROW }
+    if ($s.TAG) { $h.Tag = $s.TAG }
+    return $h
+}

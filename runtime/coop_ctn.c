@@ -108,7 +108,7 @@ static uint64_t part_switch(uint64_t a) {   // component 166 when the device tak
     uint8_t b60 = 0;
     return c166 && coop_rd(c166 + 0x60, &b60, 1) && b60 ? c166 : 0;
 }
-// The blackboard's floats section (its layout: coop_game.h coop_bb_index). Read from the game: research notes
+// The blackboard's floats section (its layout: coop_bb.h). Read from the game: research notes
 // sync-v3/m2/p5/engine-access.
 #define BB_FLOATS 0x120
 // The device's on state: the blackboard bool SpecialParts_IsOn (0xbcd1015f), which the on/off node writes at every

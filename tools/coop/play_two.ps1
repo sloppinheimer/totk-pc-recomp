@@ -53,14 +53,13 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
 $env:TOTK_LOG_CAP_MB = '4096'   # (a hand play of 2026-11-29 filled the log's 64 MiB in 40 minutes: its later marks had no log lines)
-Get-Process totk -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep 2
 
 # The second game runs from build\v143play: links to build\v143's files, a logs folder of its own. (Not build\v143b,
 # which the test scripts use too: a game left there that cannot be stopped holds its files, and the links could not
 # be made again; 2026-11-07.)
 $a = Join-Path $root 'build\v143'; $b = Join-Path $root 'build\v143play'
 . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+Close-Games @() @($a, $b)   # (a game left from the last play holds the folders' files; any other game on this PC is not ours)
 Set-GameLinks $a $b
 
 # (a game that never reaches the world writes no audit: an older run's must not stand in for it)

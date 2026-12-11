@@ -33,9 +33,10 @@ function Stamped([string]$c) { $f = Join-Path (Ctl $c '') 'exe.txt'; (Test-Path 
 
 function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdict, 10 and up void
     foreach ($n in $needs[$c]) { if (-not (Stamped $n)) { "$($c): REFUSED: its control '$n' is not on record for this exe ($(Join-Path (Ctl $n '') 'exe.txt'))"; return 2 } }
-    $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 7200
-    "slot: $slot"
-    if ($LASTEXITCODE -ne 0) { 'no slot'; return 3 }
+    . (Join-Path $PSScriptRoot 'slot_claim.ps1'); . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+    try { $slot = Claim-Slot -Name $Name -TimeoutS 7200 } catch { "no slot: $_"; return 3 }
+    "slot: $($slot.SLOT)"
+    $sp = Slot-PairArgs $slot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
     $t0 = Get-Date
     try {
         $near = '-4396.0,-596.5,-3706.0'
@@ -43,18 +44,12 @@ function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdi
         $atB = if ($c -eq 'far') { '-4408.8,-564.8,-3780.2' } else { $near }
         $scriptB = if ($c -in 'done', 'still3') { 'tools\coop\root_press_3rd.txt' } else { 'tools\coop\root_press.txt' }
         & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\root_press.txt -ScriptB $scriptB -EnvA "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$atA" `
-            -EnvB "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$atB" -Profile $Profile -FpsFloor 45 -LedgerName $Name | Out-Host
+            -EnvB "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$atB" -Profile $Profile -FpsFloor 45 -LedgerName $Name @sp | Out-Host
         $rc = $LASTEXITCODE
         "pair exit: $rc"
-        foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
-            New-Item -ItemType Directory -Force (Rec $c $g[0]) | Out-Null
-            foreach ($f in 'check.jsonl', 'totk.log', 'audit.jsonl', 'gamedata-first.bin', 'gamedata-last.bin') {
-                $src = Join-Path $g[1] $f
-                if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $t0) { Copy-Item $src (Rec $c $g[0]) -Force } else { "$($g[0]) $($f): not written by this run" }
-            }
-        }
+        Save-PairLogs @($slot.ADIR, $slot.BDIR) @('check.jsonl', 'totk.log', 'audit.jsonl', 'gamedata-first.bin', 'gamedata-last.bin') "$Root-$c" $t0
     } finally {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
+        Release-Slot -Name $Name
     }
     $logA = Join-Path (Rec $c 'A') 'totk.log'; $logB = Join-Path (Rec $c 'B') 'totk.log'
     foreach ($l in $logA, $logB) { "=== $l"; Select-String -Path $l -Pattern 'coop: root:|coop: gamedata|coop: story: this Link|test: travel|FATAL' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Line }

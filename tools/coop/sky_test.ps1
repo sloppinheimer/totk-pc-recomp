@@ -23,9 +23,10 @@ param([string]$Records = 'build\sky-drop1', [int]$Seconds = 110, [string]$Name =
 $env:TOTK_AUDIO = 'none'
 if ($Kind -eq 'star') { $ScriptA = 'tools\coop\idle.txt' }
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 1800
-"slot: $slot"
-if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
+. (Join-Path $PSScriptRoot 'slot_claim.ps1'); . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+try { $slot = Claim-Slot -Name $Name -TimeoutS 1800 } catch { "no slot: $_"; exit 3 }
+"slot: $($slot.SLOT)"
+$sp = Slot-PairArgs $slot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
 $t0 = Get-Date
 try {
     $common = if ($Kind -eq 'star') { 'TOTK_COOP_DEBUG=1' } else { "TOTK_COOP_TEST_SKYDROP=26" }
@@ -40,19 +41,12 @@ try {
         $go = if ($Wait -gt 1) { $Wait } else { 1 }
         $envB += ";TOTK_COOP_TEST_STAR_GO=$go;TOTK_COOP_TRAVEL_FILE=$tf"
     }
-    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
+    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name @sp
     "pair exit: $LASTEXITCODE"
     New-Item -ItemType Directory -Force $Records | Out-Null
-    foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
-        New-Item -ItemType Directory -Force (Join-Path $Records $g[0]) | Out-Null
-        foreach ($f in 'check.jsonl', 'totk.log', 'audit.jsonl') {
-            $src = Join-Path $g[1] $f
-            # (only this run's: a pair stopped before its games started, a clash, left the last run's logs there)
-            if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $t0) { Copy-Item $src (Join-Path $Records $g[0]) } else { "$($g[0]) $($f): not written by this run, not kept" }
-        }
-    }
+    Save-PairLogs @($slot.ADIR, $slot.BDIR) @('check.jsonl', 'totk.log', 'audit.jsonl') $Records $t0
 } finally {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
+    Release-Slot -Name $Name
 }
 if ($Kind -eq 'star') {
     $more = if ($Wait -gt 1) { '--untouched', '--wait', ($Wait - 10) } else { @('--untouched') }

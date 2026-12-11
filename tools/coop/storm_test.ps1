@@ -13,22 +13,21 @@
 param([string]$Records = 'build\storm-sync1', [int]$Seconds = 120, [string]$Name = 'storm-test', [string]$Profile = 'build\profile-v143-camp')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 7200
-"slot: $slot"
-if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
+. (Join-Path $PSScriptRoot 'slot_claim.ps1'); . (Join-Path $PSScriptRoot 'pair_lib.ps1')
+try { $slot = Claim-Slot -Name $Name -TimeoutS 7200 } catch { "no slot: $_"; exit 3 }
+"slot: $($slot.SLOT)"
+$sp = Slot-PairArgs $slot   # (its folders, port and row: run_pair.ps1's own defaults are slot 1's)
+$t0 = Get-Date
 try {
     $common = 'TOTK_COOP_TEST_WEATHER=20,7'
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-443.0,132.5,609.2;$common"
     $envB = "TOTK_COOP_TEST_TRAVEL=12,-440.5,132.5,609.2;$common"
-    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\idle.txt -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
+    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\idle.txt -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name @sp
     $rc = $LASTEXITCODE
     "pair exit: $rc"
     New-Item -ItemType Directory -Force $Records | Out-Null
-    foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
-        New-Item -ItemType Directory -Force (Join-Path $Records $g[0]) | Out-Null
-        foreach ($f in 'check.jsonl', 'totk.log', 'audit.jsonl') { if (Test-Path (Join-Path $g[1] $f)) { Copy-Item (Join-Path $g[1] $f) (Join-Path $Records $g[0]) } }
-    }
+    Save-PairLogs @($slot.ADIR, $slot.BDIR) @('check.jsonl', 'totk.log', 'audit.jsonl') $Records $t0
 } finally {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
+    Release-Slot -Name $Name
 }
 exit $rc   # (run_pair.ps1's verdict: a guard's VOID or check.py's FAIL is this test's too)

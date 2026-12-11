@@ -35,3 +35,17 @@ function Close-Games($games, [string[]]$dirs) {
     }
     Write-Warning "a game from $($dirs -join ', ') is still running after 30 s: $(($left | ForEach-Object { $_.Id }) -join ', ')"
 }
+
+# Each game's records of this run kept in <to>\A and <to>\B, from the logs folders of A's and B's game folders: only
+# files written since $since (a pair stopped before its games started left the last run's there).
+function Save-PairLogs([string[]]$dirs, [string[]]$files, [string]$to, [datetime]$since) {
+    $names = 'A', 'B'
+    for ($i = 0; $i -lt 2; $i++) {
+        $dst = Join-Path $to $names[$i]
+        New-Item -ItemType Directory -Force $dst | Out-Null
+        foreach ($f in $files) {
+            $src = Join-Path $dirs[$i] "logs\$f"
+            if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $since) { Copy-Item $src $dst -Force } else { "$($names[$i]) $($f): not written by this run, not kept" }
+        }
+    }
+}
