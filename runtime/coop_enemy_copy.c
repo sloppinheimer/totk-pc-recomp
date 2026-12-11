@@ -500,9 +500,6 @@ int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &c
 // its owner's ice bit was off, and with it on, in build/run-cond-chuchu and parts-hang's build/survey-cond2 (both under
 // the 58 fps rule, so not judged), at the Chuchu places 193 copy touches came while the owner's bit was on and 1 while it
 // was off (a Zonau_Golem_Dark's, not a Chuchu's), the armed slots alike in 738 of 743 seconds, and no game died.
-// Test (TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<name prefix>]): that long after this game first stated such an enemy (name
-// prefix, default Enemy_Chuchu), it states that enemy's touch bits all off for d seconds, so the copy's touches stop
-// for that window while its owner's go on; logged at both edges.
 static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n their count up to 8; 0 none)
     uint64_t t = coop_actor_comps(actor), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, sl = cc ? coop_rd_ptr(cc + 0x148) : 0;
     *n = 0;
@@ -528,30 +525,6 @@ uint32_t coop_enemy_cnd_armed(uint64_t actor) {
     if (!sl) return 0;
     for (uint32_t i = 0; i < n; i++) if (coop_rd(sl + i * 0x100 + 0x24, &w, 4) && (w & 0x200)) out |= 1u << i;
     return 0x80000000u | n << 24 | out;
-}
-static void cnd_of(uint64_t actor, const char *name, EnState *s) {   // (the owner)
-    s->cdw = coop_enemy_cnd_bits(actor);
-    static int at = -2, dur, phase;
-    static char pre[40];
-    static uint64_t first_ns, who;
-    if (at == -2) {
-        const char *v = cfg_get("TOTK_COOP_EN_TEST_COND_OFF");
-        at = v ? atoi(v) : -1;
-        const char *k = v ? strchr(v, ',') : NULL, *k2 = k ? strchr(k + 1, ',') : NULL;
-        dur = k ? atoi(k + 1) : 5;
-        snprintf(pre, sizeof pre, "%s", k2 ? k2 + 1 : "Enemy_Chuchu");
-    }
-    if (at < 0 || !s->cdw || phase == 2 || strncmp(name, pre, strlen(pre)) || (who && who != actor)) return;
-    uint64_t now = plat_now_ns();
-    if (!first_ns) first_ns = now, who = actor;
-    if (now - first_ns < (uint64_t)at * 1000000000ull) return;
-    if (now - first_ns >= (uint64_t)(at + dur) * 1000000000ull) {
-        phase = 2;
-        rt_log("coop: en: test: %s %llx's touch bits stated as they are again", name, (unsigned long long)actor);
-        return;
-    }
-    if (!phase) phase = 1, rt_log("coop: en: test: %s %llx's touch bits stated off for %d s (they are %06x)", name, (unsigned long long)actor, dur, s->cdw & 0xffffff);
-    s->cdw &= 0xff000000u;
 }
 static _Atomic uint32_t n_cnd_phase, n_cnd_set;   // (copies' model phases run with their owner's bits, and slot words changed, since the summary)
 // The model phase of a copy whose owner stated its touch bits (coop_spawn.c, before the pose's phase hook): its slots
@@ -4392,27 +4365,6 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             if (m0 && en_shot_copy_hook(c, off, m0)) return 1;
             if (!m0 && a0 > 0x10000) { if (en_shot_dragon_hook(c, off, a0)) return 1; }   // (a sky dragon's: coop_enemy_shot.c)
         }
-        static int on = -1;
-        static _Atomic int said;
-        if (on < 0) on = cfg_get("TOTK_COOP_EN_TEST_SHOTS") != NULL;
-        if (!on || off == 0xa9c250) return 0;
-        uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
-        EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
-        {   // (every caller, for the first calls: which actors use these at all)
-            static _Atomic int any;
-            char an[48] = "?";
-            if (atomic_fetch_add(&any, 1) < 40) rt_log("coop: en: shot: (any) main+%#llx x0 %llx, [x0+0x18] %llx %s, from main+%#llx", (unsigned long long)off, (unsigned long long)c->x[0], (unsigned long long)a, a > 0x10000 ? coop_actor_name(a, an, sizeof an) : "-", (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
-        }
-        if (!m || atomic_fetch_add(&said, 1) >= 400) return 0;
-        uint64_t rec = c->x[1], q = off == 0x1bfbc44 ? c->x[2] : c->x[1];
-        uint32_t key = 0, idx = 0, flags = 0;
-        float v[12] = {0};
-        uint8_t st = 0;
-        if (q > 0x10000) coop_rd(q + 0x1928, &key, 4), coop_rd(q + 0x192c, &idx, 4), coop_rd(q + 0x1938, &flags, 4), coop_rd(q + 0x1930, v, sizeof v);
-        if (off == 0x1bfbc44 && rec > 0x10000) coop_rd(rec + 0xdf, &st, 1);
-        rt_log("coop: en: shot: main+%#llx on %llx (cell state %d) from main+%#llx: x1 %llx x2 %llx x3 %llx; request key %08x index %d flags %x; vectors %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; record state %u",
-               (unsigned long long)off, (unsigned long long)a, (int)atomic_load(&m->state), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), (unsigned long long)c->x[1], (unsigned long long)c->x[2], (unsigned long long)c->x[3],
-               key, (int)idx, flags, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], st);
         return 0;
     }
     case 0x1bf20cc: { return en_arm_hook(c, off); }   // coop_enemy_arm.c
@@ -6708,33 +6660,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
 }
 
-// Test (TOTK_COOP_EN_TEST_GMC=<name prefix>): the model controller of an enemy of that name, 0x90 bytes from +0x40, at
-// each change of its first slot's command and 40 frames after it; in both games, to find what differs when one game
-// shows the enemy and the other does not.
-static void gmc_log(uint64_t actor, const char *role) {
-    static const char *want;
-    static int read;
-    static struct { uint64_t a; uint32_t cmd, at; } t[8];
-    if (!read) want = cfg_get("TOTK_COOP_EN_TEST_GMC"), read = 1;
-    char nm[48] = "", cmd[40] = "";
-    if (!want || strncmp(coop_actor_name(actor, nm, sizeof nm), want, strlen(want))) return;
-    anim_cmd(anim_slot(coop_anim_player(actor), 0), cmd, sizeof cmd);
-    uint32_t h = coop_fnv_name(cmd), frame = coop_sess_frame_no();
-    int k = -1;
-    for (int i = 0; i < 8; i++) if (t[i].a == actor) k = i;
-    if (k < 0) { for (int i = 0; i < 8 && k < 0; i++) if (!t[i].a) k = i; if (k < 0) return; t[k].a = actor, t[k].cmd = 0; }
-    int now = t[k].cmd != h, later = t[k].at && frame - t[k].at == 40;
-    if (now) t[k].cmd = h, t[k].at = frame;
-    if (!now && !later) return;
-    uint64_t gmc = coop_rd_ptr(coop_actor_comps(actor) + 0x280);
-    uint8_t b[0x90] = {0};
-    char hex[0x90 * 2 + 0x90 / 4 + 4];
-    int n = 0;
-    if (gmc) coop_rd(gmc + 0x40, b, sizeof b);
-    for (int i = 0; i < 0x90; i++) n += snprintf(hex + n, sizeof hex - (size_t)n, "%02x%s", b[i], (i & 3) == 3 ? " " : "");
-    rt_log("coop: en: gmc: %s (%s) '%s' %s: %s", nm, role, cmd, now ? "starts" : "+40 frames", hex);
-}
-
 // ---- STATE --------------------------------------------------------------------------------------------------------------
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t life, pad[3]; EnState st; } MState;
 // (MState may grow to 2,000 bytes: the wire sends it in up to two parts, st_encode below. While it still fits one
@@ -7107,36 +7032,6 @@ static void st_say(void) {   // (once a second with the sent line: the wire's co
 }
 
 
-// Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
-// (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
-// AI hides again in a new one while the other game shows its copy: the case of a copy given its owner's slot-7 thing by
-// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_destroys.c destroy_watch).
-static void grass_drop_test(Cpu *c) {
-    static int at = -2, done;
-    static uint64_t first_ns, who;
-    if (at == -2) { const char *v = cfg_get("TOTK_COOP_EN_TEST_GRASS_DROP"); at = v && *v ? atoi(v) : -1; }
-    if (at < 0 || done) return;
-    uint64_t now = en_now();
-    for (int i = 0; i < EN_MAP_N; i++) {
-        EnCell *m = &en_map[i];
-        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-        char nm[48];
-        if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || (who && a != who) ||
-            strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_Octarock", 14))
-            continue;
-        uint64_t g = en_equip_held(coop_eq_field(a), 7);
-        if (!g) continue;
-        if (!who) { who = a, first_ns = now; return; }
-        if (now - first_ns < (uint64_t)at * SEC) return;
-        done = 1;
-        char gn[40] = "";
-        coop_actor_name(g, gn, sizeof gn);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, g, 0, 0, 0);
-        rt_log("coop: en: test: %s %llx's slot-7 %s %llx deleted, %d s after this game first ran it with one (the delete answered %llu)", nm,
-               (unsigned long long)a, gn, (unsigned long long)g, at, (unsigned long long)(r & 1));
-        return;
-    }
-}
 // An animal copy's step at a new state, faded out. Past its newest state an animal's copy runs on along that state's
 // velocity for up to 0.25 s (pass 2 below), and the next state puts it back onto its owner's path in one frame, up to
 // coop_animal.c RUN_OFF_M (5 cm) away. An animal 40 m and more from the other Link is stated every 12th frame, so a
@@ -7175,7 +7070,6 @@ static void an_ease_pos(int i, const En *e, const EnState *a, const EnState *b, 
 static _Atomic int en_world_stands;   // this game's enemies do not think though they should: it is in a menu
 int coop_enemy_world_stands(void) { return atomic_load(&en_world_stands) != 0; }
 void en_copy_phase0(Cpu *c) {
-    grass_drop_test(c);
     en_hitfx_phase0(c);   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
     en_physfx_phase0(c);
     en_korok_phase0(c);
@@ -7249,7 +7143,7 @@ void en_copy_phase0(Cpu *c) {
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
-                cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
+                s->cdw = coop_enemy_cnd_bits(e->actor);   // (its Condition slots' touch bits: en_cond_phase)
                 s->kst = en_swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: en_swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 en_sweep_state(e->actor, e->name, s);   // (its sweep-out sets on: coop_enemy_arm.c)
@@ -7532,7 +7426,6 @@ void en_copy_phase0(Cpu *c) {
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
             n_owned++, passed_sum += let;
-            gmc_log(e->actor, "run here");
             if (rec && coop_debug() && s->sup_on) en_rider_say(c, e, e->sup_actor, e->sup_k, e->sup_id, 0);
             if (rec && coop_debug()) {
                 // The owner's animation once a second, as the copy's line below gives it (the tester's Lynel play on
@@ -7801,7 +7694,6 @@ void en_copy_phase0(Cpu *c) {
         m->show_on = 1;
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
         e->hp = sl->hp;
-        gmc_log(e->actor, "copy");
         {   // (its owner's AI's last request, once on its drawn bit as the node would: "The AI's hide")
             uint8_t req = sl->hide & 2 ? 0x80 : sl->hide & 4 ? 0x81 : 0;
             uint32_t *dw = (uint32_t *)(uintptr_t)(e->actor + 0x444), fl = 0;

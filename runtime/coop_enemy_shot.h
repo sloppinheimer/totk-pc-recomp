@@ -42,7 +42,6 @@ int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float 
 int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);
 int en_aim_msg(const CoopCtrMsg *m);
 void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m);
-int en_shot_held_n(uint64_t actor);
 int en_flux_hook(Cpu *c, uint64_t off);
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m);
 int en_flux_msg(const CoopCtrMsg *m);

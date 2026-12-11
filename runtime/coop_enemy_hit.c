@@ -555,18 +555,10 @@ static void hit_pass(En *e, int by, uint32_t blow, int32_t dmg, const char *why)
            (unsigned long long)e->id.a, en_peer_id(e->owner), why);
 }
 static _Atomic int any;   // (blows added and not yet cleared: coop_blow_add)
-// Test (TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]): see coop_blow_add; nohold: the offers do not wait for a blow (so a
-// hand-over passes it on: en_hit_hand_over)
-static int en_blow_hold_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); v = !(e && strstr(e, "nohold")); }
-    return v;
-}
 // 1: a blow sent whole waits here for that enemy's hit update, or was added and its life is not yet taken (its calc
 // takes it after the hit update that added it: blow_life looks 3 frames on)
 int en_blow_owed(Enid id, uint64_t actor) {
     int r = 0;
-    if (!en_blow_hold_on()) return 0;
     if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed) && !atomic_load_explicit(&any, memory_order_relaxed)) return 0;
     plat_mutex_lock(&blow_lk);
     for (int k = 0; k < 8 && !r; k++) r = blow_in[k].used && enid_eq(blow_in[k].id, id);
@@ -795,23 +787,6 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
         memcpy(p, b.e + 0x40, 12), memcpy(d, b.e + 0x4c, 12), memcpy(&attr, b.e + 0x1b0, 4), memcpy(&hash, b.e + 0x1b8, 4);
         float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len >= 0.01f) for (int j = 0; j < 3; j++) d[j] /= len;
-        {   // Test (TOTK_COOP_EN_TEST_EYE=1, in the copy's game): this Link's blow kept on a copy is put on the copy's weak
-            // point 0, its place on that point's hit centre (and so in the blow sent), so a scripted swing makes the case
-            // an aimed arrow at a Hinox's eye makes: the striker's verdict 0, the owner's rebuild on its own bone. The
-            // copy's own damage step is not changed. The run's lines: "weak point 0 here" and the owner's "on the copy's
-            // weak point 0 ... this game's test finds 0".
-            static int eye = -1;
-            if (eye < 0) eye = cfg_get("TOTK_COOP_EN_TEST_EYE") != NULL;
-            float C0[3], H0[3];
-            if (eye && wp_centres(c, dc, 0, C0, H0)) {
-                memcpy(p, H0, 12);
-                if (len < 0.01f) d[0] = 0, d[1] = -1, d[2] = 0, len = 1;
-                attr |= 0x800;
-                plat_mutex_lock(&blow_lk);
-                for (int j = 0; j < blow_qn; j++) if (blow_q[j].serial == b.serial) memcpy(blow_q[j].e + 0x40, H0, 12), memcpy(blow_q[j].e + 0x1b0, &attr, 4);
-                plat_mutex_unlock(&blow_lk);
-            }
-        }
         int i = wp_test(c, dc, p, d, len, attr, hash);
         if (i < 0) wp_none_why(c, dc, &b, p, d, len);
         if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
@@ -904,12 +879,6 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
                 wp = blow_in[k].wp, memcpy(wo, blow_in[k].wo, 12), memcpy(wd, blow_in[k].wd, 12), wlen = blow_in[k].wlen;
     plat_mutex_unlock(&blow_lk);
     if (k < 0) return;
-    {   // Test (TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>): a blow is added only once it has waited that long (under 1000), so an
-        // offer meets a blow waiting here ("A hand-over's life")
-        static int wait_ms = -1;
-        if (wait_ms < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); wait_ms = v ? atoi(v) : 0; if (wait_ms < 0 || wait_ms > 900) wait_ms = 0; }
-        if (wait_ms && en_now() - blow_in[k].at_ns < (uint64_t)wait_ms * 1000000ull) return;
-    }
     uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = coop_actor_ref(sa);
     int32_t cnt = 0, cap = 0;
     if (!a || !base || !coop_rd(list + 0x18, &cnt, 4) || !coop_rd(list + 8, &cap, 4) || cnt < 0 || cap <= 0) return;
@@ -1161,24 +1130,6 @@ void en_hit_phase0(void) {
             if (now - first_ns < (uint64_t)at * SEC) break;
             atomic_fetch_add(&en_map[e->cell].hit_dmg, pts), done = 1;
             rt_log("coop: en: test: a hit of %d points is made up on the copy of %s %016llx", pts, e->name, (unsigned long long)e->id.a);
-        }
-    }
-    {   // Test (TOTK_COOP_EN_TEST_OUTCOME=<s>,<class>): that long after this game first had a copy, the owner of its first
-        // live copy is told that copy's blow on this Link ended as <class> (1 guarded, 3 guarded at the right moment),
-        // every two seconds from then, ten times.
-        static int at = -1, cls, sent;
-        static uint64_t first_ns, last_ns;
-        if (at < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OUTCOME"); at = v ? atoi(v) : 0; const char *k = v ? strchr(v, ',') : NULL; cls = k ? atoi(k + 1) : 3; }
-        for (int i = 0; at && sent < 10 && i < EN_N; i++) {
-            En *e = &en_tab[i];
-            if (!e->used || e->owner == me || e->life != EN_LIVE || e->cell < 0) continue;
-            if (!first_ns) first_ns = now;
-            if (now - first_ns < (uint64_t)at * SEC || now - last_ns < 2 * SEC) break;
-            MOutcome o = {e->id, (uint32_t)cls, 0x7e570000u + (uint32_t)sent};
-            en_send(en_peer_id(e->owner), ENM_OUTCOME, &o, sizeof o);
-            last_ns = now, sent++;
-            rt_log("coop: en: test: the owner of %s %016llx is told its blow on this Link was %s", e->name, (unsigned long long)e->id.a, cls == 3 ? "guarded at the right moment" : "guarded");
-            break;
         }
     }
     for (int i = 0; i < EN_N; i++) {

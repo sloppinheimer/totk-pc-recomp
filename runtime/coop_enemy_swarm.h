@@ -22,7 +22,6 @@ int en_swarm_eaten_hook(Cpu *c);
 // (held by a Gloom hand, its body dynamic: coop_enemy_swarm.c)
 int coop_swarm_keep_through_stand(const char *name);
 int coop_swarm_word_held(const char *name);
-int coop_swarm_held_frames(void);
 int coop_swarm_holding(void);
 
 int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);

@@ -7,7 +7,7 @@
    reliable message once the enemy sync was on by default.
 2. Every hooked address in runtime/coop_hooks.h is main+offset written as 0x70 and eight hex digits, and none is listed
    twice (an extra digit never matches; three hooks were dead that way), and some co-op code names it.
-3. Each test setting (TOTK_COOP_TEST_*, EN_TEST_*, ELEM_TEST_*) the runtime reads is set by a script in tools/coop (rule 6), apart from a known list.
+3. Each test setting (TOTK_COOP_TEST_*, EN_TEST_*, ELEM_TEST_*) the runtime reads is set by a script in tools/coop (rule 6).
 4. No co-op function calls rt_call without keeping the caller's registers: rt_call sets x0..x(n-1), leaves its answer in
    x0 and restores only x30 and pc, so a hook that called it and then let the original run gave the original its
    arguments overwritten (the lead's review, 2026-11-25). Each rt_call( in runtime/coop_*.c is in a function that copies
@@ -93,17 +93,8 @@ for s in src.values():   # (every test setting: TOTK_COOP_TEST_*, and the enemy 
 scripts = ''.join(p.read_text(encoding='utf-8', errors='replace') for p in (root / 'tools' / 'coop').iterdir() if p.is_file())
 # (an input script names the settings its run takes in its header, so a name anywhere in tools/coop counts as set)
 unset = sorted(n for n in read if not re.search(re.escape(n) + r'(?![A-Z0-9_])', scripts))
-# Settings no script sets that wait for the tester's decision (the 13 TOTK_COOP_TEST_* of 2026-12-10 were removed; these
-# were outside the check's prefix until 2026-12-11)
-UNSCRIPTED = {f'TOTK_COOP_ELEM_TEST_{n}' for n in 'CONTACTS DEAF ENEMY IGNITE LINK LOG STRIKE THING'.split()} | \
-    {f'TOTK_COOP_EN_TEST_{n}' for n in ('BLIND BLOW_WAIT COND_OFF EYE GMC GRASS_DROP HAND_STRUCK KEYDROP OFFER_HELD OFFER_HOLD '
-                                         'OFFER_IN OUTCOME POSEROOT REBUILD SHADOW SHOTS').split()}
 for name in unset:
-    if name not in UNSCRIPTED:
-        print(f'FAIL {name} is read by the runtime and set by no script in tools/coop (rule 6)')
-        fail = 1
-for name in sorted(UNSCRIPTED - set(unset)):
-    print(f'FAIL {name} is in UNSCRIPTED but a script sets it now, or nothing reads it: take it off the list')
+    print(f'FAIL {name} is read by the runtime and set by no script in tools/coop (rule 6)')
     fail = 1
 print(f'test settings read: {len(read)}; set by no script in tools/coop: {len(unset)}')
 

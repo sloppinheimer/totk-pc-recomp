@@ -309,7 +309,6 @@ void en_pose_of(uint64_t a, float pose[7]) {
     if (coop_rd(a + COOP_ACTOR_ROT, r, 36)) coop_quat_of_rot(r, pose + 3);
 }
 
-static uint64_t session_ns;   // when the session with a peer on this sync began (0: none)
 
 // ---- The map: actor -> cell (S 1.1) -----------------------------------------------------------------------------------
 static _Atomic uint64_t not_ours[8192];   // actors seen that are of no listed kind: (actor ^ generation << 44)
@@ -379,12 +378,6 @@ static void en_cell_fresh(EnCell *m, uint32_t gen, int kind) {
 }
 static EnCell *map_touch(uint64_t actor) {
     uint32_t gen = 0;
-    {   // Test (TOTK_COOP_EN_TEST_BLIND=<s>): for that long after the session began this game takes none of its own
-        // actors into the sync, as a player does who comes to a camp after the other has fought there.
-        static int blind = -1;
-        if (blind < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_BLIND"); blind = e ? atoi(e) : 0; }
-        if (blind && (!session_ns || en_now() - session_ns < (uint64_t)blind * SEC)) return NULL;
-    }
     // (a plain load: this runs at the entry of the actor's calc, main+0x41bb20, whose own first block loads x0+0x5b4 and
     // x0+0x5ac unchecked, so x0 is a mapped actor whenever the game calls it; the checked read was a system call for every
     // actor's calc each frame. Read in the lifted C, f_700041bb20, 2026-11-17)
@@ -1425,13 +1418,6 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
 #define STEADY_HOLD_S 20
-// Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
-// distances and rules, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life").
-static int struck_any_test(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); on = v && *v == '1'; }
-    return on;
-}
 // An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
 // (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
 // game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
@@ -1485,57 +1471,6 @@ static const float *hand_place(En *e, uint64_t now) {
 static void handover(En *e, uint64_t now) {
     int struck = e->hit_by_ns && now - e->hit_by_ns < 5 * SEC ? e->hit_by : 0;
     if (en_part_of(e, now) >= 0) return;   // (a part goes with its enemy: "An enemy's parts follow their enemy")
-    {   // Test (TOTK_COOP_EN_TEST_OFFER_HOLD=<frames>[,<times>]): a Gloom swarm offered to the first other game that runs
-        // once one of its hands here has held someone that many frames since its catch, at most <times> times (default
-        // 1): a change of owner in the middle of a hold by a rule other than a stand, the moment the hands were run by two
-        // games at once in build/gd-held (PLAN.md "The hands run by two games at once"); the hold's own release
-        // (coop_enemy_swarm.c coop_swarm_held_phase0) is what is tested
-        static int hon = -1, hfr, hmax = 1, hdone;
-        if (hon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HOLD"); hon = v && sscanf(v, "%d,%d", &hfr, &hmax) >= 1; }
-        if (hon && hdone < hmax && en_is_swarm(e->name) && hand_n && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
-            int held = coop_swarm_held_frames();
-            if (held >= hfr) {
-                int to = hand_ids[0];
-                hdone++;
-                offer_to(e, to, now);
-                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HOLD, a hand here holding for %d frames)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
-                return;
-            }
-        }
-    }
-    {   // Test (TOTK_COOP_EN_TEST_OFFER_IN=<clip>,<clock>): offered to the first other game that runs, whatever the
-        // distances, once its slot 0 plays that clip at that clock or later and it has been this game's 2 s: a
-        // take-over in the middle of a move (the Molduga's leap, PLAN.md "The take-over resumes the owner's step")
-        static int ton = -1;
-        static char tname[40];
-        static float tclk;
-        if (ton < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_IN"); ton = v && sscanf(v, "%39[^,],%f", tname, &tclk) == 2; }
-        // (TOTK_COOP_EN_TEST_OFFER_HELD=1: offered the same way once it holds a beam, a held shot of its own Shooter, for the
-        // held beam's end at a change of owner: coop_enemy_shot.c en_shot_end_held; slot 0 shows a Gleeok's body, not its
-        // heads' beam clips)
-        static int thon = -1;
-        if (thon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HELD"); thon = v && *v == '1'; }
-        if (thon && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
-            int held = e->actor ? en_shot_held_n(e->actor) : 0;
-            if (held > 0) {
-                int to = hand_ids[0];
-                offer_to(e, to, now);
-                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HELD, %d held shots)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
-                return;
-            }
-        }
-        if (ton && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
-            char cmd[EN_SLOT_N][40];
-            float clk[EN_SLOT_N];
-            int ns = en_read_anim(e->actor, cmd, clk);
-            if (ns && !strcmp(cmd[0], tname) && clk[0] >= tclk) {
-                int to = hand_ids[0];
-                offer_to(e, to, now);
-                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_IN, %s at %.1f)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, cmd[0], clk[0]);
-                return;
-            }
-        }
-    }
     const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
     if (coop_mount_own_keep(e)) return;   // (this game's player's own horse: kept here, coop_mount.c)
     if (!hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
@@ -1605,7 +1540,7 @@ static void handover(En *e, uint64_t now) {
     {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && !idle && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
-        if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
+        if (!gone && fight && !(struck && an)) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
     // An animal struck by another game's player is offered to that game even with this game's Link near: an animal
@@ -1626,7 +1561,7 @@ static void handover(En *e, uint64_t now) {
         e->near_since_ns = 0;
         return;
     }
-    if (!pk && !(struck && (struck_any_test() || an)) && ((dm <= HAND_FAR_M && !idle) || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (!pk && !(struck && an) && ((dm <= HAND_FAR_M && !idle) || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (!struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }
@@ -2652,7 +2587,7 @@ void coop_enemy_net(void) {
     if (!session) {
         if (was_session) { coop_enemy_arm_flush(); }   // (its copy parts' open flights judged: coop_enemy_arm.c)
         if (was_session) deactivate(0), rt_log("coop: en: no session: every enemy is this game's own, the table is empty");
-        was_session = 0, session_ns = 0;
+        was_session = 0;
         atomic_store(&en_active, 0);
         CoopCtrMsg m;
         while (coop_msg_recv(COOP_MSG_ENEMY, &m)) { }
@@ -2661,7 +2596,6 @@ void coop_enemy_net(void) {
         return;
     }
     was_session = 1;
-    if (!session_ns) session_ns = now;
     if (loading && !was_loading) deactivate(1), rt_log("coop: en: this game is in a load: its copies are let go and its enemies offered");
     if (!loading && was_loading) {
         load_end_ns = now;
@@ -2755,22 +2689,6 @@ void coop_enemy_phase0(Cpu *c) {
     if (!atomic_load(&en_active)) { plat_mutex_unlock(&en_lock); return; }
     uint64_t now = en_now();
     uint32_t frame = coop_sess_frame_no();
-    {   // Test (TOTK_COOP_EN_TEST_SHADOW=1, in one game): this game's Link is put where the first other player's stand-in
-        // stands, every frame, so that whatever strikes that player in the game that runs the enemy would strike this
-        // Link from the enemy's copy here: the measure of whether a copy's blow hurts this game's player.
-        static int on = -1;
-        if (on < 0) on = cfg_get("TOTK_COOP_EN_TEST_SHADOW") != NULL;
-        if (on) {
-            uint64_t co[1], link = coop_player_actor();
-            int ids[1];
-            float p[3];
-            if (link && coop_player_actors(co, ids, 1) == 1 && co[0] && coop_rd(co[0] + COOP_ACTOR_POS, p, 12)) {
-                memcpy((void *)(uintptr_t)(link + COOP_ACTOR_POS), p, 12);
-                static int said;
-                if (!said++) rt_log("coop: en: test: this Link is kept where player %d's stand-in stands (%.1f %.1f %.1f)", ids[0], p[0], p[1], p[2]);
-            }
-        }
-    }
     moon_watch();
     {   // The record: this game's Link's life at each change (what an owner's and a copy's attacks take from it).
         static int32_t was = -1;

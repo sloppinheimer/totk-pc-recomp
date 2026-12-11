@@ -665,27 +665,17 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 |---|---|---|
 | `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_TEST_CLOCK` | off | `<offset ms>,<ppm>`: this game's session stamp read as another PC's counter would, that far ahead and that many millionths fast (`coop_sess.c` clock_skew); the checker's record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`), so check.py still pairs the games. Set for one game (`survey.ps1 -ClockB`) |
-| `TOTK_COOP_EN_TEST_REBUILD` | off | in one game, an enemy's drawn finals against finals its push builds again from its records (owner), from the stream's records (sent) and on a copy (copy), logged; every frame of an owner in a full ragdoll, and of every kind while the enemy is dying |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
 
 For finding a fault (tests):
 
 | Setting | What |
 |---|---|
-| `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
-| `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_KILL_STUCK=1` | the test kill takes only a Gibdo whose node holds a stuck item in this game (coop_enemy_hit.c) |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
-| `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
-| `TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) states its Condition touch bits off for d seconds from s seconds after it first stated it (with TOTK_COOP_EN_COND=1) |
-| `TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]` | a blow sent whole is added only once it has waited that long (under 1000), so an offer meets a waiting blow; `nohold`: the offers do not wait for it, so a hand-over passes it on (`coop_enemy_hit.c`, "A hand-over's life") |
-| `TOTK_COOP_EN_TEST_HAND_STRUCK=1` | an enemy struck by another game's player is offered to that game whatever the distances (`coop_enemy.c` handover) |
 | `TOTK_COOP_EN_TEST_KEYS_NOWRITE=1` | the stated keys compared on the copy without being written (`en: key:` lines, check.py keys_judged): a key whose copy never differs has no fault |
-| `TOTK_COOP_EN_TEST_EYE=1` | (in the copy's game) this Link's blow kept on a copy is put on the copy's weak point 0, at its hit centre, before the weak-point verdict, so a scripted swing makes the case an aimed arrow at a Hinox's eye makes (`coop_enemy_hit.c`; the lines "weak point 0 here" and the owner's "this game's test finds 0") |
-| `TOTK_COOP_EN_TEST_POSE=1`, `TOTK_COOP_EN_TEST_POSEROOT=1` | bone place log; write the root from the pose (known to throw copies into the sky) |
-| `TOTK_COOP_EN_TEST_GMC=<prefix>` | model controller dumps (read per cell inside `held_rebuild`) |
-| `TOTK_COOP_EN_TEST_SHOTS=1` | log Shooter entries |
+| `TOTK_COOP_EN_TEST_POSE=1` | bone place log |
 | `TOTK_COOP_TEST_FAR_COPY=<s>[,name]` | a made-up SPAWN, to test `far_sweep` |
 | `TOTK_COOP_TEST_PUT=<s>,x,y,z` | this Link put there at that world second and held there, not told as a travel (`coop_notices.c travel_test`): a run may put both Links before a camp lookout |
 | `TOTK_COOP_TEST_STRIKE=<from>,<to>,<period ms>,<reach m>,<prefixes>[,<up m>]` | from world second `<from>` to `<to>`, every `<period>`, this Link put `<reach>` m from the nearest live enemy whose name begins with one of the `\|`-separated prefixes (within 25 m; one over 2.5 m above it is passed over for the nearest lower one), facing it, once each time (`coop_notices.c strike_test`): `tools/coop/survey.ps1` sets it 0.2 s before each scripted swing, so the swings land; with `<up>`, put that much above the enemy's origin, any height (a Talus's back) |

@@ -294,13 +294,7 @@ static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t 
         }
     }
 }
-static void test_flame(uint64_t a, void *arg) {   // (test) every live FireRodLv1Fire is asked about
-    char nm[40] = "";
-    (void)arg;
-    if (!strcmp(coop_actor_name(a, nm, sizeof nm), "FireRodLv1Fire")) coop_enemy_shot_mirror(a);
-}
 void en_held_rebuild(void) {
-    if (cfg_get("TOTK_COOP_EN_TEST_GMC")) coop_actors_live(test_flame, NULL);
     int to = !atomic_load(&held_cur);
     _Atomic uint64_t *t = held_set[to], *by = held_by[to];
     static int said;
@@ -323,18 +317,6 @@ void en_held_rebuild(void) {
     }
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load(&en_map[i].actor), eu;
-        if (a > 1) {   // (test) an enemy whose name starts with TOTK_COOP_EN_TEST_GMC: its equipment user's first slot links, once
-            static uint64_t did;
-            const char *want = cfg_get("TOTK_COOP_EN_TEST_GMC");
-            char nm[48] = "";
-            if (want && did != a && !strncmp(coop_actor_name(a, nm, sizeof nm), want, strlen(want))) {
-                uint64_t e0 = coop_eq_field(a), w[9] = {0};
-                did = a;
-                if (e0) coop_rd(e0 + 0x20, w, sizeof w);
-                rt_log("coop: en: equip: %s equipment user %llx; +0x20: %llx %llx %llx | %llx %llx %llx | %llx %llx %llx", nm, (unsigned long long)e0, (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2],
-                       (unsigned long long)w[3], (unsigned long long)w[4], (unsigned long long)w[5], (unsigned long long)w[6], (unsigned long long)w[7], (unsigned long long)w[8]);
-            }
-        }
         if (a > 1) held_shooter(t, by, a, a);
         if (a > 1) held_blocks(t, by, a, NULL);   // (a Flux Construct's blocks: above)
         if (a <= 1 || !(eu = coop_eq_field(a))) continue;

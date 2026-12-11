@@ -155,9 +155,6 @@ static _Atomic int copy_n;
 static _Atomic uint32_t n_not_shown, n_contact_drop, n_react_drop, n_req, n_cell_copies, n_spread_undone;
 static uint64_t sys_seen;                 // the chemical system of the last driver call (a new one: a new world)
 static _Atomic int world_new;             // the driver saw a new system: phase 0 empties its tables
-// Test (TOTK_COOP_ELEM_TEST_IGNITE): a place the driver hook heats as a fire contact does, for some frames
-static float test_at[2];
-static _Atomic int test_frames;
 
 static int is_copy_rec(uint64_t r) {
     int n = atomic_load_explicit(&copy_n, memory_order_relaxed);
@@ -259,15 +256,6 @@ static void cells_pre(Cpu *c, uint64_t s, uint64_t ctx) {
     atomic_store(&copy_n, made);
     memcpy(was_copy, now_copy, (size_t)made * sizeof *was_copy), was_n = made;
     atomic_store(&n_not_shown, miss), atomic_store(&n_cell_copies, (uint32_t)made);
-    if (atomic_load(&test_frames) > 0) {
-        atomic_fetch_sub(&test_frames, 1);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_CELL_FIND, s + 0x18, cell_id(s, test_at[0], test_at[1]), 0, 0);
-        int ok = r && (rd8(r + R_STATE) || (coop_guest_call(c, MOD_MAIN_BASE + FN_CELL_INIT, s, r, ctx, 0) & 1));
-        uint8_t five = 5;
-        if (ok) wr(r + R_FIRE, &five, 1);
-        static int said;
-        if (!said++) rt_log("coop: elem: test: heating the cell at %.1f %.1f: %s", test_at[0], test_at[1], ok ? "a cell is there" : "no burnable ground there");
-    }
 }
 // After the driver: this game's own active cells, for the next statement, and the log of fires starting and ending.
 static void cells_post(uint64_t s) {
@@ -601,27 +589,6 @@ static int el_read(uint64_t comp, uint64_t *els, uint8_t *cur) {
     }
     return n;
 }
-// Test (TOTK_COOP_ELEM_TEST_LOG=1): what the element's update reads when it decides on a request.
-static void el_dump(const char *when, uint64_t comp, uint64_t el) {
-    static int log = -1;
-    if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
-    if (!log) return;
-    uint8_t b[16] = {0}, ob[8] = {0};
-    uint16_t f90 = 0, f92 = 0;
-    uint32_t f94 = 0, f8 = 0;
-    uint64_t word = 0, o = coop_rd_ptr(el + 0x60), o28 = 0;
-    int8_t idx = 0;
-    coop_rd(el + 0x7c, b, 16), coop_rd(el + 0x90, &f90, 2), coop_rd(el + 0x92, &f92, 2), coop_rd(el + 0x94, &f94, 4), coop_rd(el + 8, &f8, 4);
-    coop_rd(comp + 0x20, &word, 8), coop_rd(o + 0x28, &o28, 8), coop_rd(o + 0x50, ob, 8), coop_rd(el + 0x251, &idx, 1);
-    uint64_t rec = el + 0xc0 + (idx == 1 ? 200 : 0);
-    char an[48];
-    rt_log("coop: elem: dump %s: %s hash %llx el %llx class %llx: bytes 7c.. %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x; "
-           "+8 %x, +90 %x, +92 %x, +94 %x; comp word %llx; owner %llx class %llx +28 %llx +50 %02x %02x %02x %02x; record flags %x, burn %.1f, wet %.2f, +94 %.1f, +98 %.1f",
-           when, coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an), (unsigned long long)coop_actor_hash(coop_rd_ptr(comp + 0x18)), (unsigned long long)el,
-           (unsigned long long)(coop_rd_ptr(el) - MOD_MAIN_BASE), b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15],
-           f8, f90, f92, f94, (unsigned long long)word, (unsigned long long)o, (unsigned long long)(o ? coop_rd_ptr(o) - MOD_MAIN_BASE : 0), (unsigned long long)o28,
-           ob[0], ob[1], ob[2], ob[3], (unsigned)coop_rd_ptr(rec + 8) & 0xffffffffu, rdf(rec + 0xbc), rdf(rec + 0x68), rdf(rec + 0x94), rdf(rec + 0x98));
-}
 // An enemy's ice look: a float of its model controller [[actor+0x228]+0x280] at +0x4c, set by the behaviour nodes of
 // a frozen enemy through main+0x1b87a9c (which also sets bit 0x1000 of the controller's word +0xac). A copy runs no
 // such node, so its owner states the amount and the copy is written.
@@ -729,7 +696,6 @@ static void ask_do(Cpu *c, uint64_t comp, uint64_t el, int i, int what) {
     ask_call(c, comp, k, (uint64_t)i);
     if (what & ASK_CHARGE) coop_guest_call(c, MOD_MAIN_BASE + FN_CHARGE, el + 0x50, 0, 0, 0);
     atomic_fetch_add(&n_req, 1);
-    el_dump("after the request", comp, el);
 }
 static void thing_said(uint64_t actor, int i, uint8_t before, uint8_t now, int copy) {
     static const char *kind[8] = {"normal", "frozen", "burning", "burnt out", "detonated", "?", "?", "?"};
@@ -782,35 +748,6 @@ static int comp_hook(Cpu *c) {
     // (and what is fused to it: lit or set off by this world's fire, a stand-in's fused bomb went off in this game alone. Not
     // one set off here on its owner's word, coop_objects.c "A fused material going off")
     int held = !in && es == EM_FREE && (coop_standin_item(actor) || coop_fuse_shown_att(actor));
-    {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
-        // with what the enemy sync says of it as a projectile
-        static int log = -1;
-        static _Atomic uint32_t seen[64];
-        if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
-        if (log && !coop_actor_hash(actor) && coop_rd_ptr(coop_actor_comps(actor) + 0x440)) {
-            char nm[48];
-            uint32_t h = COOP_FNV_SEED;
-            h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
-            h = (h | 1) ^ (uint32_t)mirror ^ (uint32_t)(frame / 150 * 2);
-            for (int i = 0; i < 64; i++) {
-                uint32_t v = atomic_load(&seen[i]);
-                if (v == h) break;
-                if (!v) {
-                    uint64_t sc = coop_rd_ptr(coop_actor_comps(actor) + 0x440);
-                    atomic_store(&seen[i], h);
-                    uint64_t ref = sc ? coop_rd_ptr(sc + 0x78) : 0, sh = ref ? coop_rd_ptr(ref + 0x40) : 0;
-                    char sn[48];
-                    uint64_t hd = sh ? coop_enemy_holder(sh) : 0;
-                    char hn[48];
-                    rt_log("coop: elem: test: component of %s updated: mirror %d, shooter %llx (%s), role %d; the shooter's holder %llx (%s), cell state %d, role %d",
-                           nm, mirror, (unsigned long long)sh, sh ? coop_actor_name(sh, sn, sizeof sn) : "", sh ? coop_enemy_role(sh) : -1,
-                           (unsigned long long)hd, hd ? coop_actor_name(hd, hn, sizeof hn) : "", hd ? en_cell_state(hd) : -1, hd ? coop_enemy_role(hd) : -1);
-                    (void)sc, (void)ref;
-                    break;
-                }
-            }
-        }
-    }
     // The game's own "does not interact with the world" bit is NOT set on a mirror's component (enemy-sync.md
     // B.1): the component's update turns it into the bit the element step reads to skip its whole contact step, this
     // game's Link included, and a copy's flame or fireball then burned no player in any game (a play session,
@@ -1115,53 +1052,16 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         // reach the cells (S 4.5); what the real one lights is stated by its game. A burning cell's own fire leads to
         // no actor and is told by its place, as is the warm air over it (class main+0x36295d0): an object centred on
         // a copied, burning cell is that cell's.
-        uint64_t obj = c->x[3], actor = object_actor(obj), vt = coop_rd_ptr(coop_rd_ptr(obj + 0x60));
-        int drop = 0, how = 3;
+        uint64_t obj = c->x[3], actor = object_actor(obj);
+        int drop = 0;
         uint64_t fa = actor ? 0 : free_actor(obj);
-        if (fa && (coop_fuse_shown_att(fa) || coop_fuse_held_shot(fa))) drop = 1, how = 2, actor = fa;
-        else if (actor) drop = shown_only(actor) || coop_fuse_shown_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY, how = 2;
+        if (fa && (coop_fuse_shown_att(fa) || coop_fuse_held_shot(fa))) drop = 1;
+        else if (actor) drop = shown_only(actor) || coop_fuse_shown_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY;
         else {
             float at[3] = {0, 0, 0};
             int n = atomic_load_explicit(&copy_n, memory_order_relaxed);
-            actor = 0;
             if (n && coop_rd(c->x[2] + 8, at, 12))
                 for (int i = 0; i < n && i < CELLS_MAX && !drop; i++) drop = fabsf(at[0] - copy_at[i][0]) < 0.25f && fabsf(at[2] - copy_at[i][1]) < 0.25f;
-        }
-        {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each way an object was told, once per element class and answer
-            static int log = -1;
-            static _Atomic uint64_t seen[16];
-            uint64_t key = ((vt ? vt : coop_rd_ptr(obj)) ^ (actor ? coop_rd_ptr(actor + COOP_ACTOR_NAME) * 31 : 0)) * 8 + (uint64_t)how * 2 + (uint64_t)drop;
-            if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
-            for (int i = 0; log && i < 16; i++) {
-                uint64_t v = atomic_load(&seen[i]);
-                if (v == key) break;
-                if (!v) {
-                    atomic_store(&seen[i], key);
-                    char an[48];
-                    rt_log("coop: elem: test: ground contact by an object of class main+%llx, source class main+%llx: told %s (%s), %s",
-                           (unsigned long long)(coop_rd_ptr(obj) - MOD_MAIN_BASE), (unsigned long long)(vt ? vt - MOD_MAIN_BASE : 0),
-                           how == 2 ? "by its actor" : "by its place", actor ? coop_actor_name(actor, an, sizeof an) : "no actor", drop ? "kept from the ground" : "let through");
-                    break;
-                }
-            }
-        }
-        {   // Test (TOTK_COOP_ELEM_TEST_CONTACTS=1): what reaches the ground, by actor, at most once a second each
-            static int log = -1;
-            static struct { _Atomic uint64_t actor; _Atomic uint32_t frame; } said[32];
-            if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_CONTACTS") != NULL;
-            if (log && !drop) {
-                uint64_t key = actor ? actor : obj;
-                uint32_t k = (uint32_t)((key >> 4) * 0x9e3779b1u) & 31, frame = coop_sess_frame_no();
-                if (atomic_load(&said[k].actor) != key || frame - atomic_load(&said[k].frame) >= 30) {
-                    char an[48];
-                    float at[3] = {0, 0, 0};
-                    coop_rd(c->x[2] + 8, at, 12);
-                    atomic_store(&said[k].actor, key), atomic_store(&said[k].frame, frame);
-                    rt_log("coop: elem: test: reaches the ground at %.1f %.1f %.1f: %s (object class main+%llx), at %llu ms", at[0], at[1], at[2],
-                           actor ? coop_actor_name(actor, an, sizeof an) : "no actor", (unsigned long long)(coop_rd_ptr(obj) - MOD_MAIN_BASE),
-                           (unsigned long long)(plat_now_ns() / 1000000));
-                }
-            }
         }
         if (drop) atomic_fetch_add_explicit(&n_contact_drop, 1, memory_order_relaxed);
         return drop;
@@ -1224,98 +1124,6 @@ static void send_pages(int type, const void *e, size_t z, int n, int per_page, u
 }
 static int live_player(int id, void *u) { (void)u; return coop_net_live(id); }
 static int lowest_here(void) { int me = coop_net_id(); return me > 0 && coop_net_lowest(live_player, NULL) == me; }
-// Test (TOTK_COOP_ELEM_TEST_ENEMY=<s>,<ignite|freeze|charge|thaw|out>[/<s>,<what>...]): at each of those world times
-// the first game asks the nearest enemy it decides for, within 40 m of its Link, with the game's own request.
-static void test_enemy(Cpu *c) {
-    static struct { double at; char what[12]; int done; } step[6];
-    static int n = -1;
-    if (n < 0) {
-        const char *e = cfg_get("TOTK_COOP_ELEM_TEST_ENEMY");
-        for (n = 0; e && *e && n < 6; n++) {
-            step[n].at = atof(e);
-            const char *k = strchr(e, ','), *end = strchr(e, '/');
-            if (!k) break;
-            snprintf(step[n].what, sizeof step[n].what, "%.*s", (int)((end ? end : k + strlen(k)) - k - 1), k + 1);
-            e = end ? end + 1 : "";
-        }
-    }
-    double t = frame_step_world_us() / 1e6;
-    uint64_t link = coop_player_actor();
-    float p[3];
-    for (int i = 0; i < n; i++) {
-        if (step[i].done || t < step[i].at || !link || !lowest_here() || !coop_rd(link + COOP_ACTOR_POS, p, 12)) continue;
-        step[i].done = 1;
-        uint64_t comp = 0, actor = 0;
-        float bd = 40.0f * 40.0f;
-        plat_mutex_lock(&lk);
-        for (int k = 0; k < THING_N; k++) {
-            Thing *th = &things[k];
-            if (!th->comp || !th->enemy || th->n == 0xff || en_cell_state(th->actor) == EM_COPY || comp_of(th->actor) != th->comp) continue;
-            coop_rd(th->actor + COOP_ACTOR_POS, th->pos, 12);
-            float d = coop_dist2(th->pos, p);
-            if (d < bd) bd = d, comp = th->comp, actor = th->actor;
-        }
-        plat_mutex_unlock(&lk);
-        char nm[48];
-        rt_log("coop: elem: test: enemy %s, %.1f m away, asked to %s", actor ? coop_actor_name(actor, nm, sizeof nm) : "none within 40 m", actor ? sqrtf(bd) : 0.0f, step[i].what);
-        if (!comp) continue;
-        uint64_t els[EL_MAX];
-        uint8_t cur[EL_MAX];
-        int ne = el_read(comp, els, cur);
-        if (ask_named(step[i].what)) ask_call(c, comp, ask_named(step[i].what), (uint64_t)-1);
-        else if (!strcmp(step[i].what, "charge")) for (int k = 0; k < ne; k++) coop_guest_call(c, MOD_MAIN_BASE + FN_CHARGE, els[k] + 0x50, 0, 0, 0);
-        for (int k = 0; k < ne; k++) el_dump("the test's enemy, after the request", comp, els[k]);
-    }
-}
-static void tests(Cpu *c) {
-    test_enemy(c);
-    static double at_cell = -2, at_thing = -2;
-    static float dx = 3, dz;
-    static char prefix[32];
-    static int done_cell, done_thing;
-    if (at_cell < -1) {
-        const char *e = cfg_get("TOTK_COOP_ELEM_TEST_IGNITE"), *f = cfg_get("TOTK_COOP_ELEM_TEST_THING");
-        at_cell = e ? atof(e) : -1, at_thing = f ? atof(f) : -1;
-        if (f && strchr(f, ',')) snprintf(prefix, sizeof prefix, "%s", strchr(f, ',') + 1);
-        const char *k = e ? strchr(e, ',') : NULL;
-        if (k) { dx = (float)atof(k + 1); k = strchr(k + 1, ','); if (k) dz = (float)atof(k + 1); }
-    }
-    double t = frame_step_world_us() / 1e6;
-    uint64_t link = coop_player_actor();
-    float p[3];
-    if (!link || !lowest_here() || !coop_rd(link + COOP_ACTOR_POS, p, 12)) return;
-    if (at_cell >= 0 && t >= at_cell && !done_cell) done_cell = 1, test_at[0] = p[0] + dx, test_at[1] = p[2] + dz, atomic_store(&test_frames, 90);
-    if (at_thing >= 0 && t >= at_thing && !done_thing) {
-        done_thing = 1;
-        Thing *best = NULL;
-        int rows = 0, named = 0;
-        float bd = 150.0f * 150.0f;
-        plat_mutex_lock(&lk);
-        for (int i = 0; i < THING_N; i++) {
-            Thing *th = &things[i];
-            if (th->comp) rows++, named += th->hash != 0;
-            if (!th->comp || !th->hash || th->enemy || th->skip || th->n == 0xff) continue;
-            char tn[48];
-            if (*prefix && strncmp(coop_actor_name(th->actor, tn, sizeof tn), prefix, strlen(prefix))) continue;
-            float d = coop_dist2(th->pos, p);
-            if (d < bd) bd = d, best = th;
-        }
-        uint64_t a = best ? best->actor : 0, comp = best ? best->comp : 0;
-        plat_mutex_unlock(&lk);
-        if (comp) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)-1, 0);
-        for (int i = 0; i < THING_N; i++) {
-            Thing *th = &things[i];
-            uint64_t els[EL_MAX];
-            uint8_t cur[EL_MAX];
-            char tn[48];
-            if (!th->comp || !th->hash || !*prefix || strncmp(coop_actor_name(th->actor, tn, sizeof tn), prefix, strlen(prefix))) continue;
-            if (el_read(th->comp, els, cur)) el_dump(th->comp == comp ? "the test lights this one" : "its like, not lit by the test", th->comp, els[0]);
-        }
-        char nm[48];
-        rt_log("coop: elem: test: the nearest placed thing is %s, %.1f m away (%d rows, %d with a placement hash)",
-               a ? coop_actor_name(a, nm, sizeof nm) : "none within 150 m", a ? sqrtf(bd) : 0.0f, rows, named);
-    }
-}
 
 static uint64_t thunder_mgr(void) {   // [[[main+0x395dc20]]+0xd0] the weather system, its +0x228 the thunder manager
     uint64_t wm = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20)), w = wm ? coop_rd_ptr(wm + 0xd0) : 0;
@@ -1380,39 +1188,6 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             atomic_store(&storm_held_since, 0);   // (the guard's count starts again: a roller's strike came)
             rt_log("coop: elem: player %d's lightning strike %u shown at %.1f %.1f %.1f (level %d), at %llu ms", id, best.serial, best.pos[0], best.pos[1], best.pos[2],
                    best.level, (unsigned long long)(plat_now_ns() / 1000000));
-        }
-    }
-    {   // Test (TOTK_COOP_ELEM_TEST_STRIKE=<s>[,<dx>,<dz>]): at that world time the first game makes a strike that far from its
-        // Link. <s>,standin: at <s> a strike on the first stand-in here (S 5.6: not made, logged), at <s>+5 one 8 m from
-        // this Link (made and shown as before)
-        static double at = -2;
-        static float dx = 8, dz;
-        static int done, on_standin;
-        if (at < -1) {
-            const char *e = cfg_get("TOTK_COOP_ELEM_TEST_STRIKE"), *k = e ? strchr(e, ',') : NULL;
-            at = e ? atof(e) : -1;
-            if (k && !strncmp(k + 1, "standin", 7)) on_standin = 1;
-            else if (k) { dx = (float)atof(k + 1); k = strchr(k + 1, ','); if (k) dz = (float)atof(k + 1); }
-        }
-        uint64_t link = coop_player_actor(), tm = thunder_mgr(), sa = atomic_load(&standins[0]);
-        static _Alignas(16) float pos[4];
-        if (on_standin == 1 && at >= 0 && frame_step_world_us() / 1e6 >= at && sa && tm && lowest_here() && coop_rd(sa + COOP_ACTOR_POS, pos, 12)) {
-            on_standin = 2, at += 5;
-            uint64_t x[31], sp = c->sp, pc = c->pc;
-            memcpy(x, c->x, sizeof x);
-            c->sp = (sp - 0x100) & ~0xfull;
-            rt_log("coop: elem: test: a strike asked on the stand-in at %.1f %.1f %.1f", pos[0], pos[1], pos[2]);
-            rt_call(c, MOD_MAIN_BASE + FN_STRIKE, 5, tm, (uint64_t)(uintptr_t)pos, (uint64_t)2, (uint64_t)0, (uint64_t)0);
-            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-        }
-        if (on_standin != 1 && at >= 0 && !done && frame_step_world_us() / 1e6 >= at && link && tm && lowest_here() && coop_rd(link + COOP_ACTOR_POS, pos, 12)) {
-            done = 1, pos[0] += dx, pos[2] += dz;
-            uint64_t x[31], sp = c->sp, pc = c->pc;
-            memcpy(x, c->x, sizeof x);
-            c->sp = (sp - 0x100) & ~0xfull;
-            rt_call(c, MOD_MAIN_BASE + FN_STRIKE, 5, tm, (uint64_t)(uintptr_t)pos, (uint64_t)2, (uint64_t)0, (uint64_t)0);
-            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-            rt_log("coop: elem: test: a strike asked at %.1f %.1f %.1f", pos[0], pos[1], pos[2]);
         }
     }
 }
@@ -1511,22 +1286,6 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             }
             rt_log("coop: elem: test: this game's Link's held %s (kind %d) asked to %s; %d elements (state/flags +0x90: %s), at %llu ms",
                    coop_actor_name(it, nm, sizeof nm), kind, what, tn, fl, (unsigned long long)(plat_now_ns() / 1000000));
-        }
-    }
-    {   // Test (TOTK_COOP_ELEM_TEST_LINK=<s>,<ignite|freeze|thaw|out>): at that world time the first game asks its own Link
-        static double at = -2;
-        static char what[12];
-        static int done;
-        if (at < -1) {
-            const char *e = cfg_get("TOTK_COOP_ELEM_TEST_LINK"), *k = e ? strchr(e, ',') : NULL;
-            at = e ? atof(e) : -1;
-            if (k) snprintf(what, sizeof what, "%s", k + 1);
-        }
-        uint64_t link = coop_player_actor(), comp = link ? comp_of(link) : 0;
-        if (at >= 0 && !done && frame_step_world_us() / 1e6 >= at && comp && lowest_here()) {
-            done = 1;
-            ask_call(c, comp, ask_named(what), (uint64_t)-1);
-            rt_log("coop: elem: test: this game's Link asked to %s", what);
         }
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) atomic_store(&standins[i], i < np ? coop_player_standin(ids[i]) : 0);
@@ -1668,12 +1427,6 @@ void coop_elem_phase0(Cpu *c) {
         }
         if (coop_sess_loading() || !me) return;
     }
-    {   // Test (TOTK_COOP_ELEM_TEST_DEAF=<s>): until that world time this game takes no statement, as a game does that
-        // arrives then
-        static double deaf = -2;
-        if (deaf < -1) { const char *e = cfg_get("TOTK_COOP_ELEM_TEST_DEAF"); deaf = e ? atof(e) : -1; }
-        if (deaf > 0 && frame_step_world_us() / 1e6 < deaf) { tests(c); return; }
-    }
     // Taking: each other player's newest complete round; a player gone states nothing; one paused or loading keeps
     // what it last stated (S 4.2).
     int ids[COOP_MAX_PLAYERS];
@@ -1798,7 +1551,6 @@ void coop_elem_phase0(Cpu *c) {
                     }
                     t->n = (uint8_t)n, memcpy(t->cur, cur, sizeof cur);
                     for (int k = 0; k < n; k++) eset_put(els[k], frame);
-                    for (int k = 0; k < n; k++) if (t->asked[k] && (frame - t->asked[k] == 3 || frame - t->asked[k] == 20)) el_dump("some frames later", t->comp, els[k]);
                     for (int k = 0; k < n && nj < JOBS; k++) {
                         int what = ask_of(cur[k], t->wanted[k]);
                         if (((what & 7) == ASK_IGNITE || (what & 7) == ASK_FREEZE) && t->ended[k] && frame - t->ended[k] < 30) what &= ~7;
@@ -1873,5 +1625,4 @@ void coop_elem_phase0(Cpu *c) {
                atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop), atomic_load(&n_cells_other_map), atomic_load(&n_cells_height_apart), atomic_load(&n_cells_other_layer),
                atomic_load(&n_strikes_other_map));
     }
-    tests(c);
 }
