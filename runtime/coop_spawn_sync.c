@@ -440,8 +440,8 @@ static uint32_t part_key(uint64_t a, const char *nm) {
     uint64_t best = 0, ha = 0;
     uint32_t hb = 0;
     float bd = 40;
-    for (int i = 0; i < coop_world_n_enemies; i++) {
-        uint64_t t = coop_world_enemies[i];
+    for (int i = 0; i < coop_world_enemy_n(); i++) {
+        uint64_t t = coop_world_enemy_at(i);
         char tn[48];
         float q[3], d;
         coop_actor_name(t, tn, sizeof tn);
@@ -750,8 +750,8 @@ static void spawn_scan(void) {
     static uint64_t next[SCAN_N];
     static int next_n[SCAN_N];
     int nnext = 0;
-    for (int i = 0; i < coop_world_n_enemies; i++) {
-        uint64_t a = coop_world_enemies[i];
+    for (int i = 0; i < coop_world_enemy_n(); i++) {
+        uint64_t a = coop_world_enemy_at(i);
         char nm[48];
         if (!coop_actor_live(a) || coop_world_spawn_key(a)) continue;
         if (!coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm))) continue;
@@ -1252,8 +1252,8 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             rt_log("coop: spawn sync: %s %08x %s: this game's own arm of that Talus takes its key", name, key, why);
             return;
         }
-        for (int i = 0; i < coop_world_n_enemies; i++) {
-            uint64_t t = coop_world_enemies[i];
+        for (int i = 0; i < coop_world_enemy_n(); i++) {
+            uint64_t t = coop_world_enemy_at(i);
             char tn[48];
             float q[3];
             coop_actor_name(t, tn, sizeof tn);
@@ -1283,8 +1283,8 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     }
     // This game's own spawner made one of that name at that place (both games run the same spawners): that one
     // takes the key, no second is made.
-    for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
-        uint64_t a = coop_world_enemies[i];
+    for (int i = 0; !remake && i < coop_world_enemy_n(); i++) {
+        uint64_t a = coop_world_enemy_at(i);
         int32_t st = 0;
         float q[3];
         char nm[48];
@@ -1300,8 +1300,8 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // were 1 to 6 m apart in the two games).
     uint64_t best = 0;
     float bd = 20;
-    for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
-        uint64_t a = coop_world_enemies[i];
+    for (int i = 0; !remake && i < coop_world_enemy_n(); i++) {
+        uint64_t a = coop_world_enemy_at(i);
         float q[3], d;
         char nm[48];
         if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
@@ -1323,8 +1323,8 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         static _Atomic uint32_t n_ridden;
         uint64_t mb = 0;
         float md = 20;
-        for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
-            uint64_t a = coop_world_enemies[i];
+        for (int i = 0; !remake && i < coop_world_enemy_n(); i++) {
+            uint64_t a = coop_world_enemy_at(i);
             float q[3], d;
             char nm[48];
             if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||

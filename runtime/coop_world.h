@@ -43,8 +43,9 @@ uint32_t coop_actor_world_key(uint64_t a);
 int coop_enemy_within(const float p[3], float m);
 // every live enemy here, as last listed
 #define COOP_WORLD_ENEMIES_MAX 512
-extern uint64_t coop_world_enemies[COOP_WORLD_ENEMIES_MAX];   // (read only outside coop_world.c)
-extern int coop_world_n_enemies;
+// The live enemies' list, made again each frame (at most COOP_WORLD_ENEMIES_MAX): how many, and the i-th
+int coop_world_enemy_n(void);
+uint64_t coop_world_enemy_at(int i);
 int coop_is_skeleton(uint64_t s);
 // coop_world.c: a Link's path from the actor to its body skeleton, and the skeleton test.
 extern const uint32_t coop_skel_path[8];

@@ -129,10 +129,9 @@ int coop_dragon_is(uint64_t a) {
 // component's own actor.
 static void find_dragons(void) {
     uint64_t found[DR_N] = {0};
-    int n = coop_world_n_enemies;
-    if (n > 512) n = 512;
+    int n = coop_world_enemy_n();
     for (int k = 0; k < n; k++) {
-        uint64_t a = coop_world_enemies[k];
+        uint64_t a = coop_world_enemy_at(k);
         char nm[48];
         if (!a || !coop_actor_live(a)) continue;
         coop_actor_name(a, nm, sizeof nm);
