@@ -215,17 +215,11 @@ def gait_lines(args):
         path = logf(d, 'check.jsonl')
         if not os.path.exists(path):
             continue
-        with open(path, encoding='utf-8', errors='replace') as f:
-            for line in f:
-                if '"gt"' in line and '"a"' not in line:
-                    try:
-                        r = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if r.get('k') != 'g':
-                        continue
-                    for i, v in r.get('gt', {}).items():
-                        gl[k][i].append((r['t'], v))
+        for r in record.rows(path, keep=lambda line: '"gt"' in line and '"a"' not in line):
+            if r.get('k') != 'g':
+                continue
+            for i, v in r.get('gt', {}).items():
+                gl[k][i].append((r['t'], v))
     return gl
 
 
@@ -294,10 +288,7 @@ CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share 
 CLIP_UNEVEN_OWN = 0.10   # an owner's own held or jumped steps over this share fail
 
 
-def logf(d, name):
-    """a game's file: <d>/logs/<name> in a game folder, <d>/<name> in a kept session (build/sessions/<stamp>/1 and 2)"""
-    p = os.path.join(d, 'logs', name)
-    return p if os.path.exists(p) or not os.path.exists(os.path.join(d, name)) else os.path.join(d, name)
+logf = record.logf
 
 
 def load(d):
@@ -614,6 +605,7 @@ def enm_names():
     try:
         txt = open(path, encoding='utf-8', errors='replace').read()
     except OSError:
+        print(f'  (the enemy messages\' names not read: no {path}; the net rates name them by number)')
         return {}
     return {int(n): k for k, n in re.findall(r'\bENM_([A-Z0-9_]+)(?: = | +)(\d+)\b', txt)}
 
@@ -807,7 +799,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
         for k in (0, 1):
             for i, a in acts[k].items():
                 names[i] = a['n']
-        for i in set(acts[0]) | set(acts[1]):
+        for i in sorted(set(acts[0]) | set(acts[1])):
             a, b = acts[0].get(i), acts[1].get(i)
             if i.startswith('a'):
                 x = a or b
@@ -1776,23 +1768,16 @@ def charge_arrows(d):
     path, out, last, any_ = logf(d, 'check.jsonl'), [], {}, False
     if not os.path.exists(path):
         return None
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if not line.startswith('{"k":"ac"'):
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            any_ = True
-            if r['ev'] == 'fruit':
-                w = {'a': r['a'], 'rec': r['rec'], 'n': r['n'], 'c': r['c'], 't': r['t'], 'on': [], 'full': [], 'off': [], 'mixed': False}
-                last[(r['a'], r['rec'])] = w
-                out.append(w)
-            elif (r['a'], r['rec']) in last:
-                w = last[(r['a'], r['rec'])]
-                w['mixed'] |= r['c'] != w['c']   # (it changed hands while this arrow lived)
-                w[r['ev']].append(r['t'])
+    for r in record.rows(path, keep=lambda line: not (not line.startswith('{"k":"ac"'))):
+        any_ = True
+        if r['ev'] == 'fruit':
+            w = {'a': r['a'], 'rec': r['rec'], 'n': r['n'], 'c': r['c'], 't': r['t'], 'on': [], 'full': [], 'off': [], 'mixed': False}
+            last[(r['a'], r['rec'])] = w
+            out.append(w)
+        elif (r['a'], r['rec']) in last:
+            w = last[(r['a'], r['rec'])]
+            w['mixed'] |= r['c'] != w['c']   # (it changed hands while this arrow lived)
+            w[r['ev']].append(r['t'])
     return out if any_ else None
 
 
@@ -3919,7 +3904,7 @@ def texture_check(SA, SB, names, report):
     none = defaultdict(int)
     for sec in sorted(set(by_sec[0]) & set(by_sec[1])):
         acts = [{a['id']: a for a in by_sec[g][sec].get('a', []) if alive(a.get('st', 0)) and TEX_ACTOR.match(a['n'])} for g in (0, 1)]
-        for i in set(acts[0]) & set(acts[1]):
+        for i in sorted(set(acts[0]) & set(acts[1])):
             a, b = acts[0][i], acts[1][i]
             if a.get('st') in (3, 6) or b.get('st') in (3, 6) or a.get('ds') or b.get('ds'):
                 continue   # (an arm asleep in its reserve: no one sees it, and it is painted when it is prepared)
@@ -4264,7 +4249,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
                     cls_of[i] = c
                     if (a.get('hp', 1) == 0 or not alive(a.get('st', 0))) and i not in dead_at[k]:
                         dead_at[k][i] = s
-        for i in set(acts[0]) | set(acts[1]):
+        for i in sorted(set(acts[0]) | set(acts[1])):
             c = cls_of.get(i)
             if not c:
                 continue
@@ -4296,7 +4281,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
     gait = defaultdict(lambda: [0, 0])   # class -> [seconds alike, seconds compared]
     gait_how = 'the copy at its lag, every frame' if gl[0] or gl[1] else "each game's own moment, once a second"
     if gl[0] or gl[1]:
-        for i in set(gl[0]) & set(gl[1]):
+        for i in sorted(set(gl[0]) & set(gl[1])):
             c = cls_of.get(i)
             if c:
                 ok, n_ = gait_alike(gl, i, lambda i_, s_: owner_of.get((i_, s_)), judged_s[c])
@@ -4429,15 +4414,10 @@ CENSUS_FRUIT_AT = 0.3  # a field this near a placed fruit's place is that fruit'
 def open_romfs(root):
     """the extracted romfs (this checkout's build\\extracted\\v143\\romfs, else the main checkout's) as
     coop_mode_keys.RomFS, or None when neither is there"""
-    import subprocess
     roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
-    try:
-        common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
-                                text=True, cwd=root).stdout.strip()
-        if common:
-            roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
-    except OSError:
-        pass
+    main = record.main_checkout()
+    if main:
+        roms.append(os.path.join(main, 'build', 'extracted', 'v143', 'romfs'))
     rom_dir = next((p for p in roms if os.path.isdir(p)), None)
     if rom_dir is None:
         return None
@@ -4548,18 +4528,10 @@ def placed_fruits():
         if rom is None:
             _PLACED_FRUIT = {}
             return _PLACED_FRUIT
-        import byml
-        for p in sorted(rom.files):
-            if not p.startswith(('Banc/MainField/', 'Banc/MinusField/')) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
-                continue
-            try:
-                d = byml.read(rom.unzs(rom.read(p)))
-            except Exception:   # (a file the reader can't take is left out)
-                continue
-            for a in d.get('Actors') or []:
-                g, t = a.get('Gyaml', ''), a.get('Translate')
-                if g.endswith('Fruit') and t:
-                    rows.append((g, (float(t[0]), float(t[1]), float(t[2]))))
+        for p, a in rom.banc_actors(('Banc/MainField/', 'Banc/MinusField/')):
+            g, t = a.get('Gyaml', ''), a.get('Translate')
+            if g.endswith('Fruit') and t:
+                rows.append((g, (float(t[0]), float(t[1]), float(t[2]))))
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         with open(cache, 'w', encoding='utf-8') as f:
             f.write(FRUIT_CACHE_V + '\n' + ''.join('%s\t%.3f\t%.3f\t%.3f\n' % (n, *xyz) for n, xyz in rows))
@@ -5312,24 +5284,18 @@ def player_lines(d):
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return pa, pc, me
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"k":"pa"' in line or '"k":"pc"' in line or '"k":"pf"' in line or '"k":"ph"' in line or (me is None and '"k":"s"' in line):
-                try:
-                    r = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                k = r.get('k')
-                if k == 'pa':
-                    pa.append(r)
-                elif k == 'pc':
-                    pc.append(r)
-                elif k == 'pf':
-                    pf.append(r)
-                elif k == 'ph':
-                    ph.append(r)
-                elif k == 's' and me is None:
-                    me = r.get('me')
+    for r in record.rows(path, keep=lambda line: '"k":"pa"' in line or '"k":"pc"' in line or '"k":"pf"' in line or '"k":"ph"' in line or (me is None and '"k":"s"' in line)):
+        k = r.get('k')
+        if k == 'pa':
+            pa.append(r)
+        elif k == 'pc':
+            pc.append(r)
+        elif k == 'pf':
+            pf.append(r)
+        elif k == 'ph':
+            ph.append(r)
+        elif k == 's' and me is None:
+            me = r.get('me')
     return pa, pc, me, pf, ph
 
 
@@ -5859,20 +5825,13 @@ def strike_makes_of(d):
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if 'LightningStrike' not in line or ('"k":"mk"' not in line and '"k":"mkby"' not in line):
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not str(r.get('n', '')).startswith('LightningStrike'):
-                continue
-            if r['k'] == 'mkby':
-                by[r['id']] = r.get('by', '')
-            elif 'p' in r:
-                out.append({'t': r['t'], 'p': r['p'], 'id': r['id']})
+    for r in record.rows(path, keep=lambda line: not ('LightningStrike' not in line or ('"k":"mk"' not in line and '"k":"mkby"' not in line))):
+        if not str(r.get('n', '')).startswith('LightningStrike'):
+            continue
+        if r['k'] == 'mkby':
+            by[r['id']] = r.get('by', '')
+        elif 'p' in r:
+            out.append({'t': r['t'], 'p': r['p'], 'id': r['id']})
     for m in out:
         m['by'] = by.get(m['id'], '')
     return out
@@ -6948,21 +6907,14 @@ def game_pauses(d):
     path = logf(d, 'check.jsonl')
     spans, start, prev_t, has_ps = [], None, None, False
     if os.path.exists(path):
-        with open(path, encoding='utf-8', errors='replace') as f:
-            for line in f:
-                if '"k":"f"' not in line or '"ps"' not in line:
-                    continue
-                try:
-                    r = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                has_ps, t, ps = True, r.get('t', 0), r.get('ps') == 1
-                if ps and start is None:
-                    start = t - PAUSE_LEAD_S
-                elif not ps and start is not None:
-                    spans.append((start, t))
-                    start = None
-                prev_t = t
+        for r in record.rows(path, keep=lambda line: not ('"k":"f"' not in line or '"ps"' not in line)):
+            has_ps, t, ps = True, r.get('t', 0), r.get('ps') == 1
+            if ps and start is None:
+                start = t - PAUSE_LEAD_S
+            elif not ps and start is not None:
+                spans.append((start, t))
+                start = None
+            prev_t = t
         if start is not None:
             spans.append((start, prev_t))
     if has_ps:
