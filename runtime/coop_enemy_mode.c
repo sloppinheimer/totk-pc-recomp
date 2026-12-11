@@ -17,9 +17,7 @@
 // owner's actor before its AI restarts (en_copy_precalc), the way the game's own setter writes one (a locked key is
 // left, its change counter goes up by one), and logs what it changed.
 //
-// The blackboard ([[[actor+0x228]+0]+0x10]): the bools' section at +0x198, the s32s' at +0xa8; each holds its count
-// (+0), values (+8), a hash table {u32 hash, s32 index} at +0x30 of the size at +0x3c, locks (+0x48) and change
-// counters (+0x58), a byte per key [read: coop_bb.c coop_bb_index and coop_enemy_copy.c bk_cell, from the game's setter].
+// The blackboard's layout and store: coop_bb.h.
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -37,8 +35,6 @@
 
 #define MODE_KEYS 320   // the most keys the table carries (the RomFS of 1.4.3 has 279)
 #define MODE_INTS 64    // the most s32 keys one actor states (its blackboard decides; 1.4.3's table has 49 in all)
-#define SEC_BOOL 0x198
-#define SEC_S32 0xa8
 typedef struct {
     Enid id;
     uint32_t epoch, table;   // table: the key table's hash, so a game with another table takes nothing
@@ -78,14 +74,14 @@ static int bit(const uint8_t *b, int i) { return b[i >> 3] >> (i & 7) & 1; }
 // (the owner) the actor's mode now; 0 when it has no blackboard
 static int mode_read(uint64_t actor, const En *e, MMode *m) {
     memset(m, 0, sizeof *m);
-    uint64_t bb = en_bb_of(actor);
+    uint64_t bb = coop_actor_bb(actor);
     if (!bb) return 0;
     m->id = e->id, m->epoch = e->epoch, m->table = table_id(), m->nkeys = (uint16_t)nkeys();
-    uint64_t vals[2] = {coop_rd_ptr(bb + SEC_BOOL + 8), coop_rd_ptr(bb + SEC_S32 + 8)};
+    uint64_t vals[2] = {coop_rd_ptr(bb + COOP_BB_BOOLS + 8), coop_rd_ptr(bb + COOP_BB_S32 + 8)};
     for (int i = 0; i < m->nkeys; i++) {
         int s32 = coop_mode_keys[i].type == 2;
         if (!vals[s32] || (s32 && m->nints >= MODE_INTS)) continue;
-        int ix = coop_bb_index(bb, s32 ? SEC_S32 : SEC_BOOL, key_hash(i));
+        int ix = coop_bb_index(bb, s32 ? COOP_BB_S32 : COOP_BB_BOOLS, key_hash(i));
         if (ix < 0) continue;
         if (s32) {
             int32_t v = 0;
@@ -171,7 +167,7 @@ void en_mode_write(uint64_t actor, int ei, const char *why) {
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: mode: %llx (%s) %s: no mode stated by its owner", (unsigned long long)actor, coop_actor_name(actor, nm, sizeof nm), why);
         return;
     }
-    uint64_t bb = en_bb_of(actor);
+    uint64_t bb = coop_actor_bb(actor);
     if (!bb) return;
     char line[600];
     int n = 0, wrote = 0, locked_n = 0, missing = 0, ii = 0;
@@ -180,19 +176,17 @@ void en_mode_write(uint64_t actor, int ei, const char *why) {
         if (!bit(m.have, i)) continue;
         int32_t want = s32 ? (ii < m.nints ? m.ints[ii] : 0) : bit(m.bools, i);
         if (s32) ii++;
-        uint32_t sec = s32 ? SEC_S32 : SEC_BOOL;
-        int ix = coop_bb_index(bb, sec, key_hash(i));
-        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, locks = vals ? coop_rd_ptr(bb + sec + 0x48) : 0, counts = vals ? coop_rd_ptr(bb + sec + 0x58) : 0;
-        if (!vals) { missing++; continue; }
+        uint32_t sec = s32 ? COOP_BB_S32 : COOP_BB_BOOLS;
+        CoopBbCell cl;
+        if (!coop_bb_cell(bb, sec, key_hash(i), s32 ? 4 : 1, &cl)) { missing++; continue; }
         int32_t is = 0;
-        uint8_t ib = 0, lock = 0, cn = 0;
-        if (s32 ? !coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) : !coop_rd(vals + (uint64_t)ix, &ib, 1)) continue;
+        uint8_t ib = 0;
+        if (s32 ? !coop_rd(cl.val, &is, 4) : !coop_rd(cl.val, &ib, 1)) continue;
         if (!s32) is = ib ? 1 : 0;
         if (is == want) continue;
-        if (locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1)) { locked_n++; continue; }
-        if (s32) memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &want, 4);
-        else { uint8_t wb = (uint8_t)want; memcpy((void *)(uintptr_t)(vals + (uint64_t)ix), &wb, 1); }
-        if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+        if (coop_bb_locked(&cl)) { locked_n++; continue; }
+        if (s32) coop_bb_store(&cl, &want, 4);
+        else { uint8_t wb = (uint8_t)want; coop_bb_store(&cl, &wb, 1); }
         wrote++;
         if (n < (int)sizeof line - 64) n += snprintf(line + n, sizeof line - (size_t)n, " %s %d -> %d;", coop_mode_keys[i].name, (int)is, (int)want);
     }

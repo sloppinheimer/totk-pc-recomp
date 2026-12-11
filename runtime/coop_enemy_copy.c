@@ -901,28 +901,14 @@ void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N],
 // The bools below travel in STATE as bits (0x80: stated at all; bit k: key k is true; a key the actor's blackboard does
 // not have reads false) and a copy's own blackboard is given them, so a game that takes the enemy over finds them.
 // The blackboard ([[[actor+0x228]+0]+0x10]): its bools' section at +0x198 (count +0, values +8, a table of {u32 hash,
-// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name: coop_bb.c coop_bb_index), a lock byte per
-// bool at [+0x1e0] and a change counter per bool at [+0x1f0], as the game's own setter writes them
-// (ExecuteBlackboardSetBool, main+0x740b68, its actor case: a locked bool is left, the counter goes up by one).
+// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name), stored as the game's own setter stores
+// them (coop_bb.h coop_bb_store).
 static const char *const mem_keys[] = {"IsMagicWeather", "IsShootMagicObj"};
 #define MEM_N ((int)(sizeof mem_keys / sizeof *mem_keys))
-static int mem_index(uint64_t bb, int key) {
+static uint32_t mem_hash(int key) {
     static uint32_t hash[MEM_N];
     if (!hash[key]) hash[key] = coop_murmur3(mem_keys[key]);
-    uint64_t tab = bb ? coop_rd_ptr(bb + 0x198 + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + 0x198 + 0x3c, &size, 4) || !coop_rd(bb + 0x198, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = hash[key] % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
-        if (e.hash == hash[key]) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return -1;
-}
-uint64_t en_bb_of(uint64_t actor) {
-    uint64_t c0 = coop_rd_ptr(coop_actor_comps(actor));
-    return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    return hash[key];
 }
 // A Horriblin's way of moving (the eleventh survey's Horablin FAIL; research enemy/moves Horriblin-hang-arming). Its
 // animation tree picks the clip of a command by the animation blackboard's int HorablinMovingType: 0 the clips on the
@@ -1773,7 +1759,7 @@ int coop_gohma_leg(uint64_t actor, uint64_t body) {   // (a copy's hit list) whi
     return -1;
 }
 static uint8_t gohma_read(Cpu *c, uint64_t actor) {   // (the owner) 0x80 | its broken legs
-    uint64_t bb = en_bb_of(actor), vals;
+    uint64_t bb = coop_actor_bb(actor), vals;
     if (!bb) return 0;
     const char *key = "LegNum";
     int32_t ix = (int32_t)coop_guest_call(c, MOD_MAIN_BASE + 0xce0858, bb, (uint64_t)(uintptr_t)&key, 0, 0);   // (its index among the S32s, as the node asks it)
@@ -2464,7 +2450,7 @@ static const BbKind *bb_kind(const char *n) {
     for (size_t i = 0; i < sizeof bb_kinds / sizeof *bb_kinds; i++) if (!strncmp(n, bb_kinds[i].prefix, strlen(bb_kinds[i].prefix))) return &bb_kinds[i];
     return NULL;
 }
-static uint32_t bb_sec(int t) { return t == BBT_F32 ? 0x120 : t == BBT_BOOL ? 0x198 : t == BBT_S32 ? 0xa8 : 0x210; }
+static uint32_t bb_sec(int t) { return t == BBT_F32 ? COOP_BB_F32 : t == BBT_BOOL ? COOP_BB_BOOLS : t == BBT_S32 ? COOP_BB_S32 : COOP_BB_VEC3; }
 static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
@@ -2473,8 +2459,7 @@ static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
 // selectors read it in the 0x8 form, once, as a command's tree is entered [read, R60 for the Boss; R62 for
 // IsCrawlMoving and ZonauGolemForm]. So for each kind's list below the owner states the values (EnState bkv, bit k
 // of bkm), and the copy's game stores them into its own actor blackboard before its clips each frame and at a
-// take-over, as the bare store minding the lock and bumping the change counter, in the key's own section (S32 at +0xa8,
-// bools at +0x198; vals [+8], locks [+0x48], counts [+0x58] of the section, as mem_write and bb_write store).
+// take-over, as the game's setter stores them (coop_bb.h coop_bb_store), in the key's own section.
 // - Boss Bokoblin: ReservedBossOrderType (S32; 1 Defense, 2 NearAttack, 3 FarAttack, read by UseHorn and DrawHorn's
 //   selectors): the copy showed the branch its own game last chose, the horn hand 2.3 to 2.9 m off at p50; with it
 //   stated, Boss_Middle's drawn pose p95 4.23 and 4.39 m to 0.70 and 0.54 m [seen]. A first try set the order object
@@ -2537,7 +2522,7 @@ typedef struct { const char *prefix, *key; int type; } BkKey;
 // (main+0x21f7a78 to 0x21f7b94; the fin's main+0x22bad24) plays every frame the clip named by the string SharkASName of
 // its parent boss's actor blackboard. Only the boss's AI writes it: OneShotDungeonBossZoraSharkAsPlay's calc
 // main+0x251ef4c finds the slot by main+0x251f05c(T, &name) (a name search over the char* at [T+8], T+0 their count) and
-// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard ([[comps+0]+0x10], en_bb_of) [read: Ghidra]. A copy
+// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard (coop_actor_bb) [read: Ghidra]. A copy
 // runs no AI, so its boss's string stayed empty and its shark played nothing: in the tester's game 1 the whole shark lay
 // on the arena floor, unanimated, where its owner's swam in the muck, and fired none of the beams its clips' events fire
 // (one game's Mucktorok shooting, the other's idle). The text is one of the boss's graphs' ASName inputs, 26 names and
@@ -2639,32 +2624,26 @@ static uint32_t bk_hash(int i) {
     return h[i];
 }
 // (the key's cell: its section's values, locks and counts, and its index) 0: none
-static int bk_cell(uint64_t bb, int i, uint64_t *vals, uint64_t *locks, uint64_t *counts, int *ix) {
-    uint32_t sec = bb_sec(bk_keys[i].type);
-    *ix = bb ? coop_bb_index(bb, sec, bk_hash(i)) : -1;
-    *vals = *ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
-    if (!*vals) return 0;
-    *locks = coop_rd_ptr(bb + sec + 0x48), *counts = coop_rd_ptr(bb + sec + 0x58);
-    return 1;
+static int bk_cell(uint64_t bb, int i, CoopBbCell *cl) {
+    return coop_bb_cell(bb, bb_sec(bk_keys[i].type), bk_hash(i), bk_keys[i].type == BBT_S32 ? 4 : 1, cl);
 }
 static void bk_of(uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's values
     s->bkm = 0;
     uint64_t bb = 0;
     for (int i = 0, k = 0; i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
-        if (!bb && !(bb = en_bb_of(actor))) return;
+        if (!bb && !(bb = coop_actor_bb(actor))) return;
         if (bk_keys[i].type == BBT_STRIX) {
             int sl = strix_slot(bb, bk_keys[i].key), v = sl >= 0 ? strix_of(bb, sl) : -1;
             if (v >= 0) s->bkv[k] = (int8_t)v, s->bkm |= (uint8_t)(1u << k);
             k++;
             continue;
         }
-        uint64_t vals, locks, counts;
-        int ix;
+        CoopBbCell cl;
         int32_t v = 0;
         uint8_t b = 0;
-        if (bk_cell(bb, i, &vals, &locks, &counts, &ix)) {
-            if (bk_keys[i].type == BBT_S32 ? coop_rd(vals + 4ull * (uint64_t)ix, &v, 4) && v >= -128 && v <= 127 : coop_rd(vals + (uint64_t)ix, &b, 1))
+        if (bk_cell(bb, i, &cl)) {
+            if (bk_keys[i].type == BBT_S32 ? coop_rd(cl.val, &v, 4) && v >= -128 && v <= 127 : coop_rd(cl.val, &b, 1))
                 s->bkv[k] = (int8_t)(bk_keys[i].type == BBT_S32 ? v : !!b), s->bkm |= (uint8_t)(1u << k);
         }
         k++;
@@ -2676,7 +2655,7 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
     if (!m->show_bkm) return;
     char name[48];
     coop_actor_name(actor, name, sizeof name);
-    uint64_t bb = en_bb_of(actor);
+    uint64_t bb = coop_actor_bb(actor);
     for (int i = 0, k = 0; bb && i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         int kk = k++;
@@ -2694,20 +2673,17 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
                 rt_log("coop: en: bound key: %llx (%s) SharkASName '%s' -> '%s', its owner's (%u so far)", (unsigned long long)actor, why, is >= 0 ? shark_as[is] : "?", shark_as[w], nn + 1);
             continue;
         }
-        uint64_t vals, locks, counts;
-        int ix;
-        uint8_t lock = 0, cn = 0;
-        if (!bk_cell(bb, i, &vals, &locks, &counts, &ix)) continue;
+        CoopBbCell cl;
+        if (!bk_cell(bb, i, &cl)) continue;
         int32_t is = 0, w = m->show_bkv[kk];
         uint8_t ib = 0;
-        if (bk_keys[i].type == BBT_S32 ? !coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) : !coop_rd(vals + (uint64_t)ix, &ib, 1)) continue;
+        if (bk_keys[i].type == BBT_S32 ? !coop_rd(cl.val, &is, 4) : !coop_rd(cl.val, &ib, 1)) continue;
         if (bk_keys[i].type != BBT_S32) is = !!ib, w = !!w;
-        int locked = locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1);
+        int locked = coop_bb_locked(&cl);
         kc_note(m, kk, bk_keys[i].key, (float)is, (float)w, !keys_nowrite() && !locked);
         if (keys_nowrite() || locked || is == w) continue;
-        if (bk_keys[i].type == BBT_S32) memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
-        else { uint8_t wb = (uint8_t)w; memcpy((void *)(uintptr_t)(vals + (uint64_t)ix), &wb, 1); }
-        if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+        if (bk_keys[i].type == BBT_S32) coop_bb_store(&cl, &w, 4);
+        else { uint8_t wb = (uint8_t)w; coop_bb_store(&cl, &wb, 1); }
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: bound key: %llx (%s) %s %d -> %d, its owner's", (unsigned long long)actor, why, bk_keys[i].key, (int)is, (int)w);
     }
@@ -2729,7 +2705,7 @@ static int bb_key_value(uint64_t bb, const BbKey *key, const float rp[3], float 
 // (the owner, phase 0) its kind's values; the mask of those found
 static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     const BbKind *k = bb_kind(name);
-    uint64_t bb = k ? en_bb_of(actor) : 0;
+    uint64_t bb = k ? coop_actor_bb(actor) : 0;
     float rp[3];
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
     uint8_t mask = 0;
@@ -2755,7 +2731,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
 int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
     char nm[48];
     const BbKind *k = bb_kind(coop_actor_name(actor, nm, sizeof nm));
-    uint64_t bb = k ? en_bb_of(actor) : 0;
+    uint64_t bb = k ? coop_actor_bb(actor) : 0;
     float rp[3];
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
     int n = 0;
@@ -2787,7 +2763,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         }
     }
     uint8_t want = m->show_bbn;
-    uint64_t bb = want ? en_bb_of(actor) : 0;
+    uint64_t bb = want ? coop_actor_bb(actor) : 0;
     float rp[3];
     {   // (every 2 s: what got through and what it did: the runner's and nodes' calls, the bone modifier's request count
         // [M+0x58], M = [[[[comps+0x50]+0x20]+0x158]+0x148], and the blackboard's CurrentSandOffset here against its owner's)
@@ -2799,9 +2775,8 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             float cur = -999;
-            int ix = bb ? coop_bb_index(bb, 0x120, k->keys[0].hash) : -1;
-            uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + 0x120 + 8) : 0;
-            if (vals) coop_rd(vals + 4ull * (uint64_t)ix, &cur, 4);
+            CoopBbCell cl;
+            if (coop_bb_cell(bb, COOP_BB_F32, k->keys[0].hash, 4, &cl)) coop_rd(cl.val, &cur, 4);
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 40)
                 rt_log("coop: en: unit: the copy %s %llx: runner %u and node %u calls let through in 2 s; bone modifier %llx requests %u, its owner's record of their bone put %u times; its CurrentSandOffset %.2f, its owner's %.2f (stated %02x)", name,
@@ -2827,13 +2802,11 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
             uint8_t is = 0;
             barg = v[0] != 0;
             if (coop_rd(vals + (uint64_t)ix, &is, 1) && !!is != barg) coop_guest_call(c, MOD_MAIN_BASE + 0xb37cc0, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&barg, 0);
-        } else {   // (an int: the bare store, minding the lock and bumping the counter, as mem_write does the bools)
+        } else {   // (an int: as the game's setter stores it, coop_bb_store)
             int32_t is = 0, w = (int32_t)v[0];
-            uint64_t locks = coop_rd_ptr(bb + sec + 0x48), counts = coop_rd_ptr(bb + sec + 0x58);
-            uint8_t lock = 0, cn = 0;
-            if (!coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) || is == w || (locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1))) continue;
-            memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
-            if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+            CoopBbCell cl;
+            if (!coop_bb_cell(bb, sec, key->hash, 4, &cl) || !coop_rd(cl.val, &is, 4) || is == w || coop_bb_locked(&cl)) continue;
+            coop_bb_store(&cl, &w, 4);
         }
     }
 }
@@ -2919,25 +2892,24 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
            (unsigned long long)w, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, m->att_tries, (int)cs, (int)cs2);
 }
 static uint8_t mem_read(uint64_t actor) {
-    uint64_t bb = en_bb_of(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0;
+    uint64_t bb = coop_actor_bb(actor);
     uint8_t out = 0x80;
-    for (int k = 0; vals && k < MEM_N; k++) {
-        int i = mem_index(bb, k);
+    for (int k = 0; bb && k < MEM_N; k++) {
+        CoopBbCell cl;
         uint8_t b = 0;
-        if (i >= 0 && coop_rd(vals + (uint64_t)i, &b, 1) && b) out |= (uint8_t)(1 << k);
+        if (coop_bb_cell(bb, COOP_BB_BOOLS, mem_hash(k), 1, &cl) && coop_rd(cl.val, &b, 1) && b) out |= (uint8_t)(1 << k);
     }
     return out;
 }
 static void mem_write(uint64_t actor, uint8_t want, const char *name) {
-    uint64_t bb = en_bb_of(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0, locks = bb ? coop_rd_ptr(bb + 0x1e0) : 0, counts = bb ? coop_rd_ptr(bb + 0x1f0) : 0;
-    if (!(want & 0x80) || !vals) return;
+    uint64_t bb = coop_actor_bb(actor);
+    if (!(want & 0x80) || !bb) return;
     for (int k = 0; k < MEM_N; k++) {
-        int i = mem_index(bb, k);
-        uint8_t b = 0, lock = 0, cn = 0, v = want >> k & 1;
-        if (i < 0 || !coop_rd(vals + (uint64_t)i, &b, 1) || !!b == v) continue;
-        if (locks && coop_rd(locks + (uint64_t)i, &lock, 1) && (lock & 1)) continue;
-        memcpy((void *)(uintptr_t)(vals + (uint64_t)i), &v, 1);
-        if (counts && coop_rd(counts + (uint64_t)i, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)i), &cn, 1);
+        CoopBbCell cl;
+        uint8_t b = 0, v = want >> k & 1;
+        if (!coop_bb_cell(bb, COOP_BB_BOOLS, mem_hash(k), 1, &cl) || !coop_rd(cl.val, &b, 1) || !!b == v) continue;
+        if (coop_bb_locked(&cl)) continue;
+        coop_bb_store(&cl, &v, 1);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: memory: the copy of %s is given %s = %u, as its owner's has it", name, mem_keys[k], v);
     }
@@ -3122,13 +3094,9 @@ int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]) {
     for (; m && n < 3 && tex_shown(m, n, &place[n]); n++) num[n] = tex_number(place[n]);
     return n;
 }
-static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t *lock, uint64_t *count, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
+static int tex_bb(uint64_t actor, int kind, int which, CoopBbCell *cl, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
     static const char *const keys[2][2] = {{"TerrainMaterial", "TerrainTextureIndex"}, {"Enemy_Golem_TerrainMaterial", "Enemy_Golem_TerrainTextureIndex"}};
-    uint64_t bb = en_bb_of(actor), sec = bb_sec(BBT_S32);
-    int ix = bb ? coop_bb_index(bb, (uint32_t)sec, coop_murmur3(keys[kind == 2][which])) : -1;
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, lk = ix >= 0 ? coop_rd_ptr(bb + sec + 0x48) : 0, cn = ix >= 0 ? coop_rd_ptr(bb + sec + 0x58) : 0;
-    *cell = vals ? vals + 4ull * (uint64_t)ix : 0, *lock = lk ? lk + (uint64_t)ix : 0, *count = cn ? cn + (uint64_t)ix : 0;
-    return *cell && coop_rd(*cell, v, 4);
+    return coop_bb_cell(coop_actor_bb(actor), COOP_BB_S32, coop_murmur3(keys[kind == 2][which]), 4, cl) && coop_rd(cl->val, v, 4);
 }
 // A Pebblit's blackboard has neither key [read: its pack]: the node's own two outputs (node+0x20 the kind, +0x28 the
 // number, each a pointer with flags in its low two bits), where its model shows that number.
@@ -3149,11 +3117,11 @@ static uint16_t tex_of(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     int32_t st = 0;
     if (!k || !coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !tex_look(c, actor, m, k)) return 0;   // (an arm asleep in its reserve states nothing)
     if (m->tex_keep) return m->tex_keep;
-    uint64_t a, b, d;
+    CoopBbCell cl;
     int32_t num = -1, kind = -1;
     float at = -1, sh = -2;
     if (k == 3) return tex_node(actor, &num, &kind) && num >= 0 && num <= 254 && tex_place(num, &at) && tex_shown(m, 0, &sh) && at == sh ? tex_word(num, kind) : 0;
-    if (!tex_bb(actor, k, 0, &a, &b, &d, &num) || !tex_bb(actor, k, 1, &a, &b, &d, &kind)) return 0;
+    if (!tex_bb(actor, k, 0, &cl, &num) || !tex_bb(actor, k, 1, &cl, &kind)) return 0;
     return tex_word(num, kind);
 }
 // (its own thread, before its calc) painted with that word, by the calls its own graph makes, when its model shows another
@@ -3166,12 +3134,10 @@ static void tex_paint(Cpu *c, uint64_t actor, EnCell *m, const char *name, uint1
     float first = -1;
     for (; n < 3 && tex_shown(m, n, &sh); n++) { if (!n) first = sh; if (sh != at) off = 1; }
     for (int i = 0; i < 2; i++) {   // (its blackboard's two numbers, as its graph's setter writes one: a locked key is left)
-        uint64_t cell, lock, count;
+        CoopBbCell cl;
         int32_t is = 0, want = i ? kind : num;
-        uint8_t lk = 0, cn = 0;
-        if (!tex_bb(actor, k, i, &cell, &lock, &count, &is) || is == want || (lock && coop_rd(lock, &lk, 1) && (lk & 1))) continue;
-        memcpy((void *)(uintptr_t)cell, &want, 4);
-        if (count && coop_rd(count, &cn, 1)) cn++, memcpy((void *)(uintptr_t)count, &cn, 1);
+        if (!tex_bb(actor, k, i, &cl, &is) || is == want || coop_bb_locked(&cl)) continue;
+        coop_bb_store(&cl, &want, 4);
     }
     if (!n || (!off && m->tex_put == w)) return;
     m->tex_put = w;
@@ -3212,9 +3178,9 @@ static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
     uint16_t w = k ? copy ? m->show_tex : m->tex_keep : 0;
     if (k && copy && (!m->tex_unit || !((coop_sess_frame_no() + (uint32_t)en_cell(m)) & 7))) tex_look(c, actor, m, k);   // (for the record, painted or not)
     if (k == 2 && copy && !w) {   // (an arm just prepared: its own blackboard, before its owner's state comes)
-        uint64_t a, b, d;
+        CoopBbCell cl;
         int32_t num = -1, kind = -1;
-        if (tex_bb(actor, k, 0, &a, &b, &d, &num) && tex_bb(actor, k, 1, &a, &b, &d, &kind)) w = tex_word(num, kind);
+        if (tex_bb(actor, k, 0, &cl, &num) && tex_bb(actor, k, 1, &cl, &kind)) w = tex_word(num, kind);
     }
     if (w && (!copy || m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)en_cell(m)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
 }

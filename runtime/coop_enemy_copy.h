@@ -52,7 +52,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);   // on the actor's upd
 void en_copy_cell_fresh(EnCell *m);         // a cell taken for a new actor: this file's per-actor state starts again
 void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns);           // an owner change, before its state is stored:
 void en_copy_owner_after(EnCell *gm, int mine, int took, int gave);          // and after (coop_enemy.c en_apply_owner)
-uint64_t en_bb_of(uint64_t actor);
 int coop_enemy_bb_peek(uint64_t actor, float out[9]);
 int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]);   // the ground texture a Talus's model shows
 void cct_vt_report(void);
