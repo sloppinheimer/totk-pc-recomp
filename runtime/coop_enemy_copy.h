@@ -47,7 +47,6 @@ uint64_t en_state_key(Enid id);
 void coop_cam_pack(Cpu *c, NetState *st);
 void en_two_report(void);   // logs the one-owner-two-targets counters that changed
 extern _Atomic uint32_t en_two_held, en_two_struck_held;   // the hand-over offers held back (coop_enemy.c counts them too)
-int en_view_calc(Cpu *c);
 int coop_enemy_ai_hidden(EnCell *m);
 uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i);
 int coop_gohma_leg(uint64_t actor, uint64_t body);

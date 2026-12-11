@@ -40,7 +40,6 @@
 #include "coop_world.h"
 
 
-#define SEC 1000000000ull
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11
 
 

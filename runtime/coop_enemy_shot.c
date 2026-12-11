@@ -48,7 +48,6 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 
-#define SEC 1000000000ull
 #define Q_SZ 0x1980
 static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
 static void held_vel_say(int copy, uint64_t r, int cleared);   // ("A held throw leaves its hand still", below)

@@ -89,7 +89,6 @@ En en_tab[EN_N];
 EnCell en_map[EN_MAP_N];
 _Atomic int en_active;
 
-#define SEC 1000000000ull
 uint64_t en_now(void) { return plat_now_ns(); }
 
 // ---- Kinds -----------------------------------------------------------------------------------------------------------

@@ -24,6 +24,7 @@ extern "C" {
 #define EN_PK_N 6         // random picks stated (coop_enemy_copy.c, "A random pick")
 #define EN_PCMD_FR 2      // (frames: a slot-0 command that lasted this long or less is carried in the states after it, EnState pcmd0)
 #define EN_PCMD_KEEP 6    // (frames: how long after it ended)
+#define SEC 1000000000ull   // one second in the ns of en_now and the frame clock
 #define AS_FROM_START 8  // (an AS slot's frame, or a controller's clock, at or under this is a play from its start: at 30 a second, a play 12 frames of 60 late; coop_enemy_fx.c copy_as_make, coop_enemy_copy.c slots_apply)
 typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a random selector's pick: its node index in the slot's tree, the slot, the child, its game's pick count then
 #define EN_LK_N 12        // look bones stated (a Like Like's Doubt look turns nine: research R63)

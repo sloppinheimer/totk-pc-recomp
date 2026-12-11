@@ -43,7 +43,6 @@
 #include "coop_players.h"
 #include "coop_spawn_sync.h"
 
-#define SEC 1000000000ull
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
 // (every frame to 45 m, not 40: the distance is 3D to the other Link's reported place, and a copy is judged and seen
