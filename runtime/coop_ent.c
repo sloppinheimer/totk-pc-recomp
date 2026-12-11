@@ -339,7 +339,7 @@ static void bonds_read(Cpu *c) {
             // (a pose that cannot be read leaves the bond in the set, with no rotation and no offset: the bond exists)
             if (!ctn_edge_held(c, ed[k].edge, held)) memset(held, 0, sizeof held), held[0] = held[5] = held[10] = 1;
             if (ed[k].end_a) memcpy(b->rel, held, sizeof held);
-            else ctn_m34_inv(b->rel, held);
+            else coop_m34_inv(b->rel, held);
             n++;
         }
     }
@@ -402,7 +402,7 @@ static void islands_build(Cpu *c) {
         is->epoch = ep;
         is->digest = ent_digest_of(own, no);
         uint8_t cls = ent_this_link_holds(own[0]) ? CLS_HOLD : ent_this_link_rides(own[0]) ? CLS_RIDE : CLS_IDLE;
-        if (cls != is->cls) is->cls = cls, is->class_ms = ent_ms(), is->class_sends = 3;
+        if (cls != is->cls) is->cls = cls, is->class_sends = 3;
         if (is->digest != is->stated_digest) for (int p = 0; p < ENT_PEERS; p++) is->owed[p] = 1;
         ni++;
     }
@@ -507,12 +507,12 @@ static void publish(Cpu *c) {
         g->used = 1, g->mine = (uint8_t)mine, g->asked = (uint8_t)(asked || wanted), g->root = mem[0]->id, g->n = nm, g->stamp_ms = now;
         g->no_write = 0, g->agree = 0, g->cls = CLS_IDLE;
         float inv[12];
-        int have_inv = ctn_m34_inv(inv, mem[0]->m);
+        int have_inv = coop_m34_inv(inv, mem[0]->m);
         Stated *st = !mine && mem[0]->st >= 0 ? &stated[mem[0]->st] : NULL;
         if (!mine) g->agree = (uint8_t)(st ? st->state == ST_AGREE : mem[0]->state == ST_AGREE);
         for (int k = 0; k < nm; k++) {
             g->parts[k] = mem[k]->actor, g->gen[k] = mem[k]->gen, g->id[k] = mem[k]->id;
-            if (have_inv) ctn_m34_mul(g->rel_root[k], inv, mem[k]->m);
+            if (have_inv) coop_m34_mul(g->rel_root[k], inv, mem[k]->m);
             else memset(g->rel_root[k], 0, sizeof g->rel_root[k]);
             // The stand-in veto takes every entity, loose ones too: a loose copy is a free body under the drive, and
             // a stand-in walking into it pushed it where the player's own game moved nothing; an owned loose object

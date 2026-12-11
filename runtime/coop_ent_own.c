@@ -219,14 +219,14 @@ static int stmt_build(Cpu *c, Island *is, Ent *one, uint8_t *buf, IslandHdr *h) 
     static Bond b[ENT_BONDS];
     int nb = is ? ent_island_bonds(mem, n, b, ENT_BONDS) : 0, nf = 0, len = 0;
     float inv[12];
-    int have_inv = ctn_m34_inv(inv, mem[0]->m);
+    int have_inv = coop_m34_inv(inv, mem[0]->m);
     for (int k = 0; k < n; k++) {
         IslandMember r = {0};
         Ent *e = mem[k];
         r.id = e->id, r.owner = e->owner, r.epoch = e->epoch, r.life = e->life, r.death_kind = e->death_kind, r.green = (e->flags & ENT_GREEN) != 0;
         r.mir_owner = e->mir_owner, r.mir_id = e->mir_id, memcpy(r.name, e->name, sizeof r.name), memcpy(r.scale, e->scale, sizeof r.scale);
         r.radius = e->radius;
-        if (have_inv && e->actor) ctn_m34_mul(r.rel_root, inv, e->m);
+        if (have_inv && e->actor) coop_m34_mul(r.rel_root, inv, e->m);
         else r.rel_root[0] = r.rel_root[5] = r.rel_root[10] = 1;
         memcpy(buf + len, &r, sizeof r), len += (int)sizeof r;
     }
@@ -315,7 +315,6 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
         // (never one this game owns: a far end names another owner's entity, and a statement's far ends could hand
         // this game's own devices to anyone; code review, 2026-11-17)
         if (e && e->owner != coop_ctr_me()) ent_apply_owner(e, fr[k].owner, fr[k].epoch);
-        if (e) e->far_seen = 1;
     }
     for (int k = 0; k < h->n; k++) {
         Ent *e = ent_new(mr[k].id);

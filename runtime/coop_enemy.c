@@ -87,8 +87,7 @@ int coop_enemy_spawn_synced(const char *nm) {
 PlatMutex en_lock = PLAT_MUTEX_INIT;
 En en_tab[EN_N];
 EnCell en_map[EN_MAP_N];
-_Atomic int en_active, en_world_stands;
-int coop_enemy_world_stands(void) { return atomic_load(&en_world_stands) != 0; }
+_Atomic int en_active;
 
 #define SEC 1000000000ull
 uint64_t en_now(void) { return plat_now_ns(); }
@@ -354,7 +353,7 @@ static void en_cell_fresh(EnCell *m, uint32_t gen, int kind) {
     atomic_store(&m->gen, gen), atomic_store(&m->en, -1);
     atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0), atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0, m->ev_ease = 0;
     m->born_frame = coop_sess_frame_no();
-    m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
+    m->kind = (uint8_t)kind, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->show_on = 0, m->new_put = 0;
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
     atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
@@ -950,12 +949,12 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     coop_mount_owner_changes(e, owner);   // (who sits on it outlives the change: coop_mount.c "One rider, one owner")
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
-    e->snap_w = 0, e->tele_seen = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
+    e->snap_w = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
     // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
     // clip_drive kept no owner's mark; the lead's review of c3f385df4)
     if (owner == me && e->cell >= 0) atomic_store(&en_map[e->cell].own_live_ns, e->owner_ns);
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
-    if (was && was != owner) e->changes++, n_changes++;
+    if (was && was != owner) n_changes++;
     // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
     // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
     // that life at every change of owner)

@@ -8421,6 +8421,8 @@ static void an_ease_pos(int i, const En *e, const EnState *a, const EnState *b, 
     if (nw && z->off[1] < 0 && nw->s.vel[0] * nw->s.vel[0] + nw->s.vel[1] * nw->s.vel[1] + nw->s.vel[2] * nw->s.vel[2] <= 0.01f) z->off[1] = 0;
     for (int j = 0; j < 3; j++) pos[j] += z->off[j];
 }
+static _Atomic int en_world_stands;   // this game's enemies do not think though they should: it is in a menu
+int coop_enemy_world_stands(void) { return atomic_load(&en_world_stands) != 0; }
 void en_copy_phase0(Cpu *c) {
     grass_drop_test(c);
     en_hitfx_phase0(c);   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)

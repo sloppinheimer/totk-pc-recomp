@@ -196,11 +196,11 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     }
     // A bond made or broken here: the builds recorded at once (coop_ctn.c).
     if (off == BOND_MAKER || off == 0x1cf54d4 || off == 0x2999fe8 || off == 0x1c042bc || off == 0x2995024) {
-        coop_ctn_structure_event();
+        coop_ent_structure_event();
     }
     // A glue this game's player finished: BondMaker called from the glue tick main+0x1d67060 (the call at main+0x1d677a4;
     // the Autobuild's confirm, a part's own update main+0x46fe60 and main+0x1915600 make bonds too, not
-    // sent here: their record is coop_ctn_structure_event's, above, at the maker; PLAN.md O32). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
+    // sent here: their record is coop_ent_structure_event's, above, at the maker; PLAN.md O32). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
     // its edge (x0, 0: none) and the two bodies' relation at that moment (world matrices at body +0x98) go to the core,
     // which sends it to the game that runs the build if one end is a part of a build another game runs (plan 6.7).
     // Research notes sync-v3/run5/attach, section 7.
@@ -247,7 +247,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
             death_inner = 1;
             c->pc = MOD_MAIN_BASE + off;
             rt_dispatch(c);
-            if (c->x[0] & 1) coop_ctn_death_seen(a, kind);
+            if (c->x[0] & 1) coop_ent_death_seen(a, kind);
             return 1;
         }
     }
@@ -257,7 +257,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
         if (!a) a = coop_rd_ptr(c->x[0] + 8);   // (only when +0x18 holds none: finding 54)
         if (g4_refuse(c, "death (component)", a, c->x[1])) return 1;
-        coop_ctn_death_seen(a, (uint32_t)c->x[1]);
+        coop_ent_death_seen(a, (uint32_t)c->x[1]);
     }
     if (off == DELETE_DEFER || off == DELETE_REQUEST) {   // only the fallbacks of the green kill and the lapse
         uint64_t lr = c->x[30] - MOD_MAIN_BASE;

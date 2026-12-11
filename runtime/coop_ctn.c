@@ -19,6 +19,7 @@
 
 #include "cfg.h"
 #include "coop_sess.h"
+#include "coop_math.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_game.h"
@@ -220,28 +221,6 @@ uint64_t ctn_stick_rider(uint64_t a) {
         if (coop_actor_live(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
     }
     return 0;
-}
-static void m34_mul(float out[12], const float a[12], const float b[12]) {
-    float t[12];
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) t[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j];
-        t[i * 4 + 3] = a[i * 4 + 3] + a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11];
-    }
-    memcpy(out, t, sizeof t);
-}
-static int m34_inv(float out[12], const float m[12]) {
-    float c0 = m[5] * m[10] - m[9] * m[6], c1 = m[8] * m[6] - m[4] * m[10], c2 = m[4] * m[9] - m[8] * m[5];
-    float det = m[0] * c0 + m[1] * c1 + m[2] * c2;
-    if (det == 0.0f || det != det) return 0;
-    float k = 1.0f / det, r[9];
-    r[0] = c0 * k, r[1] = (m[2] * m[9] - m[1] * m[10]) * k, r[2] = (m[1] * m[6] - m[2] * m[5]) * k;
-    r[3] = c1 * k, r[4] = (m[0] * m[10] - m[2] * m[8]) * k, r[5] = (m[2] * m[4] - m[0] * m[6]) * k;
-    r[6] = c2 * k, r[7] = (m[1] * m[8] - m[0] * m[9]) * k, r[8] = (m[0] * m[5] - m[1] * m[4]) * k;
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) out[i * 4 + j] = r[i * 3 + j];
-        out[i * 4 + 3] = -(r[i * 3] * m[3] + r[i * 3 + 1] * m[7] + r[i * 3 + 2] * m[11]);
-    }
-    return 1;
 }
 static uint64_t phys_sys(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) : 0; }
 uint64_t ctn_body_by_key(Cpu *c, uint64_t a, uint32_t slot) {
@@ -967,7 +946,6 @@ static void floats_follow(Cpu *c) {
 // copy too. Death kinds: research notes sync-v3/m2/p5/rocket-timebomb (table at main+0x366f8b0).
 static struct { uint64_t actor; uint32_t kind; int64_t us; uint32_t gen; } death_put[64];
 static int death_put_n;
-void coop_ctn_death_seen(uint64_t actor, uint32_t kind) { coop_ent_death_seen(actor, kind); }
 static void deaths_put(Cpu *c) {   // actor phase 0
     uint64_t actor[64];
     uint32_t kind[64], gen[64];
@@ -1165,9 +1143,9 @@ static void spring_apply(Cpu *c, uint64_t actor, const SprSt *want) {
     if (fabsf(cur.ext - want->ext) > 0.05f) {
         static _Alignas(16) float m[12];
         float fa[12], fb[12], fai[12], base[12], t[12], tx[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-        if (!coop_rd(j.D + 0x64, fa, 48) || !coop_rd(j.D + 0x94, fb, 48) || !coop_rd(j.base + 0x98, base, 48) || !m34_inv(fai, fa)) return;
+        if (!coop_rd(j.D + 0x64, fa, 48) || !coop_rd(j.D + 0x94, fb, 48) || !coop_rd(j.base + 0x98, base, 48) || !coop_m34_inv(fai, fa)) return;
         tx[3] = want->ext;
-        m34_mul(t, base, fb), m34_mul(t, t, tx), m34_mul(m, t, fai);
+        coop_m34_mul(t, base, fb), coop_m34_mul(t, t, tx), coop_m34_mul(m, t, fai);
         coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, j.head, (uint64_t)(uintptr_t)m, 0, 0);
     }
 }
@@ -1242,7 +1220,6 @@ int coop_ctn_emitter_of_followed(uint64_t a) {
     for (int i = 0; a && i < n; i++) if (shot_of(sh[i], a)) return 1;
     return 0;
 }
-void coop_ctn_structure_event(void) { coop_ent_structure_event(); }
 
 // ---- What coop_ent*.c asks of this file (coop_ent.h) -------------------------------------------------------------------
 #ifndef LD32
@@ -1269,8 +1246,6 @@ int ctn_part_solid(uint64_t a) {
     return (w >> 32) != 0;
 }
 uint64_t ctn_spr(uint64_t a) { return a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0; }
-void ctn_m34_mul(float out[12], const float a[12], const float b[12]) { m34_mul(out, a, b); }
-int ctn_m34_inv(float out[12], const float m[12]) { return m34_inv(out, m); }
 int ctn_group_count(uint64_t actor) {
     uint64_t g = ctn_part_group(actor);
     int32_t n = 0;
@@ -1328,13 +1303,13 @@ int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]) {
     static _Alignas(16) float oa[16], ob[16];
     uint64_t ba = coop_guest_call(c, MOD_MAIN_BASE + 0x2993f98, edge, 0, 0, 0), bb = coop_guest_call(c, MOD_MAIN_BASE + 0x2994078, edge, 0, 0, 0);
     float wa[12], wb[12], inv[12], world[12];
-    if (!ba || !bb || !coop_rd(ba + 0x98, wa, sizeof wa) || !coop_rd(bb + 0x98, wb, sizeof wb) || !m34_inv(inv, wa)) return 0;
-    m34_mul(world, inv, wb);
+    if (!ba || !bb || !coop_rd(ba + 0x98, wa, sizeof wa) || !coop_rd(bb + 0x98, wb, sizeof wb) || !coop_m34_inv(inv, wa)) return 0;
+    coop_m34_mul(world, inv, wb);
     memset(oa, 0, sizeof oa), memset(ob, 0, sizeof ob);
     int have = coop_rd_ptr(edge + 0x38) != 0;   // (the function loads through edge +0x38 with no test of its own)
     if (have) coop_guest_call(c, MOD_MAIN_BASE + 0x7a4410, edge, (uint64_t)(uintptr_t)oa, (uint64_t)(uintptr_t)ob, 0);
-    int good = have && m34_inv(inv, ob);
-    if (good) m34_mul(held, oa, inv);
+    int good = have && coop_m34_inv(inv, ob);
+    if (good) coop_m34_mul(held, oa, inv);
     for (int i = 0; good && i < 12; i++) good = held[i] == held[i];
     if (good) {
         float dx = held[3] - world[3], dy = held[7] - world[7], dz = held[11] - world[11];
@@ -1363,7 +1338,7 @@ static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more 
         float m[12];
         const float *r = g->rel_root[k];
         if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < 0.5f) continue;   // (its place in the island was never read)
-        m34_mul(m, g->hm[2], r);
+        coop_m34_mul(m, g->hm[2], r);
         if (ctn_alive_as(g->parts[k], g->gen[k])) ctn_place(c, g->parts[k], m);
     }
 }
@@ -1528,10 +1503,10 @@ int ctn_make_start(Cpu *c, int st_i, float lift) {   // lift: from ctn_make_wait
     if (root_i < 0) return 0;
     float f[12], inv[12], base[12];
     memcpy(f, r + 0xc + root_i * 0x118, sizeof f);
-    if (!m34_inv(inv, f)) return 0;
+    if (!coop_m34_inv(inv, f)) return 0;
     float at[12];
     memcpy(at, st->root_m, sizeof at), at[7] += lift;
-    m34_mul(base, at, inv);
+    coop_m34_mul(base, at, inv);
     if (lift > 0) rt_log("coop: ent: this Link stands where %s is to be made: it is made %.1f m above", ent_eid_str(st->root, b), lift);
     memset(&mk, 0, sizeof mk);
     mk.st = 1, mk.st_i = st_i, mk.t = frame_step_world_us(), mk.from = st->from, mk.root = st->root;

@@ -62,7 +62,7 @@ typedef struct {
     int64_t moved_ms;
     uint8_t handle[0x40], link[0x40]; uint8_t making; int64_t make_ms;   // our own create of a copy (S 4.1)
     uint8_t mir_owner; uint32_t mir_id;  // the object mirror's name for it at entry (S 4.4), 0: none
-    uint8_t mir_asked, mir_known;        // the mirror was asked / has answered
+    uint8_t mir_known;                   // the mirror has answered
     uint64_t mir_actor; uint8_t mir_resolved, mir_copy;   // a pair received: the actor the mirror has for it (0 none)
     int64_t pass_ms, unload_ms, death_ms;   // an island of one: its last reconcile pass; an owned unload; a death replayed
     uint8_t batch;                       // the maker run it came from (PREVIEW, S 4.6)
@@ -74,7 +74,6 @@ typedef struct {
     uint8_t state, why, passes; int64_t backoff_until, backoff; uint32_t digest, st_digest;
     uint8_t cls, offer; int64_t cls_ms;  // the owner's class and OFFER flag from POSE
     uint8_t named;                       // an ISLAND, GRANT or POSE named it since the last NEED(0, 0) to its owner
-    uint8_t far_seen;                    // listed as a far end by a statement this pass
     int64_t stated_ms, dead_ms, entered_ms;
     int64_t fused_until;                 // (a copy this Link fused) its owner's statement does not bring it back here before then
     uint8_t asked;                       // a request of this game is open on it (S 5.2)
@@ -95,7 +94,7 @@ typedef struct {            // an island this game owns (S 3.3)
     uint32_t digest, epoch; uint8_t cls, has_far;
     uint32_t stated_digest; uint8_t owed[ENT_PEERS];
     struct { uint32_t digest; uint8_t state, why; int64_t ms, diff_since, owed_ms; } peer[ENT_PEERS];
-    int64_t moved_ms, class_ms, pose_ms; uint8_t class_sends;
+    int64_t moved_ms, pose_ms; uint8_t class_sends;
     uint32_t dev_sig;                                       // what the last POSE said of its devices: a change is sent at once
     uint8_t frozen; int64_t offer_ms;
     int16_t rec;                                            // its Recipe, -1 none
@@ -110,7 +109,7 @@ typedef struct {            // a statement of two or more members, or of one mem
     struct { Eid id; uint64_t owner; uint32_t epoch; } foreign[ENT_MEMBERS];
     float root_m[12]; int64_t pose_ms;
     uint8_t rec[BP_SIZE], rec_n; Eid rec_member[ENT_MEMBERS];
-    int64_t ms; uint8_t state, why, passes, rung2_done; int64_t backoff_until, backoff, diff_ms, layout_ms;
+    int64_t ms; uint8_t state, why, passes, rung2_done; int64_t backoff_until, backoff, layout_ms;
     uint32_t my_digest;
     uint8_t bond_step; int64_t bond_ms, pass_ms;   // a bond being made over several frames (S 7.3 steps 1 to 5)
     Bond bond_now;                                 // the stated bond that make is for

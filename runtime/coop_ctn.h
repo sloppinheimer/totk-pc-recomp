@@ -32,10 +32,8 @@ int coop_hand_has(uint64_t a, int site);     // held or rewound here; site (RECA
 enum { RECALL_SITE_MIRROR, RECALL_SITE_KEYED, RECALL_SITE_HOLD, RECALL_SITE_ENT, RECALL_SITE_N };
 
 // Notes from the hooks.
-void coop_ctn_structure_event(void);         // a bond made or an edge removed here
 void coop_ctn_toggle_asked(uint64_t comp, uint64_t actor);   // a hit here on a device another game owns
 void coop_ctn_event_seen(uint64_t actor);
-void coop_ctn_death_seen(uint64_t actor, uint32_t kind);
 void coop_ctn_note_onoff(uint64_t node, uint64_t actor);
 void coop_ctn_note_fuse(uint64_t node, uint64_t actor);
 void coop_ctn_gauge_seen(uint64_t mgr);
@@ -63,8 +61,6 @@ uint64_t ctn_stick_rider(uint64_t a);
 uint64_t ctn_body_actor(uint64_t body);
 float ctn_delete_radius(uint64_t a);
 int ctn_part_delete(Cpu *c, uint64_t a);
-void ctn_m34_mul(float out[12], const float a[12], const float b[12]);
-int ctn_m34_inv(float out[12], const float m[12]);
 // the game's count of its group (1: none)
 int ctn_group_count(uint64_t actor);
 uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint32_t slot);

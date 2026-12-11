@@ -186,7 +186,7 @@ typedef struct {
     _Atomic uint8_t warm;             // its interrupt graph has started (or 30 frames passed): only then may the switch turn it off
     _Atomic uint8_t state;            // EM_*
     _Atomic int16_t en;               // its table row, -1 none
-    uint8_t kind, hash_read, retry, rt;
+    uint8_t kind, retry, rt;
     uint64_t hash;                    // its placement hash, or (rt) the key coop_world.c's spawn sync gave an enemy made at run time; 0 neither yet
     uint64_t new_ns;                  // since when it is NEW
     // What pre-calc has done to the actor (its update thread only).
@@ -378,7 +378,7 @@ typedef struct {
     uint64_t actor; uint32_t gen; int16_t cell;   // this game's actor for it (cell -1: none)
     int32_t hp; float pose[7];        // as last read (owned) or stated
     float hand_at[3], hand_last[3]; uint64_t warp_until_ns, look_ns; uint8_t hand_have;   // (the distance hand-over's place: the last before a warp's hops, coop_enemy.c hand_place)
-    uint64_t made_ns, hold_until_ns, notrun_ns, offer_ns, no_offer_until_ns, offer_seen_ns, my_hit_ns, need_ns, state_ns, owner_ns;
+    uint64_t made_ns, hold_until_ns, notrun_ns, offer_ns, no_offer_until_ns, offer_seen_ns, my_hit_ns, need_ns, owner_ns;
     uint64_t offer_to;                // the game an offer is for (0: any that runs it)
     uint64_t remake_ns;               // (made at run time, another game's, no actor here) when this game last asked the spawn sync to make it again
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
@@ -393,18 +393,18 @@ typedef struct {
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
     uint32_t lift_kept_ep;            // (a copy) its epoch + 1 when this game's touch last kept it with its lifting owner (coop_enemy.c own_pass), 0 none
     uint64_t part_back_ns;            // claimed as a part and lost to another game within 2 s: not claimed as a part again until then (coop_enemy.c)
-    uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
+    uint32_t decl_no, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint32_t c0_at;   // (run here) the frame its slot-0 command last changed: coop_enemy_copy.c "A command of a frame"
     uint8_t take_wait; int take_from; int32_t take_c0, take_last; uint64_t take_ns;   // (taken over here) 1 waiting for its old owner's life, 2 come; its own at the claim; the old owner's (coop_enemy_hit.c, "A hand-over's life")
     uint32_t death_word;              // (another game's) the death word its owner's DEATH stated, checked; 0 none
     // motion and animation (coop_enemy_copy.c)
-    EnState st[EN_SNAP_N]; uint32_t snap_w; uint8_t teleports, tele_seen;
+    EnState st[EN_SNAP_N]; uint32_t snap_w; uint8_t teleports;
     EnState cur;                      // an owned enemy as last read
-    uint64_t read_ns, sent_ns, log_ns;
+    uint64_t sent_ns, log_ns;
     // the record
     uint8_t tgt_cur; uint64_t tgt_since_ns;   // which player its target slot names, and since when (B.22: no flicker)
     uint8_t attn[0x40], attn_have;   // the attention sender's client reason bytes, as this enemy's owner has them (B.16)
-    uint32_t st_used, st_lost, st_held, eq_off, eq_att_off; float err_sum, err_max; uint32_t err_n;
+    uint32_t st_used, st_held, eq_off, eq_att_off; float err_sum, err_max; uint32_t err_n;
     uint32_t st_gap_ms, st_pass_ms; int64_t st_last_ns, st_pass_ns;   // since the motion line: the longest gap between two states taken (by their stamps) and between two passes that read this copy's state (PLAN.md step 6.1's tower run)
     uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (PLAN.md step 6.1's plateau run)
     uint32_t st_paced; uint8_t st_pace;   // since the motion line: frames run on past the newest state at a stated pace, and slot 0's last (slots_pace)
@@ -417,7 +417,6 @@ extern En en_tab[EN_N];
 extern EnCell en_map[EN_MAP_N];
 // A cell's index in en_map, the key of every per-cell side table.
 static inline int en_cell(const EnCell *m) { return (int)(m - en_map) & (EN_MAP_N - 1); }
-extern _Atomic int en_world_stands;   // this game's enemies do not think though they should: it is in a menu
 extern _Atomic int en_active;        // a session with every peer on this sync, and this game not loading
 
 EnCell *en_cell_of(uint64_t actor);                 // any thread; NULL when the actor is not of a listed kind

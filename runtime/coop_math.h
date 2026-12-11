@@ -2,6 +2,7 @@
 // (r[0..2] the first row), as the game keeps an actor's (COOP_ACTOR_ROT); a quaternion is x, y, z, w.
 #pragma once
 #include <math.h>
+#include <string.h>
 
 static inline void coop_quat_of_rot(const float r[9], float q[4]) {
     float t = r[0] + r[4] + r[8];
@@ -73,5 +74,29 @@ static inline int coop_rate_take(CoopRate *r, uint64_t now, int per_s) { coop_ra
 // Each of n floats a number within lim of 0: the check of a vector or matrix another game sent before it is used.
 static inline int coop_finite_within(const float *v, int n, float lim) {
     for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > lim) return 0;
+    return 1;
+}
+
+// A 3x4 transform (rows of rotation | position, as ForceSetMatrix takes it): out = a * b, and its inverse (0: singular).
+static inline void coop_m34_mul(float out[12], const float a[12], const float b[12]) {
+    float t[12];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) t[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j];
+        t[i * 4 + 3] = a[i * 4 + 3] + a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11];
+    }
+    memcpy(out, t, sizeof t);
+}
+static inline int coop_m34_inv(float out[12], const float m[12]) {
+    float c0 = m[5] * m[10] - m[9] * m[6], c1 = m[8] * m[6] - m[4] * m[10], c2 = m[4] * m[9] - m[8] * m[5];
+    float det = m[0] * c0 + m[1] * c1 + m[2] * c2;
+    if (det == 0.0f || det != det) return 0;
+    float k = 1.0f / det, r[9];
+    r[0] = c0 * k, r[1] = (m[2] * m[9] - m[1] * m[10]) * k, r[2] = (m[1] * m[6] - m[2] * m[5]) * k;
+    r[3] = c1 * k, r[4] = (m[0] * m[10] - m[2] * m[8]) * k, r[5] = (m[2] * m[4] - m[0] * m[6]) * k;
+    r[6] = c2 * k, r[7] = (m[1] * m[8] - m[0] * m[9]) * k, r[8] = (m[0] * m[5] - m[1] * m[4]) * k;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) out[i * 4 + j] = r[i * 3 + j];
+        out[i * 4 + 3] = -(r[i * 3] * m[3] + r[i * 3 + 1] * m[7] + r[i * 3 + 2] * m[11]);
+    }
     return 1;
 }

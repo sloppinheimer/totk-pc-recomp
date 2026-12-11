@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "coop_math.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_ent.h"
@@ -177,7 +178,7 @@ static void let_go(Ent *e) { e->flags &= (uint8_t)~ENT_HELD, e->saved_left = 0, 
 static int pose_there(const Ent *f, float w[12]) {   // where its owner has it
     if (f->st >= 0 && f->st < STATED_N && stated[f->st].used) {
         const Stated *st = &stated[f->st];
-        for (int k = 0; k < st->n; k++) if (eid_eq(st->m[k].id, f->id)) { ctn_m34_mul(w, st->root_m, st->m[k].rel_root); return 1; }
+        for (int k = 0; k < st->n; k++) if (eid_eq(st->m[k].id, f->id)) { coop_m34_mul(w, st->root_m, st->m[k].rel_root); return 1; }
         return 0;
     }
     if (!f->pose_ms && !f->st_digest) return 0;

@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_ent.h"
@@ -130,8 +131,8 @@ static int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float 
     // At 22 parts the game breaks every glue edge of the part: the count is the greater of the game's group counts and
     // this table's, both sides together.
     if (rec_part_count(c, a) + rec_part_count(c, b) > ENT_MEMBERS) { *why = WHY_FULL22; return 0; }
-    if (!ctn_m34_inv(inv, wa)) return 0;
-    ctn_m34_mul(now_rel, inv, wb);
+    if (!coop_m34_inv(inv, wa)) return 0;
+    coop_m34_mul(now_rel, inv, wb);
     *why = WHY_BOND_POSE;
     if (m34_dist(now_rel, rel) > 0.05f || m34_angle_deg(now_rel, rel) > 5) return 0;
     {   // (the new edge joins the lists a physics step later: the call is not made twice for one pair in a second, and
@@ -178,8 +179,8 @@ static int place_for_bond(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const 
     int na = ent_island_members(a, fa, 64), nb = ent_island_members(b, fb, 64);
     uint64_t me = coop_ctr_me();
     float wa[12], wb[12], inv[12], target[12], delta[12], now_rel[12];
-    if (!body_mat(c, a, sa, NULL, wa) || !body_mat(c, b, sb, NULL, wb) || !ctn_m34_inv(inv, wa)) return 0;
-    ctn_m34_mul(now_rel, inv, wb);
+    if (!body_mat(c, a, sa, NULL, wa) || !body_mat(c, b, sb, NULL, wb) || !coop_m34_inv(inv, wa)) return 0;
+    coop_m34_mul(now_rel, inv, wb);
     if (m34_dist(now_rel, rel) <= 0.05f && m34_angle_deg(now_rel, rel) <= 5) return 1;
     for (int pass = 0; pass < 2; pass++) {
         int move_b = (nb <= na) != pass;   // the smaller first, then the other
@@ -188,12 +189,12 @@ static int place_for_bond(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const 
         for (int k = 0; k < n && may; k++)
             may = f[k]->owner != me && f[k]->actor && !ent_this_link_holds(f[k]) && !ent_this_link_rides(f[k]) && !own_req_open_for(f[k]);
         if (!may) continue;
-        if (move_b) ctn_m34_mul(target, wa, rel), ctn_m34_inv(inv, wb);          // target of b's body = Wa * rel
-        else { float ir[12]; ctn_m34_inv(ir, rel), ctn_m34_mul(target, wb, ir), ctn_m34_inv(inv, wa); }   // of a's body = Wb * inverse(rel)
-        ctn_m34_mul(delta, target, inv);
+        if (move_b) coop_m34_mul(target, wa, rel), coop_m34_inv(inv, wb);          // target of b's body = Wa * rel
+        else { float ir[12]; coop_m34_inv(ir, rel), coop_m34_mul(target, wb, ir), coop_m34_inv(inv, wa); }   // of a's body = Wb * inverse(rel)
+        coop_m34_mul(delta, target, inv);
         for (int k = 0; k < n; k++) {
             float nm[12];
-            ctn_m34_mul(nm, delta, f[k]->m);
+            coop_m34_mul(nm, delta, f[k]->m);
             ctn_place(c, f[k]->actor, nm);
             f[k]->bond_wanted = 1;
         }
@@ -224,7 +225,7 @@ static int rec_left(Cpu *c, Stated *st, Ent **m, int n) {
         Ent *e = ent_by_id(st->m[k].id);
         float w[12];
         if (!e || e->owner != st->from || !e->name[0]) continue;
-        ctn_m34_mul(w, st->root_m, st->m[k].rel_root);
+        coop_m34_mul(w, st->root_m, st->m[k].rel_root);
         float p[3] = {w[3], w[7], w[11]};
         left = coop_korok_left(e->name, p, 0);
     }
@@ -348,7 +349,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
             }
             if (coop_create_refused(e->name)) continue;   // (a name no statement makes here: that member only is left out)
             float w[12], rot[9], pos[3];
-            ctn_m34_mul(w, st->root_m, st->m[k].rel_root);
+            coop_m34_mul(w, st->root_m, st->m[k].rel_root);
             for (int i = 0; i < 3; i++) { pos[i] = w[i * 4 + 3]; for (int j = 0; j < 3; j++) rot[i * 3 + j] = w[i * 4 + j]; }
             int fin = 1;
             for (int i = 0; i < 12; i++) fin &= isfinite(w[i]) && fabsf(w[i]) < 1e5f;
@@ -418,7 +419,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         // layout (S 3.5): each member against rel_root, but for members a bond at a body other than the main one leads to
         int off = -1;
         float inv[12];
-        if (m[0]->actor && ctn_m34_inv(inv, m[0]->m))
+        if (m[0]->actor && coop_m34_inv(inv, m[0]->m))
             for (int k = 1; k < st->n && off < 0; k++) {
                 Ent *e = ent_by_id(st->m[k].id);
                 float rr[12];
@@ -427,7 +428,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
                 for (int q = 0; q < st->nb; q++)
                     keyed |= (eid_eq(st->bond[q].a, e->id) || eid_eq(st->bond[q].b, e->id)) && (st->bond[q].sa || st->bond[q].sb);
                 if (keyed) continue;
-                ctn_m34_mul(rr, inv, e->m);
+                coop_m34_mul(rr, inv, e->m);
                 if (m34_dist(rr, st->m[k].rel_root) > 0.3f || m34_angle_deg(rr, st->m[k].rel_root) > 15) off = k;
             }
         if (off < 0) { st->state = ST_AGREE, st->why = WHY_NONE, st->passes = 0, st->layout_ms = 0, st->backoff = 0, st->mk_fail = 0; return; }
@@ -592,7 +593,7 @@ static void rec_edge_found(Cpu *c, const Bond *b) {
     // X is this game's end; when one end is only asked, X is the asked end and nothing is sent until its GRANT
     int x_is_a = a_asked ? 1 : b_asked ? 0 : a_mine;
     if (x_is_a) o->x = b->a, o->t = b->b, o->sx = b->sa, o->st = b->sb, memcpy(o->rel, b->rel, sizeof o->rel);
-    else o->x = b->b, o->t = b->a, o->sx = b->sb, o->st = b->sa, ctn_m34_inv(o->rel, b->rel);
+    else o->x = b->b, o->t = b->a, o->sx = b->sb, o->st = b->sa, coop_m34_inv(o->rel, b->rel);
     o->state = (a_asked || b_asked) ? OP_WAIT_GRANT_X : OP_SENT;
     char p[24], q[24];
     rt_log("coop: ent: %lld operation %u: a glue here between %s (this game's%s) and %s", (long long)ent_ms(), o->op, ent_eid_str(o->x, p),
@@ -667,7 +668,7 @@ static void serve_step(Cpu *c, Serve *s) {   // rules 4 and 5, over as many fram
     Ent *a = x_low ? x : t, *b = x_low ? t : x;
     uint8_t sa = x_low ? s->sx : s->st, sb = x_low ? s->st : s->sx, why = 0;
     float rel[12];
-    if (x_low) memcpy(rel, s->rel, sizeof rel); else ctn_m34_inv(rel, s->rel);   // rel runs from the lower entity's body
+    if (x_low) memcpy(rel, s->rel, sizeof rel); else coop_m34_inv(rel, s->rel);   // rel runs from the lower entity's body
     if (my_bond(a->id, b->id, sa, sb)) { serve_finish(c, s); return; }
     if (s->made) { if (now - s->since > 3000) bond_answer(s->from, s->op, 0, NAK_POSE, 0, 0), s->used = 0; return; }   // (made, not yet among the edges read)
     Ent *fx[64];
