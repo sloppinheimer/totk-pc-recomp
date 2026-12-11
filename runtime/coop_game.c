@@ -570,7 +570,7 @@ uint64_t coop_eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_actor_c
 // A row reads as main+0x3e322c reads it, without a fault: the actor link at +0x20 + row * 0x18 (row 0 for a row past
 // 7), its id (+0x10) -1, or its reference object (+8) readable at +0x40 and +0x48 and, when that id is the object's
 // (+0x48), the object's actor (+0x40) 0 or readable at its state (+0x24).
-int coop_eq_row_ok(uint64_t eq, uint64_t row) {
+static int coop_eq_row_ok(uint64_t eq, uint64_t row) {
     uint64_t link = eq + 0x20 + 0x18 * (row < 8 ? row : 0), ref = 0, rr[2], a;
     uint32_t id = 0, st = 0;
     if (!eq || !coop_rd(link + 0x10, &id, 4)) return 0;
@@ -581,7 +581,7 @@ int coop_eq_row_ok(uint64_t eq, uint64_t row) {
 }
 // An EquipmentUser reads as one: its rows 0, 3 and 4, which the game itself asks main+0x3e322c of on every Player
 // (main+0xbb0290, main+0x6c5400), read as links. One that does not is not handed to the game's calls.
-int coop_eq_rows_ok(uint64_t eq) { return coop_eq_row_ok(eq, 0) && coop_eq_row_ok(eq, 3) && coop_eq_row_ok(eq, 4); }
+static int coop_eq_rows_ok(uint64_t eq) { return coop_eq_row_ok(eq, 0) && coop_eq_row_ok(eq, 3) && coop_eq_row_ok(eq, 4); }
 // main+0x3e322c (eq, row): 1 when the row's item is in hand, 0 when not, -1 when eq does not read as an EquipmentUser
 // (logged, the call not made).
 int coop_gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {

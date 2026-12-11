@@ -61,6 +61,78 @@
 
 #include "coop_players_int.h"
 
+// The other player's stand-in is TotK Online's kind (read for behaviour only), an actor of its own, PlayerPuppet
+// (tools/coop/make_puppet_pack.py: Link's model, animations, equipment user and body, no Player component, so nothing
+// of its own moves it or its gear).
+// A copy the game would not make (handle status 4: in a play session, four fans of player 1's left 647 m behind
+// when this Link fast travelled; their area was no longer loaded here). Each failure is released (coop_handle_release)
+// and the copy asked for again only after 2 s, then 4, 8 ... up to 60 s; before, it was asked for every tick (1498
+// failed requests in that session, each one's record leaked, until the game could make no actor at all).
+#define FAIL_N 64
+// ---- A dropped weapon, once (coop_enemy_copy.c, the end of the file) ------------------------------------------------
+// A weapon a copy enemy dropped by its owner's word, kept 10 s for the owner's object of it: the first wanted copy of that
+// name within 3 m of it takes it as its copy instead of a make by name. One this game's Link picked up first is told to
+// the owner as a pick-up of that object (take_note), so its enemy cannot pick up a second. Not paired in 10 s and in no
+// hand: deleted (its owner's game had none to send).
+#define ADOPT_N 16
+int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piece(const char *nm, const float p[3]), coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int made);   // coop_korok.c
+// ---- The other players' arrow trails (facts/player.md, "Arrows": Trail; the lead's item, 2026-11-25) ----
+// A shot arrow makes its trail once, as its flight starts: the flight object at [[arrow+0x228]+0x3d8]+0x340 (vtable
+// main+0x3693970), whose start main+0x1d24498 emits "ArrowTail" (or "LongThrow_ArrowTail" and "LongThrow_SonicWave")
+// on the arrow's XLink user through main+0x4f4e40 and keeps the handles at +0x1b0 and +0x1c0, +0x1ed set once made
+// [read]. An arrow's copy is placed, never shot, so it made none. And its actor is kept 300 m under the place it is
+// drawn at (place_copy, so it cannot be picked up), so an effect made on it would be made there, where nothing shows it
+// [guess: the two flag words in which net-builder found such an emit's pool entry different from a shot arrow's,
+// +0x8 0x2 against 0x402 and +0x34 0x3 against 0xf, are taken here for its being out of view; not read]. So while its
+// owner's arrow flies (it moves over ARROW_FLY_M a tick, and is neither nocked, nor fused, nor on the Link), the copy's
+// actor is left at its place, where a flying arrow is not picked up, and the game's own flight start is run once on
+// the copy's flight object; once it has stood ARROW_STILL ticks (stuck), the trail is stopped by its handles
+// (main+0x6e34e8, which checks each half first) and the copy goes under again. Counted.
+// Its physics body is not moved with it: place_copy still sets the body 300 m under it every tick (SetTransform on the
+// body, the arrow branch), so nothing in this game is touched, pushed or set off by the copy in flight; its calc is
+// frozen, so its flight update casts no hits either [read: place_copy]. Only the actor's place is its own then: a
+// pick-up goes by it, so for the moment it flies a Link standing in its path could be offered it (a nocked or stuck
+// one, which is how a copy was taken before, stays under).
+#define ARROW_FLY_M 0.3f
+#define ARROW_STILL 6
+// LOOT_SEND_M of a Link, not 20 m: a drop exists in both games wherever it lies within the enemy sync's reach (PLAN.md
+// "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
+// build\net-stop). said_why: the reason it was not sent, said once.
+#define LOOT_SEND_M 100.0f
+// A sky drop's block (coop_enemy_fx.c "The sky drops"), and a shooting star ("The shooting stars"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
+// SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
+// mid-fall near the ground.
+#define SKY_SEND_M 800.0f   // (STAR_SEND_M, a shooting star's alone, is at the far rule below)
+// A weapon of that name a player drops from the pouch while they hold its like: a new actor, as the one for a hand is, which is
+// in its slot a moment later. So one first seen new, still in nobody's gear LOOSE_TICKS on, is new here as any other thing is (1).
+#define LOOSE_TICKS 45
+// ---- Two games and one placed thing (a barrel, a crate, a boulder: every game has its own, its key alike). ----------------
+// The game whose Link moved it states it (props[].touched) while it has it loaded and any Link is within 20 m, at rest too.
+//   - Stated by two, the one in which it moves now has it: a thing one player moved and left could not be lifted or pushed by
+//     the other, held at the first one's place each frame by the lower number's word. Both: the lower number at once. Neither:
+//     the lower number after a second, so that a game which only kept it for its mover (below) has given it back by then.
+//   - Lifted by this Link, it is put nowhere by another's word.
+//   - At rest in its mover's game for 300 ticks (two and a half seconds) and here where it is there, this Link within 3 m of it and no other: it is
+//     not held, so this Link can push it, and then this game states it.
+//   - Its mover's game has no word of it any more and its Link is not near it, or is not heard (unloaded, loading, gone): the
+//     game that still has it states it from then on, where it stands. The mover's own is made anew from the map [inferred:
+//     main+0x5993d0's callers all take the placement] and is put where it was left as its Link comes back. One game at a time
+//     takes it so (the lower number first, the next half a second on). For ADOPT_GIVE ticks after that its mover's word, however
+//     the numbers are, is followed at once, unless this game's Link is at it: a stall of the link, or of its mover's game, is
+//     over, the mover may have put it elsewhere meanwhile, and the place kept here must not win.
+//   - Only a loose body (dynamic): a door or a lift one game's mechanism moved is not handed on.
+#define KEY_S 120             // a second of ticks
+#define ADOPT_AT 150          // ticks with no word of it
+#define ADOPT_NEXT 60
+#define ADOPT_GIVE (10 * KEY_S)
+// ---- world objects on the network (OBJS packets, coop_net.c). In the 30-a-second state, 24 objects were already
+// 1.8 KB a packet; now an object is sent when it moved (1 cm) or turned, again once a second while it rests, and
+// once with an empty name when it is gone; up to 100 entries a tick, COOP_OBJS_PER_PACKET to a packet. A receiver
+// forgets an object not heard of for 2.5 s (a lost "gone").
+#define OBJS_REFRESH 30
+#define OBJS_PER_TICK 100
+enum { L_FREE, L_MINE, L_DONE, L_OTHER, L_WAIT, L_MAKE };   // taken over here; picked up or broken here since; another's; the claim waited for; being made
+
 // Each stand-in slot's copies of its player's objects (arrow_copies), by slot: kept apart from the slot so the
 // object code can move to a file of its own (MIRS(s) is slot s's row).
 static ObjCopy mir_of[COOP_MAX_PLAYERS][COOP_OBJS];
@@ -716,7 +788,7 @@ static int key_missing(uint32_t id);
 // "going off" branch lets it go after 3 s).
 static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     MIRS(s)[k].blowing = 1, MIRS(s)[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
-    blown[blown_n % 16].key = (uint64_t)slot_net_id(s) << 32 | MIRS(s)[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
+    blown_note((uint64_t)slot_net_id(s) << 32 | MIRS(s)[k].id, plat_now_ns() / 1000000 + 10000);
     // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
     uint64_t a = MIRS(s)[k].actor;
     _Alignas(16) float mb[12];
@@ -882,10 +954,8 @@ void arrow_copies(Cpu *c, Slot *s) {
             if (said_eh++ < 20) rt_log("coop: slot %d: object %u (%s) is still in a copy enemy's hand here: not made", slot_index(s), o->id, o->name);
             continue;
         }
-        int went = 0;   // set off here already: not made again (one was, and went off a second time, see report_arrows)
-        for (int b = 0; b < 16 && !went; b++)
-            went = blown[b].key == ((uint64_t)slot_net_id(s) << 32 | o->id) && blown[b].until_ms > plat_now_ns() / 1000000;
-        if (went) continue;
+        // set off here already: not made again (one was, and went off a second time, see report_arrows)
+        if (blown_recent((uint64_t)slot_net_id(s) << 32 | o->id, plat_now_ns() / 1000000)) continue;
         // (the sender filters too, but a sender's filter is not a check; a chest only once its owner's chest record,
         // sent for a chest an enemy dropped alone, is in: coop_chest.c)
         if (deny_name(o->name) && !(coop_chest_name(o->name) && coop_chest_known(slot_net_id(s), o->id))) continue;
@@ -1440,7 +1510,7 @@ static int copy_pending_near(const float *p) {
         }
     return 0;
 }
-void coop_deleted_here(uint64_t a) { if (!dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
+void coop_deleted_here(uint64_t a) { if (!coop_dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
 void fuse_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
     FuseFind *f = arg;
@@ -2319,6 +2389,17 @@ int obj_finite(const CoopObj *o) {
     return 1;
 }
 int coop_obj_name_sent(const char *nm) { return !prop_skip(nm); }   // a made object of this name is sent to the others (coop_enemy_loot.c "A drop once")
+// A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
+int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
+// Whether an actor is another player's object here: a placed object this game forces to another game's report
+// (props_receive, is_driven), or the copy of an object another player made (a mirror slot, copy_of). The contact
+// filter takes such an object's blows on an enemy copy out (coop_contact.c contacts_filter): the game that moves it has
+// the same blow from its own object on its own actor of the enemy, and counts it there.
+int coop_players_others_object(uint64_t a) {
+    Slot *cs;
+    int ck;
+    return a && (is_driven(a) || copy_of(a, &cs, &ck));
+}
 // (coop_enemy_shot.c "A recalled projectile": another game's recalled projectile, followed here) a's pose driven to a
 // place and rotation (rows) as a placed object another player moves is: marked driven, and force_to
 void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cleared and its body's velocity zeroed)
@@ -2354,7 +2435,7 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     float q[3];
     int32_t st = 0;
     (void)key;
-    if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || dkilled_has(x) || fuse_busy(x)) return;
+    if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_dkilled_has(x) || fuse_busy(x)) return;
     float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
     if (d2 < t->best) t->best = d2, t->actor = x;
 }
@@ -2539,9 +2620,9 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
     int ball = !strcmp(o->name, CANNON_BALL);   // (it flies far: 80 m/s)
     if (!coop_players_near_sender(from, o->pos, ball ? 150.0f : 40.0f)) return;
-    for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
+    if (blown_recent(key, now / 1000000)) return;   // (told twice: taken once)
     if (!coop_rate_take(&rate[from], now, 30)) return;
-    blown[blown_n % 16].key = key, blown[blown_n++ % 16].until_ms = now / 1000000 + 10000;
+    blown_note(key, now / 1000000 + 10000);
     Slot *s = slot_for(SRC_NET, from);
     uint64_t eq = s && slot_state(s) == LIVE && slot_actor(s) ? coop_eq_of_actor(slot_actor(s)) : 0, d = 0;
     char nm[48];

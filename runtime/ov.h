@@ -9,7 +9,7 @@
 
 // ---- coop_spawn.c
 void coop_tick(struct Cpu *c);   // co-op spawn test, from the gamepad poll (ov_input.c npad_states)
-void coop_local_input(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);   // coop_players.c
+void coop_local_input(uint64_t buttons);   // coop_players.c
 
 // ---- ov_system.c
 int ov_handheld(void);                     // TOTK_OPERATION_MODE=handheld (default docked); fatal on another value

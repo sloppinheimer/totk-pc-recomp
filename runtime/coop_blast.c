@@ -77,7 +77,7 @@ static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames
 // This game's own blasts (its made objects, the placed explosives its own world set off) are not among them.
 int coop_players_blast_others(uint64_t src) {   // (the hit update's thread: reads only)
     if (!src) return 0;
-    if (coop_players_others_object(src) || coop_players_dkilled_has(src) || coop_enemy_shot_mirror(src)) return 1;
+    if (coop_players_others_object(src) || coop_dkilled_has(src) || coop_enemy_shot_mirror(src)) return 1;
     for (int k = 0; k < BMK_N; k++) if (bmk[k].actor == src && !bmk[k].made) return 1;
     return 0;
 }

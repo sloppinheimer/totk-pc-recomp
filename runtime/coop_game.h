@@ -125,8 +125,6 @@ void coop_fx_stop(Cpu *c, uint64_t pair);
 
 int coop_gear_kind(const char *n);
 uint64_t coop_eq_field(uint64_t actor);
-int coop_eq_row_ok(uint64_t eq, uint64_t row);
-int coop_eq_rows_ok(uint64_t eq);
 int coop_gear_in_hand(Cpu *c, uint64_t eq, uint64_t row);
 void coop_eq_gear(uint64_t eq, char now[][32]);
 uint64_t coop_gear_string(uint8_t st[0x60], const char *text);

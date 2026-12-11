@@ -123,7 +123,7 @@ struct Slot {
     // arguments): what the audit compares with the owner's, not what this code meant to ask (fuse_have, dye_have)
     char fuse_made[3][COOP_FUSE_NAME];
     int8_t dye_made[COOP_GEAR_SLOTS];
-    int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
+    int out_want;                      // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
     int ev_kind;                       // its owner's event: 0 none, 1 a talk, 2 a cutscene (hidden), 3 another (NetState flags bits 17..18; coop_story.c)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
@@ -163,10 +163,7 @@ static PlatMutex lock = PLAT_MUTEX_INIT;   // input fields, read by the calc wra
 // This PC's input as the game read it this poll (ov_input.c npad_states), for the relay.
 static uint64_t local_buttons;
 uint64_t players_buttons(void) { return local_buttons; }
-void coop_local_input(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    (void)lx, (void)ly, (void)rx, (void)ry;   // (the sticks were sent and read by nobody: dropped with packet version 32)
-    local_buttons = buttons;
-}
+void coop_local_input(uint64_t buttons) { local_buttons = buttons; }
 
 
 
@@ -424,7 +421,7 @@ static Slot *slot_new(int source, int net_id) {
             copies_slot_new(s);   // (what the slot's player had said of its objects, and their copies: object code)
             memset(s->dye_want, -1, sizeof s->dye_want), memset(s->dye_have, -1, sizeof s->dye_have);
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
-            s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
+            s->out_want = 0, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
             s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0, memset(s->give_tick, 0, sizeof s->give_tick);
             coop_standin_ew_reset((int)(s - slots));
             coop_standin_wave_reset((int)(s - slots));
@@ -1398,10 +1395,6 @@ int coop_link_lift_holds(uint64_t a) {
     }
     return 0;
 }
-// A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
-int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
-_Static_assert(8 + GLOG_MSG_N * sizeof(CoopObj) <= COOP_CTR_PAYLOAD, "a gone log message fits one reliable message");
-// Another game's notice: its placed objects destroyed there go here too.
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
 // surroundings must be: its notices about this game's placed objects were taken anywhere (code review, 2026-11-17).
 int coop_players_near_sender(int from, const float p[3], float m) {
@@ -2368,15 +2361,6 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     fputs("}\n", f);
     fflush(f);
 }
-// Whether an actor is another player's object here: a placed object this game forces to another game's report
-// (props_receive, is_driven), or the copy of an object another player made (a mirror slot, copy_of). The contact
-// filter takes such an object's blows on an enemy copy out (coop_contact.c contacts_filter): the game that moves it has
-// the same blow from its own object on its own actor of the enemy, and counts it there.
-int coop_players_others_object(uint64_t a) {
-    Slot *cs;
-    int ck;
-    return a && (is_driven(a) || copy_of(a, &cs, &ck));
-}
 // A stand-in whose body is held: its placement (coop_puppet_place, in its own update) has not run for a second while
 // it is live and its owner's state comes. Said once per hold, with why: this game sits in a menu or a load
 // (coop_runs_for_ms -1: the game pauses its world, nothing follows its owner, and that is how it should be), or its
@@ -3175,7 +3159,6 @@ uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const fl
     memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12), memcpy((void *)(uintptr_t)(a + COOP_ACTOR_ROT), rot, 36);
     return body;
 }
-int coop_players_dkilled_has(uint64_t actor) { return dkilled_has(actor); }
 // A sand seal's sled this Link sits on: taken as this Link's made object, as a held thing is. The sled is its seal's holder's
 // child, made by a node of the seal's utility graph (ExecuteSunazarashiGenerateSled), which no copy of the seal runs, or by
 // the quest's event (JobSunazarashi), and one made in an event is left to its game: the other game had the seal alone, the

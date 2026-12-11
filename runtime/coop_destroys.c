@@ -61,6 +61,47 @@
 
 #include "coop_players_int.h"
 
+// An actor's Lumbered component: the entry of its component table with that class's vtable, 0 none; the entry's place is
+// the same for every actor, so it is looked for once.
+#define LUMBER_VT (MOD_MAIN_BASE + 0x3676238)
+// ---- A thing taken away here on another game's word --------------------------------------------------------------------
+// The map's record of a placed thing (P = [actor+0x370]) decides whether the map makes it again [read: facts/engine.md
+// 4.6]: the streamer (main+0x5945f0, main+0x5f0cf0, main+0x2b04654) makes none whose P+0x98 has a bit of 0xa48681, and
+// bits 0, 7 and 9 are among them. A delete with reason 0, the game's own destroy, sets 7 and 9; reason 3, the far unload,
+// clears 9 and sets neither, so the map made the thing again at once (the tester's Hinox trees, 2026-11-30: the owner's
+// record 1008b2d1 with no actor, the other game's 5008b050 with a new tree on its stump). So a placed thing another game
+// destroyed, cut, fused or took goes with reason 0.
+// - Three paths look past 7 and 9 (main+0x2b046f0, main+0x2b04838, and the list in main+0x65b710); the first two stop at
+//   bit 0, the dead mark main+0x195321c puts there as a thing dies whose death's row says so (IsSetRespawnFlagToFalse of its
+//   class's DeathReasonProcedures: true for what is picked up, broken, burned or blown up by the common table, false for
+//   the AlwaysRespawn and RespawnDungeonObject ones) [read: ResidentCommon, main+0x1b4f390]. The third clears bit 0 itself.
+//   So what goes here is given bit 0 by its own class's row for the same end (picked up, or its life taken; flag 0: no save
+//   written), and a whole tree always, whose owner's has it.
+// - An area made again (a travel, a save load) reads its records anew. A thing with a saved flag stays gone: nearly every
+//   weapon and item (coop_gamedata.c shares the flag, unless its reset type is 0x50, each player's own). One without
+//   stands again, in single play too: 31096 of the map's 31314 trees, both Hinox trees among them [read: GameDataList].
+// - A thing made at run time has no record: reason 3, as before. Reason 0 takes its fused material, what it holds and its
+//   linked children with it, the last by a death that drops (main+0xd183c0, main+0x1b6d8fc, main+0x1b1f650) [read];
+//   the callers do that themselves where they want it. A placed thing the entity sync runs goes as the others (until
+//   2026-11-30 with 3: the map made it again, and where this game ran it the unload offered it on); where this game runs it,
+//   its going is told by the entity sync as the destroy it is (coop_ent_id.c EV_DELETE).
+// - The tree hook (coop_players_tree_delete) tells a reason-0 delete of a cut tree to the others: set_off is put first, so
+//   this one is never told again. A thing's drops come from its death, or from a node of its AI, never from its delete [read; the
+//   drop main+0x1c78060's callers, up: main+0x1b4cad0, 1b4cfac, 1b50c0c and five nodes: callers.py].
+// What became of it: its record is looked at each tick for five seconds. A "pg" row in check.jsonl as it is asked, one a
+// second later and one at five seconds ("gone", "stands", "again": another actor on the record, "unloaded": the record is
+// another's now), for this game's own destroys too, so once_check.py sees the thing go in each game, or not. With `ask`,
+// one that still stands is asked again each second, five times: a lane of its lock can refuse the request (engine.md 4.1).
+#define GONEW_N 64
+// 1: the game marks a's placement dead at that end (a kind of facts/engine.md 5): the row of its class's table, as RequestDeath
+// main+0x1b4b738 takes it (the table [[D+0x78]+0x150], D = [comps+0x1c8]; the row's name the kind's, the column "Data"), and the
+// row's IsSetRespawnFlagToFalse (main+0x1b260e0 finds the byte through its parents).
+#define ROW_OF 0x1b4d1a0
+#define ROW_DEAD 0x1b260e0
+#define KIND_NAMES 0x366f8b0
+#define COLUMN_DATA 0x2bfaf12
+#define GLOG_MSG_N 8   // (one message: COOP_CTR_PAYLOAD)
+
 // set off here for another game's notice, or deleted here by this code: not told as destroyed. (Atomic: the enemy
 // sync's copies note their gear deletes from the actors' own threads, coop_enemy_copy.c.)
 static struct { _Atomic uint64_t a; _Atomic uint32_t no; } dkilled[64];   // (the actor and its id, +0x10: another one in its memory is none of them)
@@ -76,7 +117,7 @@ static int dtick;
 // destroyed, so the other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test,
 // 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
 // of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
-int dkilled_has(uint64_t a) {
+int coop_dkilled_has(uint64_t a) {
     uint32_t no = a ? coop_actor_id(a) : 0;
     for (int i = 0; no && i < 64; i++)
         if (atomic_load_explicit(&dkilled[i].a, memory_order_acquire) == a && atomic_load_explicit(&dkilled[i].no, memory_order_relaxed) == no) return 1;
@@ -105,6 +146,7 @@ static void worn_note(int i, uint64_t a) {
         if (worn_now[k].obj == a) { dwatch[i].worn = 1, dwatch[i].wa = worn_now[k].ha, dwatch[i].wrt = worn_now[k].rt, dwatch[i].ws = worn_now[k].slot; return; }
 }
 static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Korok balloons and targets told as broken: destroy_watch; set off here
+                                                                            // by the nearest of the name, its key not found here: destroy_apply)
 // ---- A tree's cut (the lead, 2026-11-25: "a tree one player cuts should fall or show as a stump in both games") ---------
 // A standing tree's Lumbered component (tree_lumber) makes its stump and its trunk itself, asleep, at its place: when a
 // giant asks it to get ready to be pulled up, or when a blow has hurt it [read: main+0x1baf714, asked by its update
@@ -535,7 +577,7 @@ static void target_near_fn(uint64_t a, const char *nm, uint32_t key, void *arg) 
     TargetNear *t = arg;
     float q[3];
     (void)key;
-    if (strcmp(nm, t->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12) || dkilled_has(a)) return;
+    if (strcmp(nm, t->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12) || coop_dkilled_has(a)) return;
     if (coop_life_of(a) <= 0) return;
     float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
     if (d2 < t->best) t->best = d2, t->actor = a;
@@ -721,6 +763,7 @@ static void glog_piece(const CoopObj *pc) {   // (a cut tree's piece, to its tre
     plat_mutex_unlock(&glog_lk);
 }
 // (a piece checked against its tree: that tree's _Stump or _Trunk, within 4 m of it)
+_Static_assert(8 + GLOG_MSG_N * sizeof(CoopObj) <= COOP_CTR_PAYLOAD, "a gone log message fits one reliable message");
 static int glog_piece_ok(const CoopObj *t, const CoopObj *p) {
     size_t tl = strlen(t->name);
     float d2 = 0;
@@ -851,7 +894,7 @@ void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             uint64_t a = kf.actor[i];
             int32_t st = 0;
             float p[3];
-            if (!a || dkilled_has(a) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
+            if (!a || coop_dkilled_has(a) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
             float d2 = 0;
             for (int k = 0; k < 3; k++) d2 += (p[k] - near[i].o.pos[k]) * (p[k] - near[i].o.pos[k]);
             // (a placed one is that very thing by its key, wherever each game has it: one that was moved and then destroyed stands at
@@ -1024,7 +1067,7 @@ void coop_players_broke(uint64_t a) {   // (any thread: the drop's)
     uint32_t key;
     char nm[48];
     if (a < 0x10000 || !coop_obj_breakable(coop_actor_name(a, nm, sizeof nm)) || tree_whole(nm) || !(b.hash = coop_actor_hash(a)) || !(key = coop_actor_world_key(a)) ||
-        coop_ent_is(a) || dkilled_has(a) || !coop_rd(a + COOP_ACTOR_POS, b.o.pos, 12) || !isfinite(b.o.pos[0])) return;
+        coop_ent_is(a) || coop_dkilled_has(a) || !coop_rd(a + COOP_ACTOR_POS, b.o.pos, 12) || !isfinite(b.o.pos[0])) return;
     b.o.id = COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED), b.a = a, b.no = coop_actor_id(a), b.place = coop_rd_ptr(a + 0x370);
     snprintf(b.o.name, sizeof b.o.name, "%s", nm);
     plat_mutex_lock(&broke_lk);
@@ -1103,7 +1146,7 @@ static void destroy_watch(uint64_t me) {
             going++;
             int ours = 0;
             if (!dwatch[i].worn && !coop_obj_made_here(dwatch[i].actor) && coop_fuse_mine(dwatch[i].actor)) fuse_tell(i);   // (this Link's Fuse ends it: told as fused, not as destroyed)
-            ours |= dkilled_has(dwatch[i].actor);
+            ours |= coop_dkilled_has(dwatch[i].actor);
             for (int k = 0; k < 32; k++) ours |= dsent[k].key == dwatch[i].key && dtick - dsent[k].at < 120;
             if (!ours) dsent[dsent_n % 32].key = dwatch[i].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
             int went = dwatch[i].worn ? coop_enemy_worn_went(dwatch[i].wa, dwatch[i].wrt, dwatch[i].ws, dwatch[i].actor) : -1;
@@ -1163,7 +1206,7 @@ static void destroy_watch(uint64_t me) {
             uint32_t key;
             uint64_t x = sa[i].a;
             if (!coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 11 || !coop_actor_name(x, nm, sizeof nm)[0] || !coop_obj_breakable(nm) || tree_whole(nm) ||
-                coop_ent_is(x) || prop_skip(nm) || deny_name(nm) || copy_of(x, &cs, &ck) || coop_is_resident(x) || dkilled_has(x) || !(key = coop_actor_world_key(x)))
+                coop_ent_is(x) || prop_skip(nm) || deny_name(nm) || copy_of(x, &cs, &ck) || coop_is_resident(x) || coop_dkilled_has(x) || !(key = coop_actor_world_key(x)))
                 continue;
             atomic_fetch_add(&n_tw_struck, 1);
             if (st <= 6) { twatch_note(x, nm, key, dtick, sa[i].ns); continue; }
@@ -1188,7 +1231,7 @@ static void destroy_watch(uint64_t me) {
             if (same && st >= 7 && st <= 11) {
                 nfgo++;
                 int ours = 0;
-                ours |= dkilled_has(twatch[i].actor);
+                ours |= coop_dkilled_has(twatch[i].actor);
                 for (int k = 0; k < 32; k++) ours |= dsent[k].key == twatch[i].key && dtick - dsent[k].at < 120;
                 if (!ours && nf < 64) { fi[nf++] = i; continue; }   // (cleared below)
             }
@@ -1365,7 +1408,7 @@ static int own_gone(uint32_t key) {
     for (int i = 0; i < 32; i++) if (dsent[i].key == key && dsent[i].at && dtick - dsent[i].at < 300) return 1;
     for (int i = 0; i < 512; i++) {
         int32_t st = 0;
-        if (!dwatch[i].actor || dwatch[i].key != key || dkilled_has(dwatch[i].actor)) continue;
+        if (!dwatch[i].actor || dwatch[i].key != key || coop_dkilled_has(dwatch[i].actor)) continue;
         if (dwatch[i].gen != coop_actor_id(dwatch[i].actor) || !coop_rd(dwatch[i].actor + COOP_ACTOR_STATE, &st, 4) || st > 6) return 1;
     }
     return 0;
@@ -1461,7 +1504,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     // nearest live one instead, so the second break does not ask a dead one's delete and leave its own alive; the
     // lead's review of e51a4e3df)
     if (a && ktarget) {
-        if (dkilled_has(a) || coop_life_of(a) <= 0) {
+        if (coop_dkilled_has(a) || coop_life_of(a) <= 0) {
             uint32_t n = ++n_target_keydead;
             rt_log("coop: korok target: player %d's %s (key %08x) found here by its key already set off: the nearest live one sought (%u so far)",
                    from, o->name, o->id & ~COOP_OBJ_KEYED, n);
