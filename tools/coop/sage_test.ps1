@@ -9,6 +9,7 @@
 # "offers taken back". Judged by sage_check.py; it answers 2 (not judged) when no Sage came out.
 param([string]$Records = 'build\sage1', [int]$Seconds = 480, [string]$Profile = 'build\profile-v143-sage', [string]$Python = '.venv\Scripts\python.exe')
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')   # (Save-PairLogs)
 # (a profile of its own, copied once from build\profile-v143: play_two.ps1 then plays copies of it kept apart from the tester's
 # play copies, so nothing the run saves, or the game's own autosave, reaches them)
 if (-not (Test-Path $Profile)) { & robocopy build\profile-v143 $Profile /E /NFL /NDL /NJH /NJS | Out-Null }
