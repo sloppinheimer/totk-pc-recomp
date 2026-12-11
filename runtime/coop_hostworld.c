@@ -537,9 +537,22 @@ void coop_hostworld_put(Cpu *c, uint64_t me, NetState *st) {
     const char *fw = cfg_get("TOTK_COOP_FAKEWEATHER");
     if (fw && *fw) st->weather = atoi(fw);
 }
-// The host's time and weather followed (each tick, after the players' states are read): host_time < 0 none heard,
-// host_weather < 0 none to follow (the host far, or none).
-void coop_hostworld_follow(Cpu *c, int have_host, int host_far, float host_time, int32_t host_weather, const NetState *host_st) {
+// The host's time and weather followed (each tick, after the players' states are read).
+// host_st: the host's latest state (NULL: no host, or this game is the host); me: this game's Link.
+// The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a Link warped away
+// kept the cold of where the host stood and lost life to it. Measured level, in x and z: a Link in the Depths straight
+// below the host is 400 to 900 m from it in y, and the guest is then pinned to the host's state of its own field ("The
+// weather's fields"). [read for the area blend's grid, by x and z (research weather/W1 section 1); guess: that the
+// forecast's and the below-height cells are by x and z too.] Not run: a Link in the sky above the host, and an area's
+// object (wx_k 0).
+void coop_hostworld_follow(Cpu *c, const NetState *host_st, uint64_t me) {
+    int have_host = host_st != NULL, host_far = 0;
+    float host_time = have_host ? host_st->day_seconds : -1;
+    int32_t host_weather = have_host ? host_st->weather : -1;
+    float mp[3];
+    if (have_host && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
+        (mp[0] - host_st->pos[0]) * (mp[0] - host_st->pos[0]) + (mp[2] - host_st->pos[2]) * (mp[2] - host_st->pos[2]) > 300.0f * 300.0f)
+        host_weather = -1, host_far = 1;
     if (host_time >= 0) follow_host_time(c, host_time);
     else if (!have_host) own_time_back(c);
     weather_test(c, have_host);   // (test: the host's weather changed at a set second)

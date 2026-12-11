@@ -2704,9 +2704,7 @@ void coop_players_tick(Cpu *c) {
 
     // The host's world (for now the player with the lowest id): its time of day, seen below.
     int host_id = coop_net_on() && coop_net_id() ? coop_net_id() : 0;
-    float host_time = -1;
-    int32_t host_weather = -1;
-    int have_host = 0, host_far = 0;
+    int have_host = 0;
     NetState host_st;   // (the host's latest state: its weather's from, to, fade and rain)
     memset(&host_st, 0, sizeof host_st);
 
@@ -2730,17 +2728,7 @@ void coop_players_tick(Cpu *c) {
         }
         if (s) s->leaving = 0;   // back before its Player came
         if (id < host_id && age < COOP_STATE_FRESH_NS) {
-            host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1, host_st = st;
-            // The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a
-            // Link warped away kept the cold of where the host stood and lost life to it. Measured level, in x and z:
-            // a Link in the Depths straight below the host is 400 to 900 m from it in y, and the guest is then pinned
-            // to the host's state of its own field ("The weather's fields"). [read for the area blend's grid, by x and
-            // z (research weather/W1 section 1); guess: that the forecast's and the below-height cells are by x and z
-            // too.] Not run: a Link in the sky above the host, and an area's object (wx_k 0).
-            float mp[3];
-            if (coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
-                (mp[0] - st.pos[0]) * (mp[0] - st.pos[0]) + (mp[2] - st.pos[2]) * (mp[2] - st.pos[2]) > 300.0f * 300.0f)
-                host_weather = -1, host_far = 1;
+            host_id = id, have_host = 1, host_st = st;
         }
         if (!s && !(s = slot_new(SRC_NET, id))) continue;
         {   // its character: a change (its player switched mods and came back, a test) remakes the stand-in below
@@ -2933,7 +2921,7 @@ void coop_players_tick(Cpu *c) {
     int others = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) others += slots[i].state != FREE && slots[i].source == SRC_NET;
     world_role = !coop_net_on() || !coop_net_id() ? 0 : have_host ? 2 : others ? 1 : 0;
-    coop_hostworld_follow(c, have_host, host_far, host_time, host_weather, &host_st);   // (its time and weather: coop_hostworld.c)
+    coop_hostworld_follow(c, have_host ? &host_st : NULL, me);   // (its time and weather: coop_hostworld.c)
 
 
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {

@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 void coop_hostworld_put(Cpu *c, uint64_t me, NetState *st);
-void coop_hostworld_follow(Cpu *c, int have_host, int host_far, float host_time, int32_t host_weather, const NetState *host_st);
+void coop_hostworld_follow(Cpu *c, const NetState *host_st, uint64_t me);   // host_st NULL: no host
 void coop_hostworld_audit(FILE *f);
 float day_seconds(void);
 int coop_weather_now(void);   // the weather here, -1 while it is not known (unsure, or its read over 3 s old)
