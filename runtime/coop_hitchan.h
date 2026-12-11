@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 // the HIT channel's packets to their syncs, then the spawn sync's tick
-void coop_hitchan_tick(Cpu *c, uint64_t me);
+void coop_hitchan_tick(Cpu *c);
 
 #ifdef __cplusplus
 }

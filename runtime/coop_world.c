@@ -37,6 +37,7 @@
 #include "coop_spawn_sync.h"
 #include "coop_standin_pose.h"
 #include "coop_world.h"
+#include "coop_ent_hooks.h"
 
 
 // ---- the actors this game updates
@@ -571,11 +572,13 @@ static void link_dump_test(uint64_t me) {
     rt_log("coop: test: linkdump %s at %.1f s: %s", path, frame_step_world_us() / 1e6, plat_file_write(path, buf, sizeof buf) ? "written" : "not written");
     done++;
 }
-// Each frame with another player in the session: this file's tests, the HIT channel (coop_hitchan.c), and about 10
-// times a second the list of live enemies made again.
+// Each frame with another player in the session: this file's tests, the entity sync's tick, the HIT channel's packets
+// (coop_hitchan.c), the spawn sync's tick after them, and about 10 times a second the list of live enemies made again.
 static void peer_tick(Cpu *c, uint64_t me) {
     link_dump_test(me);
-    coop_hitchan_tick(c, me);
+    coop_ent_tick(c, me);
+    coop_hitchan_tick(c);
+    spawn_tick(c);
     static int t;
     static uint64_t dup_ns, dup_max_ns, dup_said;
     static uint32_t dup_n;

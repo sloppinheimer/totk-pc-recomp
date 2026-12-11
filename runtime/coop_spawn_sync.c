@@ -780,7 +780,7 @@ static void asleep_tick(Cpu *c, uint64_t now);   // (below: an animal its maker 
 // after its SPAWN is here, so its presence changing then does not count. Each such slot is cleared, its link released and
 // a pending request given up. Run by spawn_tick, and each frame with no other player by coop_spawn_sync_alone
 // (coop_world_tick, the one thread: coop_tick -> coop_players_tick -> coop_world_tick, which also runs spawn_tick through
-// peer_tick and coop_hitchan_tick [read: coop_spawn.c coop_tick, coop_players.c coop_players_tick, coop_world.c]).
+// peer_tick [read: coop_spawn.c coop_tick, coop_players.c coop_players_tick, coop_world.c]).
 static void asleep_prune(void);
 static void made_peer_check(Cpu *c) {
     uint32_t sess = coop_net_session();

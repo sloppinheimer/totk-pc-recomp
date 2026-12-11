@@ -9,7 +9,6 @@
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_notices.h"
-#include "coop_ent_hooks.h"
 #include "coop_gamedata.h"
 #include "coop_ground.h"
 #include "coop_hitchan.h"
@@ -17,9 +16,8 @@
 #include "coop_switch.h"
 
 
-// Once a frame while another player is in the session (from coop_world_tick).
-void coop_hitchan_tick(Cpu *c, uint64_t me) {
-    coop_ent_tick(c, me);
+// Once a frame while another player is in the session (coop_world.c peer_tick): each packet to its sync.
+void coop_hitchan_tick(Cpu *c) {
     int from = 0, n;
     static _Alignas(16) uint8_t in[COOP_HIT_MAX];
     while ((n = coop_net_hit_take(in, sizeof in, &from)) != 0) {
@@ -32,5 +30,4 @@ void coop_hitchan_tick(Cpu *c, uint64_t me) {
         else if (n == (int)sizeof(CoopTravelPacket) && ((const CoopTravelPacket *)in)->kind == COOP_TRAVEL_KIND)
             coop_notice_travel_take((const CoopTravelPacket *)in, n, from);
     }
-    spawn_tick(c);
 }

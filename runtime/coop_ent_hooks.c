@@ -27,7 +27,7 @@ void coop_ent_seq_calc(Cpu *c) {
     coop_ent_phase0(c);
 }
 
-// The co-op tick while another player is in the session (coop_hitchan.c coop_hitchan_tick).
+// The co-op tick while another player is in the session (coop_world.c peer_tick, before the HIT channel's packets).
 void coop_ent_tick(Cpu *c, uint64_t me) {
     coop_ent_mirror_tick();   // the object mirror's answers to the entity sync (this is the tick its tables live on)
     coop_ent_drive(c);
