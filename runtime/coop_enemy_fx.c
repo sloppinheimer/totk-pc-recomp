@@ -585,7 +585,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
     // window test skipped), its event set +0x60 and that set's counts +0xa0 and +0x20 (main+0x3291a0's foot loop))
     char ws[160];
     {
-        uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+        uint64_t AS = coop_anim_player(actor), tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
         int32_t nsl = 0;
         size_t o = (size_t)snprintf(ws, sizeof ws, "-");
         if (tb && coop_rd(AS + 0x18, &nsl, 4)) {
@@ -652,7 +652,7 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
         if (xq && xl_holds(coop_rd_ptr(xq + 0x70))) hold_e[cell]++;
         if (xq && xl_holds(coop_rd_ptr(xq + 0x78))) hold_s[cell]++;
         // (its AS slot 0's name as the AS poll main+0x2b7ffcc reads it, main+0x2ad40c: [[AS+0x20]]+0x10)
-        uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0;
+        uint64_t AS = coop_anim_player(actor);
         uint64_t s0 = AS ? coop_rd_ptr(coop_rd_ptr(AS + 0x20)) : 0, np = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
         char nm0[40] = "";
         if (np) coop_rd(np, nm0, sizeof nm0 - 1);
@@ -863,7 +863,7 @@ static _Atomic uint32_t n_as_over;
 static uint32_t as_over[EN_MAP_N];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+    uint64_t AS = coop_anim_player(actor), tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
     int32_t nsl = 0;
     if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
     // (one try, never a wait: a cell the bridge's watch holds is given next frame, its frames put back by the watch)
@@ -2560,7 +2560,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (int j = 0; j < 8; j++) if (held[j].cell == cell && !strcmp(held[j].key, key)) h = j;
             for (int j = 0; j < 8 && fxq[k].mode == 1 && h < 0 && fr < 0; j++) { int z = 0; if (atomic_compare_exchange_strong(&held[j].cell, &z, -1)) fr = j; }
             if (fxq[k].mode == 1 && h < 0 && fr >= 0) {
-                memset(held[fr].pair, 0, 16), held[fr].pair[0] = held[fr].pair[8] = 0xff, held[fr].pair[2] = held[fr].pair[3] = held[fr].pair[10] = held[fr].pair[11] = 0xff;
+                coop_fx_pair_blank(held[fr].pair);
                 if (fxq[k].elink && eu) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_EFFECT, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)held[fr].pair, 0);
                 if (fxq[k].slink && su) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_SOUND, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[fr].pair + 8), 0);
                 held[fr].cell = cell, memcpy(held[fr].key, key, sizeof key);

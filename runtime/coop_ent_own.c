@@ -214,7 +214,7 @@ static void own_end_hold(Cpu *c, Ent *e) {
 }
 // A ride is ended with the game's own get-off (S 5.6): main+0xc448c8(rider = [[Link +0x228] +0x410], 1, 1).
 static void own_end_ride(Cpu *c) {
-    uint64_t link = coop_player_actor(), rider = link ? coop_rd_ptr(coop_actor_comps(link) + 0x410) : 0;
+    uint64_t link = coop_player_actor(), rider = link ? coop_rider_of(link) : 0;
     if (rider) coop_guest_call(c, MOD_MAIN_BASE + 0xc448c8, rider, 1, 1, 0);
 }
 

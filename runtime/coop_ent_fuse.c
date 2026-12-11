@@ -161,7 +161,6 @@ static struct { uint64_t actor; uint32_t gen, frame, asked; int kind; _Alignas(1
 static struct { _Alignas(16) uint8_t pair[16]; _Alignas(16) float p[4], v[4]; float r; uint32_t born; int used; } drop[32];
 static _Atomic int look_n;   // rows used in both
 #define FX_STOP(p) coop_fx_stop(c, (uint64_t)(uintptr_t)(p))
-static void pair_empty(uint8_t *p) { memset(p, 0, 16), p[0] = p[8] = p[2] = p[3] = p[10] = p[11] = 0xff; }
 static void fan_place(Cpu *c, uint64_t actor, uint8_t *pair) {
     float p[3], r[9];
     _Alignas(16) float m[12], sc[4] = {1.5f, 5.5f, 1.5f, 0};
@@ -180,7 +179,7 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
     int i = -1;
     plat_mutex_lock(&look_lk);
     for (int k = 0; k < 16; k++) if (look[k].actor == actor && look[k].gen == coop_actor_id(actor)) i = k;
-    for (int k = 0; k < 16 && i < 0; k++) if (!look[k].actor) i = k, look[k].actor = actor, look[k].gen = coop_actor_id(actor), look[k].kind = kind, look[k].asked = now - 60, pair_empty(look[k].pair), atomic_fetch_add(&look_n, 1);
+    for (int k = 0; k < 16 && i < 0; k++) if (!look[k].actor) i = k, look[k].actor = actor, look[k].gen = coop_actor_id(actor), look[k].kind = kind, look[k].asked = now - 60, coop_fx_pair_blank(look[k].pair), atomic_fetch_add(&look_n, 1);
     if (i >= 0) {
         look[i].frame = now;
         __uint128_t v[8];   // (the calc's own floats, which a guest call does not keep)
@@ -189,7 +188,7 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
         int plays = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0xb9b684, (uint64_t)(uintptr_t)p, 0, 0, 0) & 1);
         if (!plays && now - look[i].asked >= 60) {
             FX_STOP(p);
-            pair_empty(p);
+            coop_fx_pair_blank(p);
             look[i].asked = now;
             uint64_t t = coop_actor_comps(actor), xl = t ? coop_rd_ptr(t + 0x68) : 0, eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0, mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
             if (kind == 1 && eu) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_EFFECT, eu, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)p, 0);
@@ -228,7 +227,7 @@ static void drop_add(Cpu *c, uint64_t node) {
     if (i < 32) {
         __uint128_t sv[8];
         memcpy(sv, c->v, sizeof sv);
-        pair_empty(drop[i].pair);
+        coop_fx_pair_blank(drop[i].pair);
         coop_guest_call(c, MOD_MAIN_BASE + 0x6ec950, mgr, MOD_MAIN_BASE + (kind - 1 < 2 ? key[kind - 1] : 0x2c76dc4), (uint64_t)(uintptr_t)drop[i].pair, 2);
         memcpy(c->v, sv, sizeof sv);
         memset(drop[i].p, 0, 16), memset(drop[i].v, 0, 16), memcpy(drop[i].p, p, 12), memcpy(drop[i].v, v, 12);

@@ -558,8 +558,7 @@ static void phx_handover(Cpu *c) {
             int hit = phx_live[j].used && enid_eq(phx_live[j].id, id) && coop_fx_alive(phx_live[j].h);
             uint8_t kind = phx_live[j].kind;
             if (hit) {
-                memset(pair, 0, sizeof pair);
-                pair[0] = pair[8] = 0xff, pair[2] = pair[3] = pair[10] = pair[11] = 0xff;   // (both halves blank, index -1)
+                coop_fx_pair_blank(pair);
                 memcpy(pair + (kind == 1 ? 0 : 8), phx_live[j].h, 8);
             }
             plat_mutex_unlock(&phx_lk);

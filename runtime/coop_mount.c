@@ -119,7 +119,7 @@ int coop_mount_kind(const char *nm) {
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
 
 // ---- The gait values (spec 7) -------------------------------------------------------------------------------------------
-// The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_enemy_copy.c anim_bb). Its
+// The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_game.h coop_anim_bb). Its
 // floats are read by the getter by name vt+0x170 (the value in s0) and set by the setter by name vt+0xa8 (the value in
 // s0), the calls coop_enemy_copy.c gear_of, gear_write and ak_write make on enemies in every run since 2026-11-20.
 // RequestGear is an int and StickX the turn: the enemy sync's quadruped gear (coop_enemy_copy.c gear_of, gear_write,

@@ -1803,8 +1803,7 @@ static void gohma_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     }
     if (m->hb_actor != actor) m->hb_actor = actor, m->hb_looked = 0;   // (hb_looked: the legs shown broken here)
     uint8_t is = m->hb_looked & 0xf, w = want & 0xf;
-    uint64_t comps = coop_actor_comps(actor), as1 = comps ? coop_rd_ptr(comps + 0x40) : 0, as2 = as1 ? coop_rd_ptr(as1 + 0x18) : 0, as = as2 ? coop_rd_ptr(as2 + 0x18) : 0;
-    uint64_t abb = as ? coop_rd_ptr(as + 0x40) : 0;   // (main+0x2b08888's, and its +0x40: where main+0x229ba74 sets the bools)
+    uint64_t comps = coop_actor_comps(actor), abb = coop_anim_bb(actor);   // (main+0x2b08888's, and its +0x40: where main+0x229ba74 sets the bools)
     if (!(want & 0x80) || is == w || !abb) return;
     static __thread uint64_t nk[0x10], p1[4], p2[0x48];
     if (w & ~is) {
@@ -7178,7 +7177,7 @@ static void grass_drop_test(Cpu *c) {
 }
 // An animal copy's step at a new state, faded out. Past its newest state an animal's copy runs on along that state's
 // velocity for up to 0.25 s (pass 2 below), and the next state puts it back onto its owner's path in one frame, up to
-// coop_animal.c run_off_m() (5 cm) away. An animal 40 m and more from the other Link is stated every 12th frame, so a
+// coop_animal.c RUN_OFF_M (5 cm) away. An animal 40 m and more from the other Link is stated every 12th frame, so a
 // hawk in a turn steps five times a second: in the records of 2026-11-26, of the steps at the 20 highest accelerations of
 // each copy over 1.5 times its owner's, 76 of 92 of the hawks', 52 of 148 of the herons' and 56 of 379 of the insects' put
 // it back onto the path (the nearest point of it, not the place at one lag, which hides this behind the curve's own lag).

@@ -122,8 +122,7 @@ static uint64_t hand_contact(uint64_t standin, uint64_t hand, int *n_seen) {
 // HoldAttackTargetType on the hand's animation: G = [[[[hand+0x228]+0x40]+0x18]+0x18], the call
 // (*[[G+0x40]]+0x30)([G+0x40], &name, type), name the game's own string (round 9 2)
 static void hold_type_write(Cpu *c, uint64_t hand, uint32_t type) {
-    uint64_t k = coop_actor_comps(hand), a = k ? coop_rd_ptr(k + 0x40) : 0, b = a ? coop_rd_ptr(a + 0x18) : 0, G = b ? coop_rd_ptr(b + 0x18) : 0;
-    uint64_t obj = G ? coop_rd_ptr(G + 0x40) : 0, vt = obj ? coop_rd_ptr(obj) : 0, fn = vt ? coop_rd_ptr(vt + 0x30) : 0;
+    uint64_t obj = coop_anim_bb(hand), vt = obj ? coop_rd_ptr(obj) : 0, fn = vt ? coop_rd_ptr(vt + 0x30) : 0;
     if (!fn) return;
     static _Alignas(16) uint64_t name;
     name = MOD_MAIN_BASE + STR_HOLD_TYPE;

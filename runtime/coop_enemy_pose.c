@@ -1815,7 +1815,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
     if (now - was > 1000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
-        uint64_t S = en_anim_set(actor), M = S ? coop_rd_ptr(S + 0x148) : 0;
+        uint64_t S = en_anim_set(actor), M = S ? coop_rd_ptr(S + 0x148) : 0;   // (en_bone_mod, S kept for its own reads below)
         uint32_t m20 = 0, s158 = 0, s160 = 0;
         if (M) coop_rd(M + 0x20, &m20, 4);
         if (S) coop_rd(S + 0x158, &s158, 4), coop_rd(S + 0x160, &s160, 4);

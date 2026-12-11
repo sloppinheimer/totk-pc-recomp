@@ -794,11 +794,7 @@ static int stand_ins_json(char *out, int cap) {
 // frame x y z]: who "me" for this Link, "L<id>" for a stand-in. Its mount: what its Rider rides (riding word +0x38 1, the
 // link +0x28/+0x30) or, for a stand-in, the mount its owner's game states it on (coop_mount.c coop_mount_rides).
 static uint64_t rider_mount(uint64_t actor) {
-    uint64_t k = coop_actor_comps(actor), r = k ? coop_rd_ptr(k + 0x410) : 0, ref = r ? coop_rd_ptr(r + 0x28) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    int32_t on = 0;
-    uint32_t id = 0, rid = 0;
-    if (!r || !coop_rd(r + 0x38, &on, 4) || on != 1 || !a || !coop_rd(r + 0x30, &id, 4) || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return a;
+    return coop_rider_mount(coop_rider_of(actor), NULL, NULL);
 }
 static int rider_json(char *out, int cap, const char *who, uint64_t actor, uint64_t mount) {
     EnCell *m = mount ? en_cell_of(mount) : NULL;
@@ -1534,12 +1530,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
 // longest run of them, and the gloom at the line)
 static uint32_t sw_seat_frames, sw_seat_run, sw_seat_long;
 static int sw_seated(uint64_t me) {
-    uint64_t R = me ? coop_rd_ptr(coop_actor_comps(me) + 0x410) : 0;
-    int32_t on = 0;
-    if (!R || !coop_rd(R + 0x38, &on, 4) || on != 1) return 0;
-    uint64_t ref = coop_rd_ptr(R + 0x28), a = 0;
-    uint32_t id = ~0u, rid = 0;
-    if (ref && coop_rd(R + 0x30, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    uint64_t a = me ? coop_rider_mount(coop_rider_of(me), NULL, NULL) : 0;
     char nm[48];
     return a && en_is_gloom_hand(coop_actor_name(a, nm, sizeof nm));
 }
