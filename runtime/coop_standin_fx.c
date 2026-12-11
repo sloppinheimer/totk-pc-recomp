@@ -343,11 +343,7 @@ uint64_t grave_of(uint64_t actor) {
     uint64_t comps = coop_actor_comps(actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
     int row = -1;
     if (!sh || !grave_row(sh, &row, &w28) || row < 0) return 0;
-    uint64_t tab = coop_rd_ptr(sh + 0x20), ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
-    uint64_t holder = ent ? coop_rd_ptr(ent + 0x28) : 0;
-    uint32_t id = 0xffffffffu, hid = 0;
-    if (!holder || !coop_rd(ent + 0x30, &id, 4) || id == 0xffffffffu || !coop_rd(holder + 0x48, &hid, 4) || hid != id) return 0;
-    return coop_rd_ptr(holder + 0x40);
+    return coop_shooter_row_actor(sh, row);
 }
 // The owner's side. ew_charge_n counts its grave waking (state 4) on the tick; the message counts are kept by the hook,
 // which may run on another thread. ew_channel is this Link's message channel (+0x378), set each tick, so the hook

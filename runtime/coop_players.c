@@ -1380,11 +1380,10 @@ int coop_link_lift_holds(uint64_t a) {
     uint64_t arr = dac ? coop_rd_ptr(dac + 0x48) : 0;
     if (!arr || coop_rd_ptr(dac + 0x18) != box || !coop_rd(dac + 0x40, &n, 4) || n <= 0 || n > 64) return 0;
     for (int i = 0; i < n; i++) {
-        uint64_t e = coop_rd_ptr(arr + 8 * (uint64_t)i), r = e ? coop_rd_ptr(e + 0x10) : 0;
-        int32_t st = 0, id = -1, rid = 0;
+        uint64_t e = coop_rd_ptr(arr + 8 * (uint64_t)i);
+        int32_t st = 0;
         uint8_t f[2] = {1, 0};
-        if (!r || !coop_rd(e + 0x34, &st, 4) || !st || !coop_rd(e + 0x18, &id, 4) || id == -1 || !coop_rd(e + 0x1c, f, 2) || f[0] || !f[1] ||
-            !coop_rd(r + 0x48, &rid, 4) || rid != id || coop_rd_ptr(r + 0x40) != a) continue;
+        if (!e || !coop_rd(e + 0x34, &st, 4) || !st || !coop_rd(e + 0x1c, f, 2) || f[0] || !f[1] || coop_link_actor(e + 8) != a) continue;
         static int said;
         char nm[48], bn[48];
         if (said++ < 10) rt_log("coop: this Link's hands hold %s %llx (in %s's list): taken as this Link's made object",

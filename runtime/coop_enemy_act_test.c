@@ -1315,11 +1315,11 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             // and cleared by the put-away after the row is filled: a weapon held in its row may not be drawn)
             uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             for (int s = 0; eu && s < EN_EQ_N; s++) {
-                uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, cell = coop_rd_ptr(row + 8), ea = 0;
-                int32_t id = -1, cid = 0, est = 0;
+                uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, ea = 0;
+                int32_t id = -1, est = 0;
                 uint8_t hb2 = 0;
                 coop_rd(row + 0x10, &id, 4), coop_rd(eu + 0x4620 + s, &hb2, 1);
-                int ok = id != -1 && cell && coop_rd(cell + 0x48, &cid, 4) && cid == id && (ea = coop_rd_ptr(cell + 0x40)) && coop_rd(ea + 0x24, &est, 4) && !(est >= 7 && est <= 11);
+                int ok = (ea = coop_link_actor(row)) && coop_rd(ea + 0x24, &est, 4) && !(est >= 7 && est <= 11);
                 int v = (ok ? 1 : 0) | ((hb2 >> 1 & 1) << 1);
                 if (v != w[k].eqv[s]) {
                     if (w[k].eqv[s] >= 0 || v) rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d: %s, %s (id %x)", t, nm, (unsigned long long)actor, who, s, ok ? "valid" : "empty or not valid",
@@ -1361,11 +1361,10 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // lifted_by reads it: L+0xd8 the holder, L+0xe0 the id it was made with, valid while the holder's +0x48 is that
         // id; the actor the holder's +0x40, its +0x3f0 the bound id L+0xc8)
         uint64_t L = coop_rd_ptr(coop_actor_comps(actor) + 0x308), ha = 0;
-        int32_t ph = 0, lid = -1, hid = 0, aid = 0, aown = 0, st = 0;
+        int32_t ph = 0, aid = 0, aown = 0, st = 0;
         if (L && coop_rd(L + 0x98, &ph, 4) && (ph & 0xff) == 3) {
-            uint64_t h = coop_rd_ptr(L + 0xd8);
-            if (h && coop_rd(L + 0xe0, &lid, 4) && lid != -1 && coop_rd(h + 0x48, &hid, 4) && hid == lid) {
-                uint64_t a = coop_rd_ptr(h + 0x40);
+            {
+                uint64_t a = coop_link_actor(L + 0xd0);
                 if (a && a != actor && coop_rd(a + 0x24, &st, 4) && (uint32_t)(st - 7) >= 5 && coop_rd(L + 0xc8, &aid, 4) && coop_rd(a + 0x3f0, &aown, 4) && aown == aid) ha = a;
             }
         }

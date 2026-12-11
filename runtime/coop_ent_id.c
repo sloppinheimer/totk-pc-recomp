@@ -225,9 +225,7 @@ void coop_ent_switch_seen(uint64_t actor, uint8_t bits) {   // a switch event pu
 static int coop_ent_seat_hook(Cpu *c) {
     uint64_t rider = c->x[0], h = c->x[1];
     if (!rider || !h || coop_rd_ptr(rider + 0x18) != coop_player_actor()) return 0;
-    uint64_t slot = coop_rd_ptr(h + 8), stick = 0;
-    uint32_t id = 0, sid = 0;
-    if (slot && coop_rd(h + 0x10, &id, 4) && id != ~0u && coop_rd(slot + 0x48, &sid, 4) && sid == id) stick = coop_rd_ptr(slot + 0x40);
+    uint64_t stick = coop_link_actor(h);
     if (!ent_set_has(ENT_SET_REFUSE_STICK, stick)) return 0;
     static _Atomic int64_t said;
     int64_t now = ent_ms();

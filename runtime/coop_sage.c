@@ -108,11 +108,7 @@ static uint64_t follow_mgr(Cpu *c) {
     return m > 0x10000 ? m : 0;
 }
 static uint64_t slot_actor(uint64_t mgr, int k) {
-    uint64_t h = mgr + 0x1c8 + 0x120ull * (uint64_t)k, ref = coop_rd_ptr(h + 8);
-    int32_t ser = -1, rs = 0;
-    if (!ref || !coop_rd(h + 0x10, &ser, 4) || ser == -1 || !coop_rd(ref + 0x48, &rs, 4) || rs != ser) return 0;
-    uint64_t a = coop_rd_ptr(ref + 0x40);
-    return a && coop_actor_live(a) ? a : 0;
+    return coop_link_actor_live(mgr + 0x1c8 + 0x120ull * (uint64_t)k);
 }
 
 // ---- The owner's side ------------------------------------------------------------------------------------------------

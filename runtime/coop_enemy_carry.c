@@ -94,11 +94,9 @@ static uint64_t ridden_by(uint64_t enemy) {
 // held (a Moblin's Bokoblin) is its own enemy sync's, not this file's.
 static uint64_t lifted_by(uint64_t enemy) {
     uint64_t k = coop_actor_comps(enemy), lf = k ? coop_rd_ptr(k + 0x308) : 0;
-    int32_t ph = 0, lid = -1, hid = 0, aid = 0, own = 0, st = 0;
+    int32_t ph = 0, aid = 0, own = 0, st = 0;
     if (!lf || !coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2) return 0;
-    uint64_t h = coop_rd_ptr(lf + 0xd8);
-    if (!h || !coop_rd(lf + 0xe0, &lid, 4) || lid == -1 || !coop_rd(h + 0x48, &hid, 4) || hid != lid) return 0;
-    uint64_t a = coop_rd_ptr(h + 0x40);
+    uint64_t a = coop_link_actor(lf + 0xd0);
     if (!a || a == enemy || !coop_rd(a + 0x24, &st, 4) || (uint32_t)(st - 7) < 5) return 0;
     if (!coop_rd(lf + 0xc8, &aid, 4) || !coop_rd(a + 0x3f0, &own, 4) || own != aid || synced_enemy(a)) return 0;
     return a;

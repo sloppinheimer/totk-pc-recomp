@@ -492,21 +492,15 @@ uint64_t coop_contact_attacker(uint64_t entry) {
 // 1 was left on its deleted Weapon_Sword_168, an enemy copy's new Weapon_Sword_103 was made there 0.3 s later, and this
 // code took the copy's sword for the stand-in's, "emptied" the stand-in of it and deleted it as its old item, twice.
 uint64_t coop_gear_row_actor(uint64_t eq, int row) {
-    uint64_t link = eq + COOP_GEAR_TABLE - 8 + 0x18 * (uint64_t)row, ref = eq ? coop_rd_ptr(link + 8) : 0, a;
-    uint32_t id = ~0u, rid = 0;
+    uint64_t a = eq ? coop_link_actor(eq + COOP_GEAR_TABLE - 8 + 0x18 * (uint64_t)row) : 0;
     int32_t st = -1;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    a = coop_rd_ptr(ref + 0x40);
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st < 7 || st > 11) ? a : 0;
 }
 // The pool actor of a Shooter's row (entry 0, MaxActors 1 for the Player's PlayerShockWave as for its grave; the
 // layout grave_of reads), and the row of a key, -1 none.
 uint64_t coop_shooter_row_actor(uint64_t sh, int row) {
     uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0, ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
-    uint64_t holder = ent ? coop_rd_ptr(ent + 0x28) : 0;
-    uint32_t id = 0xffffffffu, hid = 0;
-    if (!holder || !coop_rd(ent + 0x30, &id, 4) || id == 0xffffffffu || !coop_rd(holder + 0x48, &hid, 4) || hid != id) return 0;
-    return coop_rd_ptr(holder + 0x40);
+    return ent ? coop_link_actor(ent + 0x20) : 0;
 }
 int coop_shooter_row_index(uint64_t sh, uint32_t key) {
     uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0;
@@ -701,11 +695,9 @@ int coop_att_state(uint64_t a) {
 // anything: no kept record has the line below.)
 uint64_t coop_link_lifts(void) {   // what this Link's hands lift or hold, 0 none
     uint64_t me = coop_player_actor(), comps = coop_actor_comps(me), lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
-    int32_t ph = 0, serial = -1, have = 0;
+    int32_t ph = 0;
     if (!lifter || !coop_rd(lifter + 0x98, &ph, 4) || ph < 2 || ph > 3) return 0;
-    uint64_t ref = coop_rd_ptr(lifter + 0xd8);
-    if (!ref || !coop_rd(lifter + 0xe0, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
-    return coop_rd_ptr(ref + 0x40);
+    return coop_link_actor(lifter + 0xd0);
 }
 
 // A physics body's motion type: 0 static, 1 keyframed, 2 dynamic, as main+0xae4300 reads it (a type change asked and

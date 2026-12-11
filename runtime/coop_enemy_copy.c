@@ -3769,9 +3769,7 @@ int en_two_adopt_hook(Cpu *c) {
     if (!m) return 0;
     atomic_fetch_add(&en_two_calls, 1);   // (every call of the adopter on an enemy the mod knows: whether the door is reached at all)
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-    uint64_t ref = coop_rd_ptr(c->x[2] + 0x10);
-    uint32_t id = 0, rid = 1;
-    uint64_t ea = ref && coop_rd(c->x[2] + 0x18, &id, 4) && coop_rd(ref + 0x48, &rid, 4) && id == rid ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t ea = coop_link_actor(c->x[2] + 8);
     uint8_t who = brain_who(ea);
     if (!who || who == 0xff) return 0;   // (another actor: the game's switch goes on)
     atomic_fetch_add(&en_two_calls_player, 1);   // (and on one run here whose parked actor is a player)

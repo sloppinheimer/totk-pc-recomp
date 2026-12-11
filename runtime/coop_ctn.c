@@ -163,9 +163,8 @@ int coop_held_here(uint64_t a) {
     uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0, me = coop_player_actor();
     uint64_t f = 0;
     if (!spr || !me || !coop_rd(spr + 0x20, &f, 8) || !(f & 0x10000)) return 0;
-    uint64_t h = coop_rd_ptr(spr + 0x30), slot = h ? coop_rd_ptr(h + 0x10 + 8) : 0;
-    uint32_t id = 0, sid = 0;
-    return slot && coop_rd(h + 0x10 + 0x10, &id, 4) && id != ~0u && coop_rd(slot + 0x48, &sid, 4) && sid == id && coop_rd_ptr(slot + 0x40) == me;
+    uint64_t h = coop_rd_ptr(spr + 0x30);
+    return h && coop_link_actor(h + 0x10) == me;
 }
 // Rewound with Recall by this game's Link (the lead's go of 2026-11-25): the same component as the hold, [comps+0x480],
 // its word +0x150 bit 3 [read: QueryActorSpecialPowerIsRewindingByReverseRecorder's execute main+0x25c33b4, through
@@ -203,13 +202,11 @@ uint64_t ctn_stick_rider(uint64_t a) {
     if (!c129 || !coop_rd(c129 + 0x20, &n, 4) || n <= 0 || n > 8) return 0;
     uint64_t arr = coop_rd_ptr(c129 + 0x28);
     for (int i = 0; arr && i < n; i++) {
-        uint64_t src = coop_rd_ptr(arr + 8 * (uint64_t)i), slot = src ? coop_rd_ptr(src + 8) : 0;
-        int32_t st = 0, id = -1, sid = 0;
+        uint64_t src = coop_rd_ptr(arr + 8 * (uint64_t)i);
+        int32_t st = 0;
         float wait = 1;
-        if (!slot || !coop_rd(src + 0x18, &st, 4) || st != 2 || !coop_rd(src + 0x74, &wait, 4) || wait > 0 || !coop_rd(src + 0x10, &id, 4) ||
-            id == -1 || !coop_rd(slot + 0x48, &sid, 4) || sid != id)
-            continue;
-        uint64_t rider = coop_rd_ptr(slot + 0x40);
+        if (!src || !coop_rd(src + 0x18, &st, 4) || st != 2 || !coop_rd(src + 0x74, &wait, 4) || wait > 0) continue;
+        uint64_t rider = coop_link_actor(src);
         if (coop_actor_live(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
     }
     return 0;
