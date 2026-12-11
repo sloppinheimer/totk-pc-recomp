@@ -74,26 +74,36 @@ static void roll_cell(const float p[3], int *cx, int *cz) {
 // a stand-in place at most a second old: coop_sess.c); and its heartbeat saying it holds and announces too
 // (COOP_CTR_HB_ROLL: a game with the one roll off, or of an older build, rolls its own and announces no items, so this
 // game holding for it would leave the place empty). 0 none.
-static int roll_lower(const float p[3], float r, float *d_out) {
+// The lower-id player whose game makes this for the others (roll, sky drop, star): its Link within r (xz) of p, within
+// dy in y (dy <= 0: any height), in this place's roll cell or one beside it when cells is set, its game running, and
+// its heartbeat carrying flag; strict also tests the heartbeat's age and its loading and pause bits in so many words
+// (RUNS already means them, coop_sess.c coop_sess_peer; the lead's review of 557ecb0cc). 0 none; *d_out its distance.
+static int lower_peer(const float p[3], float r, float dy, int cells, int strict, uint32_t flag, float *d_out) {
     float them[COOP_MAX_PLAYERS][3];
-    int ids[COOP_MAX_PLAYERS], me = coop_net_id(), pcx, pcz;
+    int ids[COOP_MAX_PLAYERS], me = coop_net_id(), pcx = 0, pcz = 0;
     if (me <= 0) return 0;
-    roll_cell(p, &pcx, &pcz);
+    if (cells) roll_cell(p, &pcx, &pcz);
     int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) {
         float dx = them[i][0] - p[0], dz = them[i][2] - p[2];
-        int lcx, lcz;
-        roll_cell(them[i], &lcx, &lcz);
+        if (ids[i] <= 0 || ids[i] >= me || !(dx * dx + dz * dz < r * r)) continue;
+        if (dy > 0 && !(fabsf(them[i][1] - p[1]) < dy)) continue;
+        if (cells) {
+            int lcx, lcz;
+            roll_cell(them[i], &lcx, &lcz);
+            if (abs(pcx - lcx) > 1 || abs(pcz - lcz) > 1) continue;
+        }
         CoopCtrHb hb;
         uint64_t age = 0;
-        if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < r * r && fabsf(them[i][1] - p[1]) < ROLL_DY && abs(pcx - lcx) <= 1 && abs(pcz - lcz) <= 1 &&
-            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && (hb.flags & COOP_CTR_HB_ROLL)) {
-            *d_out = sqrtf(dx * dx + dz * dz);
-            return ids[i];
-        }
+        if (coop_sess_peer(ids[i]) != COOP_SESS_RUNS || !coop_ctr_hb(ids[i], &hb, &age)) continue;
+        if (strict && (age >= 1000000000ull || (hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)))) continue;
+        if (!(hb.flags & flag)) continue;
+        *d_out = sqrtf(dx * dx + dz * dz);
+        return ids[i];
     }
     return 0;
 }
+static int roll_lower(const float p[3], float r, float *d_out) { return lower_peer(p, r, ROLL_DY, 1, 0, COOP_CTR_HB_ROLL, d_out); }
 // The confirm step main+0x53c7f0 (x0 the controller). 1: not run (no member made now).
 int en_roll_confirm(Cpu *c) {
     uint64_t M = c->x[0];
@@ -203,26 +213,7 @@ static _Atomic uint32_t sky_held_since;   // (held updates since the mirror last
 void coop_sky_copy_came(void) { atomic_store(&sky_held_since, 0); }   // (coop_players.c, at the mirror's copy of one)
 // The lower-id player whose game drops for this one: its Link within SKY_SHARE_M (xz) and ROLL_DY (y) of this Link,
 // its game running, and its heartbeat saying it drops for the others. 0 none.
-static int sky_lower(const float me[3], float *d_out) {
-    float them[COOP_MAX_PLAYERS][3];
-    int ids[COOP_MAX_PLAYERS], my = coop_net_id();
-    if (my <= 0) return 0;
-    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
-    for (int i = 0; i < n; i++) {
-        float dx = them[i][0] - me[0], dz = them[i][2] - me[2];
-        CoopCtrHb hb;
-        uint64_t age = 0;
-        if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < SKY_SHARE_M * SKY_SHARE_M && fabsf(them[i][1] - me[1]) < ROLL_DY &&
-            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull &&
-            !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) && (hb.flags & COOP_CTR_HB_SKY)) {
-            // (RUNS already means a heartbeat under a second old, not loading and not paused, coop_sess.c coop_sess_peer;
-            // the same tests are made here in so many words, the lead's review of 557ecb0cc)
-            *d_out = sqrtf(dx * dx + dz * dz);
-            return ids[i];
-        }
-    }
-    return 0;
-}
+static int sky_lower(const float me[3], float *d_out) { return lower_peer(me, SKY_SHARE_M, ROLL_DY, 0, 1, COOP_CTR_HB_SKY, d_out); }
 // The test hook's state: the session-run time it starts at (ms; 0 off), tries made, and whether a block came.
 static int64_t sky_test_ms = -1;
 static uint32_t sky_test_tries, sky_test_last_ms;
@@ -372,22 +363,9 @@ void coop_star_copy_came(void) {   // (coop_players.c, at the mirror's copy of o
 }
 static int star_lower(float *d_out) {
     uint64_t me_a = coop_player_actor();
-    float me[3], them[COOP_MAX_PLAYERS][3];
-    int ids[COOP_MAX_PLAYERS], my = coop_net_id();
-    if (my <= 0 || !me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
-    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
-    for (int i = 0; i < n; i++) {
-        float dx = them[i][0] - me[0], dz = them[i][2] - me[2];
-        CoopCtrHb hb;
-        uint64_t age = 0;
-        if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < STAR_SHARE_M * STAR_SHARE_M && coop_sess_peer(ids[i]) == COOP_SESS_RUNS &&
-            coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull && !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) &&
-            (hb.flags & COOP_CTR_HB_STAR)) {
-            *d_out = sqrtf(dx * dx + dz * dz);
-            return ids[i];
-        }
-    }
-    return 0;
+    float me[3];
+    if (coop_net_id() <= 0 || !me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
+    return lower_peer(me, STAR_SHARE_M, 0, 0, 1, COOP_CTR_HB_STAR, d_out);
 }
 static int64_t star_test_ms = -1;
 static uint32_t star_test_tries;
