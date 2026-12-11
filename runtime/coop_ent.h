@@ -203,9 +203,7 @@ void coop_ent_phase0(Cpu *c);
 void coop_ent_net(void);                   // beside coop_ctr_tick
 void coop_ent_drive(Cpu *c);               // (the co-op tick: coop_ent_hooks.c coop_ent_tick)
 
-// ---- coop_ent_own.c: ownership and the messages (S 5, 6) -------------------------------------------------------------------
-
-// ---- coop_ent_rec.c: reconcile, bonds, the glue across owners (S 7, 8) -----------------------------------------------------
+// (coop_ent_own.c and coop_ent_rec.c: coop_ent_own.h, coop_ent_rec.h)
 
 // ---- coop_ctn.c: the kept code ---------------------------------------------------------------------------------------------
 typedef struct { uint64_t edge, other; uint8_t key, okey, end_a, ed; } CtnEdge;          // end_a: `actor` is the edge's end A

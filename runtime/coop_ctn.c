@@ -32,6 +32,7 @@
 #define HISTORY_MGR_SLOT 0x395f6f8
 
 #include "coop_ent.h"
+#include "coop_ent_rec.h"
 #include "coop_ent_id.h"
 #include "coop_life.h"
 #include "coop_players.h"
@@ -1494,9 +1495,7 @@ static void mk_end(int failed) {
     for (int i = 0; i < ENT_MEMBERS; i++) atomic_store(&mk_pub[i], 0);
     if (failed && mk.st_i >= 0 && mk.st_i < STATED_N && stated[mk.st_i].used && eid_eq(stated[mk.st_i].root, mk.root)) {
         Stated *st = &stated[mk.st_i];
-        st->state = ST_NOT_SHOWN, st->why = WHY_MAKER_FAILED, st->backoff = st->backoff ? st->backoff * 2 : 2000;
-        if (st->backoff > 30000) st->backoff = 30000;
-        st->backoff_until = ent_ms() + st->backoff;
+        ent_stated_backoff(st, WHY_MAKER_FAILED);
         if (st->mk_fail < 255) st->mk_fail++;
         char fb[24];
         rt_log("coop: ent: %lld the copy maker's run for %s failed (%u in a row): tried again in %lld s", (long long)ent_ms(), ent_eid_str(st->root, fb), st->mk_fail, (long long)(st->backoff / 1000));

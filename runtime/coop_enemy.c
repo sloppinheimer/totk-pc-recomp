@@ -70,11 +70,17 @@ int coop_weak_point_name(const char *nm) { return nm && (strstr(nm, "WeakPoint")
 // body as before. A whole enemy of a kind this sync does not take is each game's own: made in the other game too it
 // stood there as a second, unsynced enemy (two baby Froxes, a play session, 2026-11-17).
 static int kind_of(const char *nm);
+// A part of an enemy, by the census's categories, no whole enemy: weak points and secret stones (WeakPoint), dummies
+// (ObjectStaticActive), bullets, tornadoes and thorns (Shootable, ObjectGeneralActive). The spawn sync takes these.
+static int en_part_name(const char *nm) {
+    return coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
+           strstr(nm, "SecretStone");
+}
 int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind taken in by a
     // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
     if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
-    return kind_of(nm) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
+    return kind_of(nm) || en_part_name(nm);
 }
 
 
@@ -137,17 +143,14 @@ static int kind_of(const char *nm) {
     // (Not one whole enemy. A baby Frox is no longer left out: its copy plays its owner's command in 91 % of samples,
     // under the bar, but left out it was each game's own, two Froxes where the players saw one: a play session,
     // 2026-11-17.)
-    // Not whole enemies, by the census's categories: weak points and secret stones (WeakPoint), dummies
-    // (ObjectStaticActive), bullets, tornadoes and thorns (Shootable, ObjectGeneralActive), event starters (System).
+    // Not whole enemies: the parts (en_part_name), and event starters (System, which the spawn sync does not take).
     // Nor a Gleeok's three head marks or a Hinox's two leg marks (Enemy_Drake_Attention, Enemy_Giant_Attention, the
     // census's only attention actors): their enemy's ActorHolder holds them ("Head_Attention", MaxActors 3, bound to each
     // head's EyeBall bone; "Leg_Attention", MaxActors 2; the holder their parent), so every game's Gleeok or Hinox,
     // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
     // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
     // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
-    if (coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
-        strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention") ||
-        !strcmp(nm, "Enemy_Giant_Attention"))
+    if (en_part_name(nm) || strstr(nm, "EventStarter") || !strcmp(nm, "Enemy_Drake_Attention") || !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
         if (!strncmp(nm, pre[i], strlen(pre[i]))) {
@@ -1505,7 +1508,9 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
 #define STEADY_HOLD_S 20
-static int struck_any_test(void) {   // (TOTK_COOP_EN_TEST_HAND_STRUCK=1, below: a blow meets a hand-over whatever the rules)
+// Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
+// distances and rules, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life").
+static int struck_any_test(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); on = v && *v == '1'; }
     return on;
@@ -1686,10 +1691,6 @@ static void handover(En *e, uint64_t now) {
         if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
-    // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
-    // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
-    static int struck_any = -1;
-    if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
     // An animal struck by another game's player is offered to that game even with this game's Link near: an animal
     // notices only its own game's Link (design 8), so its reaction to the blow, a Kokko's count to its anger and the
     // swarm at the one who struck it, can run only where the striker is (coop_enemy_hit.c, a blow of no damage). But not
@@ -1708,7 +1709,7 @@ static void handover(En *e, uint64_t now) {
         e->near_since_ns = 0;
         return;
     }
-    if (!pk && !(struck && (struck_any || an)) && ((dm <= HAND_FAR_M && !idle) || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (!pk && !(struck && (struck_any_test() || an)) && ((dm <= HAND_FAR_M && !idle) || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (!struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }

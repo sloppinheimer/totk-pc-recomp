@@ -203,7 +203,7 @@ static int place_for_bond(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const 
 }
 
 // ---- One island of another owner against its statement (S 7.1 to 7.4) ---------------------------------------------------------------
-static void backoff(Stated *st, uint8_t why) {
+void ent_stated_backoff(Stated *st, uint8_t why) {
     int64_t now = ent_ms();
     st->state = ST_NOT_SHOWN, st->why = why;
     st->backoff = st->backoff ? (st->backoff * 2 > 30000 ? 30000 : st->backoff * 2) : 2000;
@@ -332,7 +332,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
             }
             if (ctn_make_start(c, st_i, lift)) { st->state = ST_MAKING, st->pass_ms = now; return; }
             if (st->mk_fail < 255) st->mk_fail++;
-            backoff(st, WHY_MAKER_FAILED);
+            ent_stated_backoff(st, WHY_MAKER_FAILED);
             return;
         }
         for (int k = 0; k < st->n; k++) {   // each missing member by a plain create, or the actor the mirror has for it
@@ -352,11 +352,11 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
             for (int i = 0; i < 3; i++) { pos[i] = w[i * 4 + 3]; for (int j = 0; j < 3; j++) rot[i * 3 + j] = w[i * 4 + j]; }
             int fin = 1;
             for (int i = 0; i < 12; i++) fin &= isfinite(w[i]) && fabsf(w[i]) < 1e5f;
-            if (!fin) { backoff(st, WHY_CREATE_FAILED); return; }
+            if (!fin) { ent_stated_backoff(st, WHY_CREATE_FAILED); return; }
             memset(e->handle, 0, sizeof e->handle), memset(e->link, 0, sizeof e->link);
             int ok = (e->flags & ENT_GREEN) ? coop_request_create_autobuilt(c, e->name, pos, rot, e->handle) : coop_request_create(c, e->name, pos, rot, e->handle);
             if (ok) e->making = 1, e->make_ms = now, e->flags |= ENT_COPY, acted = 1;
-            else { backoff(st, WHY_CREATE_FAILED); return; }
+            else { ent_stated_backoff(st, WHY_CREATE_FAILED); return; }
         }
         st->state = ST_DIFFER;
         return;
@@ -409,7 +409,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
             acted = 1;
         } else if (st->bond_step == 2) {   // steps 3 to 5, a frame later
             if (rec_make(c, ea, st->bond_now.sa, eb, st->bond_now.sb, st->bond_now.rel, &why)) st->bond_step = 3, acted = 1;
-            else if (why == WHY_FULL22) { st->bond_step = 0; backoff(st, why); return; }
+            else if (why == WHY_FULL22) { st->bond_step = 0; ent_stated_backoff(st, why); return; }
             else if (why == WHY_BOND_POSE) st->bond_step = 1;   // (placed again)
         }   // (step 3: called; the bond is among this world's once the edges are read again, which ends the make)
     }
@@ -457,7 +457,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         if (e && e->owner == me) skip = WHY_OWN_MEMBER;
         if (e && e->actor && !(e->flags & ENT_COPY)) skip = WHY_OWN_MEMBER;   // (this game's own actor, one with another's entity: never deleted to be made again)
     }
-    if (skip || st->passes > 4) { backoff(st, skip ? skip : st->why ? st->why : WHY_MAKER_FAILED); return; }
+    if (skip || st->passes > 4) { ent_stated_backoff(st, skip ? skip : st->why ? st->why : WHY_MAKER_FAILED); return; }
     for (int k = 0; k < n; k++) if (m[k]->actor) ent_delete_actor(c, m[k]);
     char b[24];
     rt_log("coop: ent: %lld the island %s still differs after three passes: its copy here is deleted and made whole again", (long long)now, ent_eid_str(st->root, b));

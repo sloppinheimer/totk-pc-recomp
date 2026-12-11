@@ -1366,11 +1366,6 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
     int half = pose_send_frame(), full = ei >= 0 && atomic_load_explicit(&pose_full[en_cell(m)], memory_order_relaxed);
     const int key_every = full ? 2 * POSE_KEY_EVERY : POSE_KEY_EVERY;   // (a key each 0.2 s either way, so the kept ones span as long)
     if (ei < 0 || !(half || full) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
-    {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock)
-        static double drop = -1;
-        if (drop < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_DROP"); drop = e ? atof(e) : 0; }
-        if (drop >= 2 && fmod(coop_sess_frame_ns() / 1e9, drop) < 1.0) return;
-    }
     // (called after the actor's model phase: the bodies have just been read back into the records)
     uint64_t tm0 = plat_now_ns();
     plat_mutex_lock(&pose_lk);

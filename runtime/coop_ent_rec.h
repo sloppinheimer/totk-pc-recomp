@@ -17,6 +17,7 @@ int rec_op_open_for(const Ent *e);
 int coop_ent_bond_capture(void);
 void coop_ent_bond_captured(uint64_t edge);
 void rec_pass(Cpu *c);
+void ent_stated_backoff(Stated *st, uint8_t why);   // not shown here: tried again after 2 s, doubled each time up to 30 s
 // the strain fields stay as they are (S 7.6)
 void rec_owned_now(Cpu *c, Ent **members, int n);
 void rec_glue_made(Cpu *c, const Ev *ev);
