@@ -17,10 +17,7 @@ moved between two input polls ("coop: clock:" lines).
 import re
 import sys
 
-
-def lines(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
-        return f.read().splitlines()
+import record
 
 
 def world_times(ls):
@@ -39,7 +36,7 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
-    a, b = lines(argv[0]), lines(argv[1])
+    a, b = record.log_lines(argv[0]), record.log_lines(argv[1])
     expect_stutter = '--expect-stutter' in argv
     made = any('I made Parasail' in x for x in a)
     bt = world_times(b)
@@ -72,7 +69,7 @@ def main(argv):
     fps = []
     for name, ls in (('A', a), ('B', b)):
         for t, x in world_times(ls):
-            m = re.search(r'coop: perf: (\d+) frames in 10 s: mean ([\d.]+) ms', x)
+            m = record.PERF.search(x)
             if m and t is not None and t0 + 10 <= t <= t0 + 25:   # (a 10 s window that begins after the opening, so no put or load in it)
                 fps.append((name, 1000.0 / float(m.group(2))))   # (the frames' own mean: a window that holds a load counts fewer frames)
     print('fps over the glide: ' + (', '.join(f'{n} {f:.1f}' for n, f in fps) or 'no perf line'))

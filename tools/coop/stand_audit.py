@@ -27,7 +27,7 @@ for f in fams:
 cent = {f: v3(e['b']) for f, e in want.items() if e['b']}
 
 import record
-main = Path(record.main_checkout())
+main = record.main_dir()
 roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
 stands = []           # (pos, file, line)
 enemies = {f: {} for f in want}   # id -> (name, first pos, file, line)

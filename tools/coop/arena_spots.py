@@ -30,7 +30,7 @@ FAR_M = 150.0
 
 def candidates(rom, want):
     """[(realm, floors within 80 m, S, (A, B), (nearest placed enemy's distance, name))]"""
-    main_dir = Path(record.main_checkout())
+    main_dir = record.main_dir()
     banc = tp.banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     fl = tp.floors(main_dir, main_dir / 'build' / 'tour_precheck_floors2.json')
     # (a grid of the floors and the placed enemies, so each candidate looks at its own cells only)
@@ -77,7 +77,7 @@ def candidates(rom, want):
 def far_stands(s, lo, hi):
     """Two stands lo to hi m across from s on recorded floors within 3 m of its height, 2.5 to 8 m apart, the pair
     nearest lo: a setup's "far:<lo>:<hi>" (survey.ps1), so the enemy first sees its Links that far off. None if none."""
-    fl = tp.floors(Path(record.main_checkout()), Path(record.main_checkout()) / 'build' / 'tour_precheck_floors2.json')
+    fl = tp.floors(record.main_dir(), record.main_dir() / 'build' / 'tour_precheck_floors2.json')
     st, seen = [], set()
     for f in fl:
         d = math.hypot(f[0] - s[0], f[2] - s[2])

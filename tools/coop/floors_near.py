@@ -17,7 +17,7 @@ def main():
         sys.exit(__doc__)
     pts = [tuple(float(v) for v in s.split(',')) for s in sys.argv[1].split(';') if s]
     r = float(sys.argv[2])
-    main_dir = Path(record.main_checkout())
+    main_dir = record.main_dir()
     fl = tp.floors(main_dir, main_dir / 'build' / 'tour_precheck_floors2.json')
     near = {(round(f[0], 1), round(f[1], 1), round(f[2], 1)) for f in fl if any(math.dist(f[:3], p) <= r for p in pts)}
     Path(sys.argv[3]).write_text(''.join('%.1f %.1f %.1f\n' % f for f in sorted(near)), encoding='ascii')

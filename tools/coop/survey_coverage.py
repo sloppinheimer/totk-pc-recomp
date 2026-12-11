@@ -23,7 +23,7 @@ def main():
     rom = RomFS(Path(sys.argv[1]))
     packs = sorted(p[len('Pack/Actor/'):-len('.pack.zs')] for p in rom.files if p.startswith('Pack/Actor/Enemy_') and p.endswith('.pack.zs'))
     tests = [tp.own(x) for f, x in tp.places(HERE / 'survey_places.ps1').items() if f != 'Shrine_Enter']
-    banc = tp.banc_enemies(rom, Path(record.main_checkout()) / 'build' / 'tour_precheck_banc.tsv')
+    banc = tp.banc_enemies(rom, record.main_dir() / 'build' / 'tour_precheck_banc.tsv')
     placed, where = Counter(n for n, *_ in banc), defaultdict(set)
     for n, _, _, f in banc:
         where[n].add(f.split('/')[1])

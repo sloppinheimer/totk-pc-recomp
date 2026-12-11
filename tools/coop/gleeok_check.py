@@ -13,19 +13,16 @@ The eye-hit stun is printed (lines naming a stun or LargeDamage), not judged.
 import re
 import sys
 
+import record
+
 KEY = 'f337052fe9b2958d'
-
-
-def lines(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
-        return f.read().replace('\x00', '').splitlines()
 
 
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
-    logs = {'A': lines(argv[0]), 'B': lines(argv[1])}
+    logs = {'A': record.log_lines(argv[0]), 'B': record.log_lines(argv[1])}
     fail, nj = [], []
     changes, offers = [], []  # (a first claim, 'nobody had it', is no change)
     for g, ls in logs.items():
@@ -73,9 +70,9 @@ def main(argv):
         if any('FATAL' in x for x in ls):
             fail.append(f'FATAL in {g}')
         for x in ls:
-            m = re.search(r'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms', x)
-            if m and 1000 / float(m.group(1)) < 58:
-                nj.append(f'{g} at {1000 / float(m.group(1)):.1f} fps')
+            m = record.PERF.search(x)
+            if m and 1000 / float(m.group(2)) < 58:
+                nj.append(f'{g} at {1000 / float(m.group(2)):.1f} fps')
                 break
     if fail:
         print('FAIL:\n  ' + '\n  '.join(fail))

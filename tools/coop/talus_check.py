@@ -18,13 +18,10 @@ import math
 import re
 import sys
 
+import record
+
 TALUS = 'c8344ccd6156d492'
 RIDERS = ('b62de4a57c0422ce', '15dc71083fb94263')
-
-
-def lines(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
-        return f.read().replace('\x00', '').splitlines()
 
 
 def a_lines(a):
@@ -35,7 +32,7 @@ def main(argv):
     if len(argv) < 3:
         print(__doc__)
         return 2
-    a, b, run = lines(argv[0]), lines(argv[1]), lines(argv[2])
+    a, b, run = record.log_lines(argv[0]), record.log_lines(argv[1]), record.log_lines(argv[2])
     fail, nj = [], []
     touch = [x for x in a if 'touch: this Link stands on Enemy_Golem_Fort_A' in x or 'touch: this Link climbs Enemy_Golem_Fort_A' in x]
     takes = [x for x in a if f'{TALUS}/' in x and 'taken over by this game' in x or f'Golem_Fort_A {TALUS}/' in x and 'claimed by this game' in x]
@@ -217,9 +214,9 @@ def main(argv):
             fail.append(f'FATAL in {name}')
         put = next((i for i, x in enumerate(ls) if 'test: travel: this Link put at' in x), None)
         for x in ls[put or 0:]:
-            m = re.search(r'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms', x)
-            if m and 1000 / float(m.group(1)) < 58:
-                nj.append(f'{name} at {1000 / float(m.group(1)):.1f} fps')
+            m = record.PERF.search(x)
+            if m and 1000 / float(m.group(2)) < 58:
+                nj.append(f'{name} at {1000 / float(m.group(2)):.1f} fps')
     if fail:
         print('FAIL:\n  ' + '\n  '.join(fail))
         return 1

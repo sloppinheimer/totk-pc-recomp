@@ -21,7 +21,7 @@ ACROSS = (5.0, 9.0)
 
 
 def load():
-    main = Path(record.main_checkout())
+    main = record.main_dir()
     d = json.loads((main / 'build' / 'tour_precheck_floors2.json').read_text(encoding='utf-8'))
     pts = []
     for rec, (_, rows) in d.items():

@@ -33,7 +33,7 @@ def read_log(p):
     r = {'perf': [], 'link': [], 'resent': 0, 'refused': 0, 'inbox_full': 0, 'en_wait': [], 'en_rate': [], 'link_set': '', 'st': []}
     if not p.exists(): return r
     for l in p.read_text(encoding='utf-8', errors='replace').splitlines():
-        m = re.search(r'coop: perf: (\d+) frames in 10 s: mean ([0-9.]+) ms', l)
+        m = record.PERF.search(l)
         if m: r['perf'].append(1000.0 / float(m.group(2)) if float(m.group(2)) > 0 else 0.0); continue
         m = re.search(r'test link: in 10 s (\d+) datagrams sent, (\d+) lost, (\d+) dropped for a full queue, at most (\d+) in flight', l)
         if m: r['link'].append(tuple(int(x) for x in m.groups())); continue

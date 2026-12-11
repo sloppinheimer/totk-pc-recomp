@@ -472,7 +472,7 @@ def main():
     bt = Path(sys.argv[2]).with_name('brain_verbs_ids.tsv')
     brain = ml.read_brain(bt) if bt.exists() else None
     pl = places(Path(sys.argv[3]))
-    main_dir = Path(record.main_checkout())
+    main_dir = record.main_dir()
     banc = banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     fams = [f for f in sys.argv[4].split(',') if f]
     puts = {}   # family -> {A or B: x,y,z}

@@ -32,7 +32,7 @@ def main():
     rom = RomFS(Path(sys.argv[1]))
     pl = tp.places(Path(sys.argv[2]))
     fams = [f for f in sys.argv[3].split(',') if f]
-    main_dir = Path(record.main_checkout())
+    main_dir = record.main_dir()
     banc = tp.banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     need = {}
     for f in fams:

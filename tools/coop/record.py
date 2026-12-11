@@ -1,5 +1,6 @@
 """The records a game writes (logs/check.jsonl, logs/audit.jsonl and the like), one JSON object a line: the one reader
 every co-op script uses (rows), so a change of how a record is read is made here once."""
+import re
 import json
 import os
 import subprocess
@@ -23,6 +24,16 @@ def rows(path, has=None, prefix=None, keep=None, encoding='utf-8'):
                 continue
 
 
+# A game's frame-time line (coop_perf.c, every 10 s): group 1 the frames counted, group 2 their mean in ms.
+PERF = re.compile(r'coop: perf: (\d+) frames in 10 s: mean ([\d.]+) ms')
+
+
+def log_lines(path):
+    """A game's totk.log as lines, the NUL bytes a killed game leaves at its end taken out."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read().replace('\x00', '').splitlines()
+
+
 def logf(d, name):
     """a game's file: <d>/logs/<name> in a game folder, <d>/<name> in a kept session (build/sessions/<stamp>/1 and 2)"""
     p = os.path.join(d, 'logs', name)
@@ -38,3 +49,13 @@ def main_checkout():
     except OSError:
         return None
     return os.path.dirname(out) if out else None
+
+
+def main_dir():
+    """main_checkout() as a Path, for a tool that cannot go on without the main checkout's build/: it stops with a
+    message when git cannot say where that is."""
+    m = main_checkout()
+    if not m:
+        raise SystemExit('the main checkout was not found: run this from inside the repository (git rev-parse failed)')
+    from pathlib import Path
+    return Path(m)
