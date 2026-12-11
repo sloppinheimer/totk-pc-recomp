@@ -73,6 +73,15 @@ param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$Scr
       [double]$FpsFloor = $(if ($env:COOP_FPS_FLOOR) { [double]$env:COOP_FPS_FLOOR } else { 58 }))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# A void run in the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1): who ran it (-LedgerName, else COOP_RUN_BY, else
+# run_pair), the run's name (-RunId, else -ShotsDir, else the pair's tag and the time), the reason and the note.
+function Write-Void([string]$reason, [string]$note) {
+    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason $reason -Note $note }
+    else { "no run ledger at ${ledger}: not logged" }
+}
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
 # (the folder the game folders are linked from: build\v143, or $env:COOP_RUN_SRC, a second build of the same tree to
@@ -97,10 +106,7 @@ if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.fla
     if ($others.Count) {
         $note = "$($others.Count) totk.exe already running: $(($others | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
         "GUARD: clash: $note; no pair started (exit 15)"
-        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-        $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
-        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason clash -Note $note }
+        Write-Void clash $note
         exit 15
     }
 }
@@ -117,9 +123,7 @@ if (-not $NoGuards -and (Test-Path $gs)) {
     if ($why) {
         $note = "$why; claim one first: build\gpu-slot.ps1 -Name <you> (tools\coop\slot_claim.ps1)"
         "GUARD: slot: $note; no pair started (exit 18)"
-        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $(if ($who) { $who } else { 'run_pair' }) -Run $run -Result void -Reason slot -Note $note }
+        Write-Void slot $note
         exit 18
     }
 }
@@ -138,10 +142,7 @@ while (-not $NoGuards -and (Test-Path $bl) -and ((Get-Date) - (Get-Item $bl).Las
 if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Actor\PlayerPuppet.pack.zs'))) {
     $note = "$src has no romfs-patches\Pack\Actor\PlayerPuppet.pack.zs: run tools\make_romfs_patches.py and tools\make_puppet_pack.py (or copy the main checkout's build\v143\romfs-patches)"
     "GUARD: path: $note; no pair started (exit 16)"
-    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
-    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+    Write-Void path $note
     exit 16
 }
 
@@ -152,10 +153,7 @@ if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Acto
 if (-not (Test-Path (Join-Path $root $Profile))) {
     $note = "no save profile $Profile under $root (copy the main checkout's build\$(Split-Path -Leaf $Profile) there)"
     "GUARD: path: $note; no pair started (exit 16)"
-    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
-    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+    Write-Void path $note
     exit 16
 }
 
@@ -170,10 +168,7 @@ foreach ($d in $a, $b) {
     if (-not $NoGuards -and $srcExe -and (-not $de -or $de.Length -ne $srcExe.Length -or $de.LastWriteTimeUtc -ne $srcExe.LastWriteTimeUtc)) {
         $note = "$d\totk.exe is not $src's build (size or time differ): its link was not made again; close any game running from it and run again"
         "GUARD: path: $note; no pair started (exit 16)"
-        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-        $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
-        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+        Write-Void path $note
         exit 16
     }
 }
@@ -488,11 +483,7 @@ $end = if ($NoGuards) { $null }
        else { $guard }
 if ($end) {
     if ($end -ne $guard) { "GUARD: $($end.reason): $($end.note) (exit $($end.code))" }
-    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
-    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
-    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
-    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason $end.reason -Note $end.note }
-    else { "no run ledger at ${ledger}: not logged" }
+    Write-Void $end.reason $end.note
     exit $end.code
 }
 "=== check"; & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'check.py') $a $b $(if ($Nudge) { '--expect-nudge' })
