@@ -176,8 +176,8 @@ INDEX_END answer it.
 3. If nothing of a 2+ island is here and a recipe came, the island is made whole by the **copy maker**: the game's own
    Autobuild part maker and confirm, run from the owner's record, at no cost to this player (`coop_ctn.c
    ctn_make_start`, `ctn_make_pass`; `coop_life.c coop_life_free_confirm`). It waits while another make runs, a design
-   is selected or a preview is open (`ctn_make_waits`); where this Link stands in the way the copy is made that far
-   above its place (`ctn_make_lift`). It is not used when a member
+   is selected or a preview is open (`ctn_make_wait`, which says why); where this Link stands in the way the copy is made that far
+   above its place (the lift `ctn_make_wait` gives `ctn_make_start`). It is not used when a member
    may be bound to an actor of the object mirror's, or when a member's name is one no statement makes. Every player has the
    build object it needs, with or without the ability (facts/zonai.md 7, measured 2026-11-09); without it the island would wait. An
    island whose runs of the maker fail is given back to it, 2 to 30 s apart, and tried no other way (PLAN.md D46).
