@@ -429,8 +429,8 @@ static int beam_hook(Cpu *c, uint64_t addr) {
 int coop_hook(Cpu *c, uint64_t addr) {
     if (!coop_game_supported()) return 0;
     // an effect or a sound started by key (ELink main+0xa98cf8, SLink main+0xa98d00), hot: the mismatch checker's record
-    if (addr == MOD_MAIN_BASE + 0xa98cf8 || addr == MOD_MAIN_BASE + 0xa98d00) {
-        coop_check_emit(c, addr == MOD_MAIN_BASE + 0xa98d00);
+    if (addr == MOD_MAIN_BASE + COOP_EMIT_EFFECT || addr == MOD_MAIN_BASE + COOP_EMIT_SOUND) {
+        coop_check_emit(c, addr == MOD_MAIN_BASE + COOP_EMIT_SOUND);
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)

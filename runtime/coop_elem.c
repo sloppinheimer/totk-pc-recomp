@@ -1568,7 +1568,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             float at[3];
             // (an empty handle: two parts of 8 bytes, each a pool byte, an index of -1 at +2 and a serial at +4; the
             // game's "is it playing" test main+0xb9b684 reads both)
-            if (!flame[id].on) memset(h, 0, 16), h[0] = h[8] = 0xff, h[2] = h[3] = h[10] = h[11] = 0xff;
+            if (!flame[id].on) coop_fx_pair_blank(h);
             if (burns && coop_rd(actor + COOP_ACTOR_POS, at, 12)) {
                 uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
                 if (mgr && !(coop_guest_call(c, MOD_MAIN_BASE + 0xb9b684, (uint64_t)(uintptr_t)h, 0, 0, 0) & 1)) {

@@ -144,6 +144,14 @@ int coop_shooter_row_index(uint64_t sh, uint32_t key);
 
 int coop_xlink_users(uint64_t actor, uint64_t *eu, uint64_t *su);
 void coop_fx_stop(Cpu *c, uint64_t pair);
+// An effect (ELink) or sound (SLink) started by key on its user, into a handle (main+0xa98cf8, main+0xa98d00)
+#define COOP_EMIT_EFFECT 0xa98cf8
+#define COOP_EMIT_SOUND 0xa98d00
+// A held effect-and-sound handle pair made blank (both halves index -1), as the game's stop and "is it playing" read it.
+static inline void coop_fx_pair_blank(uint8_t h[16]) {
+    memset(h, 0, 16);
+    h[0] = h[8] = 0xff, h[2] = h[3] = h[10] = h[11] = 0xff;
+}
 
 int coop_gear_kind(const char *n);
 uint64_t coop_eq_field(uint64_t actor);

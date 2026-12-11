@@ -192,8 +192,8 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
             pair_empty(p);
             look[i].asked = now;
             uint64_t t = coop_actor_comps(actor), xl = t ? coop_rd_ptr(t + 0x68) : 0, eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0, mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
-            if (kind == 1 && eu) coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)p, 0);
-            if (kind == 1 && su) coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)(p + 8), 0);
+            if (kind == 1 && eu) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_EFFECT, eu, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)p, 0);
+            if (kind == 1 && su) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_SOUND, su, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)(p + 8), 0);
             if (kind == 2 && mgr) coop_guest_call(c, MOD_MAIN_BASE + 0x6ec950, mgr, MOD_MAIN_BASE + 0x2ceacb1, (uint64_t)(uintptr_t)p, 2);
             static _Atomic uint32_t n;
             uint32_t q = atomic_fetch_add(&n, 1) + 1;

@@ -596,11 +596,10 @@ static void sfx_tick(Cpu *c) {
             for (int q = 0; q < SFX_HELD; q++) if (sfx_held[q].ns < old) old = sfx_held[q].ns, j = q;
             sfx_stop(c, j);
         }
-        memset(sfx_held[j].h, 0, sizeof sfx_held[j].h);
-        sfx_held[j].h[0] = sfx_held[j].h[8] = 0xff, sfx_held[j].h[2] = sfx_held[j].h[3] = sfx_held[j].h[10] = sfx_held[j].h[11] = 0xff;   // (both halves blank, index -1)
+        coop_fx_pair_blank(sfx_held[j].h);
         snprintf(key, sizeof key, "%s", m.key);
         sfx_inside = 1, coop_check_quiet = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + (m.fx == 1 ? 0xa98cf8 : 0xa98d00), m.fx == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(sfx_held[j].h + (m.fx == 1 ? 0 : 8)), 0);
+        coop_guest_call(c, MOD_MAIN_BASE + (m.fx == 1 ? COOP_EMIT_EFFECT : COOP_EMIT_SOUND), m.fx == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(sfx_held[j].h + (m.fx == 1 ? 0 : 8)), 0);
         sfx_inside = 0, coop_check_quiet = 0;
         int16_t hix;
         memcpy(&hix, sfx_held[j].h + (m.fx == 1 ? 2 : 10), 2);

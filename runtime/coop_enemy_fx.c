@@ -2483,14 +2483,14 @@ static void fx_make_once(Cpu *c, uint64_t actor, int k, char *key, uint64_t eu, 
     }
     if (fxq[k].elink && eu) {
         memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
-        coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_EFFECT, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
         e_made = memcmp(handle, blank, 16) != 0;
         if (e_made && fxq[k].at == 1) coop_guest_call(c, MOD_MAIN_BASE + 0x24382c4, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, (uint64_t)(uintptr_t)at_aux, 0);
         if (e_made && fxq[k].at == 2) coop_guest_call(c, MOD_MAIN_BASE + 0x18fd7bc, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_mtx, (uint64_t)(uintptr_t)at_aux, 0);
     }
     if (fxq[k].slink && su) {
         memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
-        coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_SOUND, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
         s_made = memcmp(handle, blank, 16) != 0;
         if (s_made && fxq[k].at) coop_guest_call(c, MOD_MAIN_BASE + 0x2b859c, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, 0, 0);
     }
@@ -2561,8 +2561,8 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (int j = 0; j < 8 && fxq[k].mode == 1 && h < 0 && fr < 0; j++) { int z = 0; if (atomic_compare_exchange_strong(&held[j].cell, &z, -1)) fr = j; }
             if (fxq[k].mode == 1 && h < 0 && fr >= 0) {
                 memset(held[fr].pair, 0, 16), held[fr].pair[0] = held[fr].pair[8] = 0xff, held[fr].pair[2] = held[fr].pair[3] = held[fr].pair[10] = held[fr].pair[11] = 0xff;
-                if (fxq[k].elink && eu) coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)held[fr].pair, 0);
-                if (fxq[k].slink && su) coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[fr].pair + 8), 0);
+                if (fxq[k].elink && eu) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_EFFECT, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)held[fr].pair, 0);
+                if (fxq[k].slink && su) coop_guest_call(c, MOD_MAIN_BASE + COOP_EMIT_SOUND, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[fr].pair + 8), 0);
                 held[fr].cell = cell, memcpy(held[fr].key, key, sizeof key);
                 rt_log("coop: en: fx: the copy %llx starts the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             } else if (fxq[k].mode == 2 && h >= 0) {

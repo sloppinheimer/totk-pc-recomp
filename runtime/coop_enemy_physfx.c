@@ -755,15 +755,14 @@ static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
         uint64_t eu = 0, su = 0, actor = i >= 0 ? en_tab[i].actor : 0;
         if (!actor || !users_of(actor, &eu, &su) || !(m.kind == 1 ? eu : su)) { atomic_fetch_add_explicit(&n_no_copy, 1, memory_order_relaxed); return -1; }
         int j = held_place(c);
-        memset(held[j].h, 0, sizeof held[j].h);
-        held[j].h[0] = held[j].h[8] = 0xff, held[j].h[2] = held[j].h[3] = held[j].h[10] = held[j].h[11] = 0xff;   // (both halves blank, index -1)
+        coop_fx_pair_blank(held[j].h);
         held[j].from = from, held[j].id = m.id, held[j].ev = m.ev, held[j].actor = actor, held[j].ns = now, held[j].kind = m.kind, held[j].stop_at = 0;
         held[j].loop = strstr(m.key, "Loop") != NULL;   // (a loop by its name; others once they outlive PHX_LOOP_NS)
         snprintf(key, sizeof key, "%s", m.key);
         // (the effect's handle at +0 of the pair, the sound's at +8, as the stop reads them; the checker's record of an
         // emit by key not written, as its owner's emit was none: the made event's own record pairs it, coop_check.c)
         phx_inside = 1, coop_check_quiet = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? 0xa98cf8 : 0xa98d00), m.kind == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[j].h + (m.kind == 1 ? 0 : 8)), 0);
+        coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? COOP_EMIT_EFFECT : COOP_EMIT_SOUND), m.kind == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[j].h + (m.kind == 1 ? 0 : 8)), 0);
         phx_inside = 0, coop_check_quiet = 0;
         if (!strcmp(m.key, "FootStep_Land")) phx_foot_carried(actor, en_tab[i].cell);
         int16_t hix;

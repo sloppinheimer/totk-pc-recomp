@@ -224,12 +224,11 @@ void lfx_standin_tick(Cpu *c) {
         int j = next;
         next = (next + 1) % LFX_HELD;
         if (lfx_held[j].actor) lfx_stop(c, j), atomic_fetch_add_explicit(&n_lfx_evicted, 1, memory_order_relaxed);   // (stopped before its place is reused)
-        memset(lfx_held[j].h, 0, sizeof lfx_held[j].h);
-        lfx_held[j].h[0] = lfx_held[j].h[8] = 0xff, lfx_held[j].h[2] = lfx_held[j].h[3] = lfx_held[j].h[10] = lfx_held[j].h[11] = 0xff;   // (both halves blank, index -1)
+        coop_fx_pair_blank(lfx_held[j].h);
         lfx_held[j].from = from, lfx_held[j].ev = m.ev, lfx_held[j].actor = sa, lfx_held[j].ns = now;
         snprintf(key, sizeof key, "%s", m.key);
         lfx_inside = 1;   // (the effect's handle at +0 of the pair, the sound's at +8, as the stop reads them)
-        coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? 0xa98cf8 : 0xa98d00), u, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(lfx_held[j].h + (m.kind == 1 ? 0 : 8)), 0);
+        coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? COOP_EMIT_EFFECT : COOP_EMIT_SOUND), u, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(lfx_held[j].h + (m.kind == 1 ? 0 : 8)), 0);
         lfx_inside = 0;
         uint32_t k = atomic_fetch_add_explicit(&n_lfx_made, 1, memory_order_relaxed);
         if (k < 10 || (k & 4095) == 0)
