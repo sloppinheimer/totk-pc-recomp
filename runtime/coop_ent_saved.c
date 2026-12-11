@@ -318,7 +318,7 @@ static void loose_enter(int held) {
     }
 }
 static void say(const char *what) {
-    rt_log("coop: ent: saved: %s: %d things stood here, %d of them devices of this game (the others, a part a glue may name, are told by nothing here) (%d not taken, the list is full); %u told first, %u one with another player's, %u told after the look, %u left in this game, %u of those taken in hand and told",
+    rt_log("coop: ent: saved: %s: %d things stood here, %d of them devices of this game (the others, a part a glue may name, are told by nothing here) (%d not taken for want of room); %u told first, %u one with another player's, %u told after the look, %u left in this game, %u of those taken in hand and told",
            what, stood_n, stood_dev, stood_lost, n_told, n_same, n_shared, n_left, n_hand);
 }
 void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
