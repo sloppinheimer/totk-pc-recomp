@@ -215,7 +215,7 @@ static void own_end_hold(Cpu *c, Ent *e) {
 // A ride is ended with the game's own get-off (S 5.6): main+0xc448c8(rider = [[Link +0x228] +0x410], 1, 1).
 static void own_end_ride(Cpu *c) {
     uint64_t link = coop_player_actor(), rider = link ? coop_rider_of(link) : 0;
-    if (rider) coop_guest_call(c, MOD_MAIN_BASE + 0xc448c8, rider, 1, 1, 0);
+    if (rider) coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_GET_OFF, rider, 1, 1, 0);
 }
 
 // ---- Statements (S 6.2) ---------------------------------------------------------------------------------------------------------------
@@ -640,6 +640,8 @@ static void death_in(const CoopCtrMsg *m) {
     if (e) { if (e->owner == m->from) death_apply(e, d.kind); return; }   // (from another game than its owner: dropped)
     for (int i = 0; i < 16; i++) if (!death_wait[i].ms || ent_ms() - death_wait[i].ms > 2000) { death_wait[i].e = d.e, death_wait[i].kind = d.kind, death_wait[i].ms = ent_ms(); break; }
 }
+// A thing's word in the INDEX: its id and epoch hashed, the same in every game that holds it.
+static uint32_t ent_index_hash(const Ent *e) { return coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4); }
 static void need_in(const CoopCtrMsg *m) {
     NeedMsg q;
     int p = m->from_id - 1;
@@ -651,7 +653,7 @@ static void need_in(const CoopCtrMsg *m) {
         for (int i = 0; i < ENT_N; i++) {   // (ascending Eid is not needed for an order-free sum: the hashes are added)
             Ent *e = &ents[i];
             if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
-            uint32_t h1 = coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+            uint32_t h1 = ent_index_hash(e);
             count++, hash += h1;
         }
         index_end_due[p] = q.number ? q.number : 1, index_end_count[p] = count, index_end_hash[p] = hash;
@@ -671,7 +673,7 @@ static void index_end_in(const CoopCtrMsg *m) {
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || e->owner != m->from || e->life != LIFE_LIVE || !e->named) continue;
-        count++, hash += coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+        count++, hash += ent_index_hash(e);
     }
     if (count != x.count || hash != x.hash) return;   // (the answer is not all here as it was queued: the next INDEX decides)
     for (int i = 0; i < ENT_N; i++) {
@@ -806,7 +808,7 @@ static uint32_t index_hash(uint64_t owner, uint32_t *count) {
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
-        n++, hash += coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+        n++, hash += ent_index_hash(e);
     }
     *count = n;
     return hash;

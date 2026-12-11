@@ -698,6 +698,18 @@ static int ask_of(uint8_t cur, uint8_t wanted) {
     if (wanted & EL_ELEC && !(cur & EL_ELEC)) what |= ASK_CHARGE;
     return what;
 }
+// The game's own request for one of these on an element component's element i (-1: the one it picks).
+static void ask_call(Cpu *c, uint64_t comp, int k, uint64_t i) {
+    if (k == ASK_IGNITE) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, i, 0);
+    else if (k == ASK_BURN_OUT) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 2, i, 0);
+    else if (k == ASK_FREEZE) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, i, 0);
+    else if (k == ASK_THAW) coop_guest_call(c, MOD_MAIN_BASE + FN_THAW, comp, 0, i, 0);
+    else if (k == ASK_PUT_OUT) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, i, 0);
+}
+// A test setting's word for one (ignite, freeze, thaw, out), 0 for none.
+static int ask_named(const char *w) {
+    return !strcmp(w, "ignite") ? ASK_IGNITE : !strcmp(w, "freeze") ? ASK_FREEZE : !strcmp(w, "thaw") ? ASK_THAW : !strcmp(w, "out") ? ASK_PUT_OUT : 0;
+}
 static void ask_do(Cpu *c, uint64_t comp, uint64_t el, int i, int what) {
     int k = what & 7;
     {
@@ -714,11 +726,7 @@ static void ask_do(Cpu *c, uint64_t comp, uint64_t el, int i, int what) {
                (unsigned long long)coop_actor_hash(coop_rd_ptr(comp + 0x18)), i, nm[k], what & ASK_CHARGE ? " and take a charge" : "", f90, (unsigned long long)word, oo ? rdf(oo + 0x38) : -1.0f,
                (unsigned)(oo ? coop_rd_ptr(oo + 0x50) & 0xffffffffu : 0));
     }
-    if (k == ASK_IGNITE) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)i, 0);
-    else if (k == ASK_BURN_OUT) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 2, (uint64_t)i, 0);
-    else if (k == ASK_FREEZE) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, (uint64_t)i, 0);
-    else if (k == ASK_THAW) coop_guest_call(c, MOD_MAIN_BASE + FN_THAW, comp, 0, (uint64_t)i, 0);
-    else if (k == ASK_PUT_OUT) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, (uint64_t)i, 0);
+    ask_call(c, comp, k, (uint64_t)i);
     if (what & ASK_CHARGE) coop_guest_call(c, MOD_MAIN_BASE + FN_CHARGE, el + 0x50, 0, 0, 0);
     atomic_fetch_add(&n_req, 1);
     el_dump("after the request", comp, el);
@@ -1254,10 +1262,7 @@ static void test_enemy(Cpu *c) {
         uint64_t els[EL_MAX];
         uint8_t cur[EL_MAX];
         int ne = el_read(comp, els, cur);
-        if (!strcmp(step[i].what, "ignite")) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)-1, 0);
-        else if (!strcmp(step[i].what, "out")) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, (uint64_t)-1, 0);
-        else if (!strcmp(step[i].what, "freeze")) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, (uint64_t)-1, 0);
-        else if (!strcmp(step[i].what, "thaw")) coop_guest_call(c, MOD_MAIN_BASE + FN_THAW, comp, 0, (uint64_t)-1, 0);
+        if (ask_named(step[i].what)) ask_call(c, comp, ask_named(step[i].what), (uint64_t)-1);
         else if (!strcmp(step[i].what, "charge")) for (int k = 0; k < ne; k++) coop_guest_call(c, MOD_MAIN_BASE + FN_CHARGE, els[k] + 0x50, 0, 0, 0);
         for (int k = 0; k < ne; k++) el_dump("the test's enemy, after the request", comp, els[k]);
     }
@@ -1494,9 +1499,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         if (comp && frame_step_world_us() / 1e6 >= at && lowest_here()) {
             char nm[48];
             done = 1;
-            if (!strcmp(what, "ignite")) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)-1, 0);
-            else if (!strcmp(what, "freeze")) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, (uint64_t)-1, 0);
-            else if (!strcmp(what, "out")) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, (uint64_t)-1, 0);
+            if (ask_named(what) != ASK_THAW) ask_call(c, comp, ask_named(what), (uint64_t)-1);   // (a thaw is not one of this test's)
             uint64_t tels[EL_MAX];
             uint8_t tcur[EL_MAX];
             int tn = el_read(comp, tels, tcur);
@@ -1522,10 +1525,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         uint64_t link = coop_player_actor(), comp = link ? comp_of(link) : 0;
         if (at >= 0 && !done && frame_step_world_us() / 1e6 >= at && comp && lowest_here()) {
             done = 1;
-            if (!strcmp(what, "ignite")) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)-1, 0);
-            else if (!strcmp(what, "freeze")) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, (uint64_t)-1, 0);
-            else if (!strcmp(what, "thaw")) coop_guest_call(c, MOD_MAIN_BASE + FN_THAW, comp, 0, (uint64_t)-1, 0);
-            else if (!strcmp(what, "out")) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, (uint64_t)-1, 0);
+            ask_call(c, comp, ask_named(what), (uint64_t)-1);
             rt_log("coop: elem: test: this game's Link asked to %s", what);
         }
     }

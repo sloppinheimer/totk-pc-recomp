@@ -46,7 +46,7 @@ enum { ENT_GREEN = 1, ENT_MAP = 2, ENT_PREVIEW = 4, ENT_COPY = 8, ENT_HELD = 16 
 #define ENT_UNTOLD (ENT_PREVIEW | ENT_HELD)   // nothing is told of it: a hologram; a thing that stood here before (coop_ent_saved.c)
 enum { ST_AGREE, ST_FAR, ST_WAIT_MAKER, ST_MAKING, ST_DIFFER, ST_NOT_SHOWN };
 enum { WHY_NONE, WHY_CREATE_FAILED, WHY_BOND_NOT_READY, WHY_BOND_POSE, WHY_FULL22, WHY_NO_RECIPE, WHY_MAP_MEMBER,
-       WHY_OWN_MEMBER, WHY_MAKER_FAILED, WHY_TABLE_FULL };
+       WHY_OWN_MEMBER, WHY_MAKER_FAILED };
 
 typedef struct {
     uint8_t used;

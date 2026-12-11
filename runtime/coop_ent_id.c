@@ -45,7 +45,6 @@
 static struct { _Atomic uint64_t r; _Atomic uint32_t info; } pend[ENT_PEND_N];   // pool record -> decision | batch << 8
 static __thread int creating;
 void coop_ent_creating(int on) { creating = on; }   // set around every create this code asks (coop_game.c, the maker)
-static _Atomic uint32_t stand_in_capsules, pend_full;
 
 // A row is claimed by a compare-exchange to a reserved value, so two threads never take one free row; its decision is
 // stored before its record. Rows older than 10 s are free again (a request that failed never reaches the second hook).
@@ -69,7 +68,6 @@ static void pend_set(uint64_t r, uint32_t info) {
             atomic_store(&pend[i].r, r);
             return;
         }
-    atomic_fetch_add(&pend_full, 1);
 }
 // Ice on water (PLAN.md F15): each game makes its own, out of the same pieces: a build's frost emitter, a captain's, a fruit's field and
 // what a stand-in has fused give off theirs in every game, and the manager takes a piece's order within 3 m of a block it has as that
@@ -109,7 +107,6 @@ static int coop_ent_create_hook(Cpu *c, uint64_t addr) {
     } else if (!ent_device_name(nm)) dec = DEC_NONE;
     else if (lr == 0x1b7f8c8) {       // a capsule opening into its device: its Player is [(x3 - 0x3e88) +0x18]
         if (coop_rd_ptr(x3 - 0x3e88 + 0x18) == coop_player_actor()) dec = DEC_MINT;
-        else atomic_fetch_add(&stand_in_capsules, 1);
     } else dec = DEC_ASK_MIRROR;
     inner = 1;
     c->pc = addr;
@@ -240,7 +237,7 @@ int coop_ent_hook(Cpu *c, uint64_t addr) {
     if (off == 0x54cb00) return coop_ent_created_hook(c, addr);
     if (off == COOP_REQUEST_CREATE) return coop_ent_create_hook(c, addr);
     if (off == 0xa1bc30) return coop_ent_create_sync_hook(c);
-    if (off == 0x502e60) { return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
+    if (off == COOP_RIDER_RIDE) { return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
     if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return coop_ent_strand_hook(c, off);
     return 0;
 }
@@ -443,7 +440,7 @@ void ent_ring_events(Cpu *c) {
             break;
         case EV_TOGGLE: case EV_SWITCH: {
             Ent *e = ent_by_actor(ev.actor);
-            if (e && e->owner != me && e->owner) own_req(e, ev.kind == EV_TOGGLE ? 1 : 2, ev.flag);
+            if (e && e->owner != me && e->owner) own_req(e, ev.kind == EV_TOGGLE ? REQ_TOGGLE : REQ_EVENT, ev.flag);
             break;
         }
         default: break;

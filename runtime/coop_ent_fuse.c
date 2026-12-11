@@ -134,13 +134,8 @@ void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a devic
 }
 
 // Being fused to what a stand-in holds, or coming off it: the attachment's state 2, 3 or 5, its item one a stand-in has.
-static int att_state_of(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x120) : 0;
-    int32_t st = 0;
-    return k && coop_rd(k + 0x420, &st, 4) ? st : 0;
-}
 static int held_before(uint64_t a) {
-    int st = att_state_of(a);
+    int st = coop_att_state(a);
     uint64_t w = st == 2 || st == 3 || st == 5 ? coop_link_actor(coop_rd_ptr(coop_actor_comps(a) + 0x120) + 0x2f0) : 0;
     return w && coop_standin_item(w);
 }
@@ -174,7 +169,7 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
     uint8_t on = 0;
     coop_actor_name(actor, nm, sizeof nm);
     int kind = !strcmp(nm, "SpObj_ElectricBoxGenerator") ? 1 : !strcmp(nm, "SpObj_WindGenerator_A_01") ? 2 : 0;
-    if (!kind || !coop_rd(node + 0x9a, &on, 1) || !(on & 1) || att_state_of(actor) != 4) return;
+    if (!kind || !coop_rd(node + 0x9a, &on, 1) || !(on & 1) || coop_att_state(actor) != 4) return;
     uint32_t now = coop_sess_frame_no();
     int i = -1;
     plat_mutex_lock(&look_lk);
@@ -400,12 +395,12 @@ int coop_fuse_node_hook(Cpu *c) {
     }
     int skip = 0;
     for (unsigned k = 0; k < sizeof skip_node / sizeof *skip_node; k++) skip |= vt == skip_node[k];
-    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && (att_state_of(actor) != 4);
+    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && (coop_att_state(actor) != 4);
     if (skip) {
             static _Atomic uint32_t n;
             uint32_t q = atomic_fetch_add(&n, 1) + 1;
             char nm[48];
-            if (vt == 0x3754540 && att_state_of(actor) == 4 && coop_sess_frame_no() - atomic_load_explicit(&held[i].on, memory_order_relaxed) < 3) drop_add(c, node);
+            if (vt == 0x3754540 && coop_att_state(actor) == 4 && coop_sess_frame_no() - atomic_load_explicit(&held[i].on, memory_order_relaxed) < 3) drop_add(c, node);
             if (q <= 10 || !(q & (q - 1))) rt_log("coop: fuse: a stand-in's fused %s: its node of class main+%x not run here (%u so far)", coop_actor_name(actor, nm, sizeof nm), vt, q);
             return 1;
         }
