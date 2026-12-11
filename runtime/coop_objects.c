@@ -741,6 +741,22 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
                             life < 0 ? ": no life component, so given the death request, kind 16" : "", MIRS(s)[k].pos[0],
                             MIRS(s)[k].pos[1], MIRS(s)[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
 }
+// Player from's made object o went off there: its copy here, if this game has one, set off at o's place. 1 when it has
+// one (set off now, or going already), 0 when there is none.
+static int copy_set_off_of(Cpu *c, int from, const CoopObj *o) {
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        Slot *s = slot_at(i);
+        if (slot_state(s) != LIVE || slot_net_id(s) != from) continue;
+        for (int k = 0; k < COOP_OBJS; k++) {
+            if (MIRS(s)[k].id != o->id || !MIRS(s)[k].actor) continue;
+            if (MIRS(s)[k].blowing || !copy_alive(s, k)) return 1;
+            memcpy(MIRS(s)[k].pos, o->pos, 12);
+            copy_set_off(c, s, k, "the made");
+            return 1;
+        }
+    }
+    return 0;
+}
 void arrow_copies(Cpu *c, Slot *s) {
     adopt_sweep(c);   // ("A dropped weapon, once")
     for (int k = 0; k < COOP_OBJS; k++) {   // copies whose arrow is gone
@@ -3948,17 +3964,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         uint64_t bkey = (uint64_t)(uint32_t)from << 32 | o->id, now_ms = plat_now_ns() / 1000000;
         if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;   // (a place that is no number: nothing)
         if (blown_recent(bkey, now_ms)) return;   // (set off already)
-        for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-            Slot *s = slot_at(i);
-            if (slot_state(s) != LIVE || slot_net_id(s) != from) continue;
-            for (int k = 0; k < COOP_OBJS; k++) {
-                if (MIRS(s)[k].id != o->id || !MIRS(s)[k].actor) continue;
-                if (MIRS(s)[k].blowing || !copy_alive(s, k)) return;
-                memcpy(MIRS(s)[k].pos, o->pos, 12);
-                copy_set_off(c, s, k, "the made");
-                return;
-            }
-        }
+        if (copy_set_off_of(c, from, o)) return;
         // (no copy of it here: made here at its place and set off at once, when this Link is within 150 m of it; farther,
         // this game has not loaded what it would strike)
         uint64_t me = coop_player_actor();
