@@ -60,7 +60,7 @@ static uint32_t sec_states, sec_bytes, sec_down, sec_half;
 static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
 static float s_dist[EN_N];
 
-static unsigned budget_bps(void) { return 80u * 1024u; }
+#define AN_BUDGET_BPS (80u * 1024u)   // the animals' send budget, bytes a second
 
 // Kept at its tier whatever the budget: aiming at a Link, in a battle verb, or ridden.
 static int keep_of(const En *e) {
@@ -92,6 +92,15 @@ static void orphans(void);
 // The Links' places as phase 0 last read them (this game's and the others'), for the insects' admission
 // (coop_an_near_link, any thread): a torn read gives a place a frame old.
 static float link_pts[COOP_MAX_PLAYERS + 1][3];
+// The squared distance from p to the nearest of n places (1e30 none).
+static float nearest_sq(const float (*pts)[3], int n, const float p[3]) {
+    float best = 1e30f;
+    for (int k = 0; k < n; k++) {
+        float dx = pts[k][0] - p[0], dy = pts[k][1] - p[1], dz = pts[k][2] - p[2], q = dx * dx + dy * dy + dz * dz;
+        if (q < best) best = q;
+    }
+    return best;
+}
 static _Atomic int link_n;
 static _Atomic uint32_t n_ins_far, n_ins_in;
 int coop_an_near_link(const float p[3], float r) {
@@ -124,12 +133,7 @@ void coop_an_plan(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0 || !en_kind_animal(e->kind)) continue;
-        float best = 1e30f;
-        for (int k = 0; k < nl; k++) {
-            float dx = lp[k][0] - e->pose[0], dy = lp[k][1] - e->pose[1], dz = lp[k][2] - e->pose[2], q = dx * dx + dy * dy + dz * dz;
-            if (q < best) best = q;
-        }
-        float d = sqrtf(best);
+        float d = sqrtf(nearest_sq(lp, nl, e->pose));
         int t = 3;
         for (int j = 0; j < 3; j++) if (d < tier_m[j]) { t = j; break; }
         // (one a player's Link rides goes every frame however far the other Links are: its rider's stand-in sits on its
@@ -168,7 +172,7 @@ void coop_an_plan(void) {
         base_t[i] = (uint8_t)t, kept[i] = (uint8_t)keep, dist_m[i] = d;
     }
     qsort(r, (size_t)n, sizeof *r, by_rank);
-    double used = 0, budget = budget_bps(), mb = coop_mount_msg_bytes();
+    double used = 0, budget = AN_BUDGET_BPS, mb = coop_mount_msg_bytes();
     for (int k = 0; k < n; k++) {
         int i = r[k].i, t = base_t[i];
         double cost = cost_of(i, t, mb);
@@ -194,7 +198,7 @@ static uint8_t dr_now[EN_N];   // (this frame's send is run_off's: counted in th
 static uint8_t dr_sec[EN_N];   // (each animal's run_off sends this second, against RUNOFF_PER_S)
 static uint32_t sec_dr, sec_dr_held;
 // At most this many run_off sends of one animal a second, and none once the animals' bytes this second (sec_bytes,
-// each send's own and its MOUNT's) are at the budget the tiers were planned to (budget_bps): the tiers' plan charges
+// each send's own and its MOUNT's) are at the budget the tiers were planned to (AN_BUDGET_BPS): the tiers' plan charges
 // each animal its tier's period only, and a send this rule adds comes on top. Replayed on the move tour records of
 // 2026-11-26 (build/night-moves, every owned animal of both games, per frame, coop_an_due's rule), the rule added 0 to
 // 30 % to the animals' states (Bokoblin A 23.6 to 28.0 a second, Lizalfos A 26.9 to 33.1) and no animal went over its
@@ -205,13 +209,12 @@ static uint32_t sec_dr, sec_dr_held;
 // copies at 1.46 and 1.47 times their owners' acceleration
 // against the 1.5 the checker allows, 5 cm at 1.32 and 1.43 (the records' run-ons put back to their owners' path
 // within it, judged by check.py).
-static float run_off_m(void) { return 5 / 100.f; }
+#define RUN_OFF_M 0.05f
 // Whether the copy's place now, by its own rule from the last state sent (coop_enemy_copy.c pass 2: on along that
-// state's velocity while it is over 0.1 m/s, for up to 0.25 s, then held at the state's place), is over run_off_m()
+// state's velocity while it is over 0.1 m/s, for up to 0.25 s, then held at the state's place), is over RUN_OFF_M
 // from this frame's.
 static int run_off(const En *e, int i) {
-    float lim = run_off_m();
-    if (!(lim > 0)) return 0;
+    float lim = RUN_OFF_M;
     double g = (double)(e->cur.s.ns - sent_st_ns[i]) / 1e9;
     const float *p = sent_pos[i], *v = sent_vel[i];
     float sp2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], q2 = 0;
@@ -230,7 +233,7 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     uint8_t t = tier[i] & 3, p = t == 0 && flee_half[i] ? 2 : period[t];
     // The copy's own guess off: stated as soon as what its copy shows from the last state sent, run on along that state's
     // velocity for up to 0.25 s and held at its place after (coop_enemy_copy.c pass 2, the animals' carry), is more than
-    // run_off_m() from where it is now. Between two states 3 or 12 frames apart, or across a stop the rule below skips,
+    // RUN_OFF_M from where it is now. Between two states 3 or 12 frames apart, or across a stop the rule below skips,
     // the copy ran on along a velocity its owner had left and was put back when the next state came: an Insect_H's hop
     // stated every twelfth frame 60 m from the other Link ran on upward 0.28 m past its top and dropped back in one frame,
     // and all of the top 20 acceleration spikes of its copy ended such a run-on (build/beh-night-golem-arm-bomb,
@@ -238,7 +241,7 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     // One state at each turn or stop: the copy's place stays within that distance of its owner's path, whatever the
     // tier. Not beyond 120 m of every other Link or when the budget put it to once a second (tier 3).
     if (t < 3 && sent_st_ns[i] && run_off(e, i)) {
-        if (dr_sec[i] < RUNOFF_PER_S && sec_bytes < budget_bps()) return dr_sec[i]++, dr_now[i] = 1, 1;
+        if (dr_sec[i] < RUNOFF_PER_S && sec_bytes < AN_BUDGET_BPS) return dr_sec[i]++, dr_now[i] = 1, 1;
         sec_dr_held++;
     }
     dr_now[i] = 0;
@@ -300,7 +303,7 @@ void coop_an_second(void) {
             for (int i = 0; i < EN_N; i++)
                 if (en_tab[i].used && en_tab[i].kind == KIND_SMALL) { if (en_tab[i].owner == me) own++; else copy++; }
             rt_log("coop: an: small: %d birds, fish, insects and bird swarms run here, %d copies of another game's (table %d entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier by it; insects: %u taken in near a Link, %u asks far from every Link (asked again in half a second)",
-                   own, copy, EN_N, states10, bytes10 / 10240u, budget_bps() / 1024u, down10, atomic_exchange(&n_ins_in, 0), atomic_exchange(&n_ins_far, 0));
+                   own, copy, EN_N, states10, bytes10 / 10240u, AN_BUDGET_BPS / 1024u, down10, atomic_exchange(&n_ins_in, 0), atomic_exchange(&n_ins_far, 0));
             down10 = states10 = bytes10 = 0;
         }
     }
@@ -315,7 +318,7 @@ void coop_an_second(void) {
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
             rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off; %u frames of one held by its cap or the budget)",
-                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half, sec_dr, sec_dr_held);
+                   sec_states, sec_bytes, AN_BUDGET_BPS, n, sec_down, sec_half, sec_dr, sec_dr_held);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -656,10 +659,8 @@ int coop_an_driver_hook(Cpu *c) {
 // size and per-name additions in main+0x265928 are not applied: the base alone, which they only widen [read]. Counted
 // in the log ("an: orphan").
 static void orphans(void) {
-    float lp[COOP_MAX_PLAYERS + 1][3];
-    int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links)
-    uint64_t link = coop_player_actor(), me = coop_ctr_me(), now = plat_now_ns();
-    if (link && coop_rd(link + COOP_ACTOR_POS, lp[nl], 12)) nl++;   // (and this game's)
+    int nl = atomic_load_explicit(&link_n, memory_order_relaxed);   // (every game's Links, coop_an_plan read them this frame)
+    uint64_t me = coop_ctr_me(), now = plat_now_ns();
     if (nl <= 0) return;
     static uint32_t ended;
     for (int i = 0; i < EN_N; i++) {
@@ -669,11 +670,7 @@ static void orphans(void) {
         uint64_t a = e->actor;
         float range, pos[3];
         if (!coop_actor_delete_range(a, &range) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
-        float near = 1e30f;
-        for (int k = 0; k < nl; k++) {
-            float dx = lp[k][0] - pos[0], dy = lp[k][1] - pos[1], dz = lp[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
-            if (q < near) near = q;
-        }
+        float near = nearest_sq(link_pts, nl, pos);
         if (near <= range * range) continue;
         leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 3, leave[i].on = 1, leave[i].ns = now;
         EnCell *m = &en_map[e->cell];
