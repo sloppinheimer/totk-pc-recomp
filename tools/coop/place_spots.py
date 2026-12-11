@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE))
+import record   # noqa: E402
 import tour_precheck as tp   # noqa: E402
 from coop_mode_keys import RomFS   # noqa: E402
 
@@ -31,7 +32,7 @@ def main():
     rom = RomFS(Path(sys.argv[1]))
     pl = tp.places(Path(sys.argv[2]))
     fams = [f for f in sys.argv[3].split(',') if f]
-    main_dir = tp.repo_main()
+    main_dir = Path(record.main_checkout())
     banc = tp.banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     need = {}
     for f in fams:

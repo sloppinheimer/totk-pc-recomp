@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import record   # noqa: E402
 import tour_precheck as tp   # noqa: E402  (its arenas' rules and its cache names)
 
 HOLD_N, HOLD_XZ, HOLD_DY = 3, 1.5, 0.5
@@ -20,7 +21,7 @@ ACROSS = (5.0, 9.0)
 
 
 def load():
-    main = tp.repo_main()
+    main = Path(record.main_checkout())
     d = json.loads((main / 'build' / 'tour_precheck_floors2.json').read_text(encoding='utf-8'))
     pts = []
     for rec, (_, rows) in d.items():
