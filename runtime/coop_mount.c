@@ -275,28 +275,15 @@ static void tnames_seed(void) {
 }
 
 // ---- Reads of the game --------------------------------------------------------------------------------------------------
-static uint64_t rider_of(uint64_t actor) { uint64_t k = coop_actor_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
-// What a rider component sits on: its riding word +0x38 is 1 and its mount link (+0x20: +8 the reference object,
-// whose +0x40 is the actor and +0x48 its id; +0x10 the id the link holds) names a live actor (research R20).
-static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
-    int32_t on = 0;
-    uint32_t id = 0, rid = 0;
-    if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
-    uint64_t ref = coop_rd_ptr(rider + 0x28), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    if (!a || !coop_rd(rider + 0x30, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    if (seat) coop_rd(rider + 0x3c, seat, 4);
-    if (type) coop_rd(rider + 0x44, type, 4);
-    return a;
-}
 // What this game's Link sits on by its Rider (coop_players.c: a sand seal's sled), 0 nothing.
 uint64_t coop_mount_link_on(void) {
     uint64_t link = coop_player_actor();
-    return link ? mount_of_rider(rider_of(link), NULL, NULL) : 0;
+    return link ? coop_rider_mount(coop_rider_of(link), NULL, NULL) : 0;
 }
 uint64_t coop_mount_copy_rider_of(uint64_t a) {
     for (int i = 0; a && i < coop_world_enemy_n(); i++) {
         uint64_t r = coop_world_enemy_at(i);
-        if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
+        if (r && r != a && coop_rider_mount(coop_rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
     }
     return 0;
 }
@@ -343,7 +330,7 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
     uint64_t me = coop_ctr_me(), link = coop_player_actor(), now = en_now();
     nseats = 0, my_mount = 0;
     uint32_t seat = 0, type = 0;
-    uint64_t lm = link ? mount_of_rider(rider_of(link), &seat, &type) : 0;
+    uint64_t lm = link ? coop_rider_mount(coop_rider_of(link), &seat, &type) : 0;
     if (lm) {
         my_mount = lm;
         seats[nseats].mount = lm, seats[nseats].rider_actor = link, seats[nseats].who = (uint8_t)(1 + coop_net_id()), seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
@@ -352,13 +339,13 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
     // [read: Obj_Sunazarashi_Sled has a Rider and a seat]. No entry is the sled, so a seal that towed this Link was anyone's to
     // take, and went to the other game at each menu, as a horse does not. Stated as any other rider, not as this Link: the
     // Link is shown on the sled (coop_players.c ride_carry))
-    uint64_t lm2 = lm ? mount_of_rider(rider_of(lm), &seat, &type) : 0;
+    uint64_t lm2 = lm ? coop_rider_mount(coop_rider_of(lm), &seat, &type) : 0;
     if (lm2 && lm2 != lm && nseats < SEAT_N)
         seats[nseats].mount = lm2, seats[nseats].rider_actor = lm, seats[nseats].who = 0xff, seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
     for (int i = 0; i < EN_N && nseats < SEAT_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0 || e->life != EN_LIVE) continue;
-        uint64_t mm = mount_of_rider(rider_of(e->actor), &seat, &type);
+        uint64_t mm = coop_rider_mount(coop_rider_of(e->actor), &seat, &type);
         if (mm) seats[nseats].mount = mm, seats[nseats].rider_actor = e->actor, seats[nseats].who = 0xff, seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
     }
     int16_t hi = en_of_actor(lm);
@@ -539,10 +526,8 @@ static uint64_t mgr_horse(void) {
     uint64_t g = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_COMP_LIST_SLOT)), list = g ? coop_rd_ptr(g + 0x1e8) : 0, tab = list ? coop_rd_ptr(list + 0x58) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(list + 0x50, &n, 4) || n <= 21) return 0;
-    uint64_t mgr = coop_rd_ptr(tab + 0xa8), ref = mgr ? coop_rd_ptr(mgr + 0x68 + 8) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    uint32_t id = 0, rid = 0;
-    if (!a || !coop_rd(mgr + 0x68 + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return a;
+    uint64_t mgr = coop_rd_ptr(tab + 0xa8);
+    return mgr ? coop_link_actor(mgr + 0x68) : 0;
 }
 static int horse_own(const En *e) { return horse_uid(e->actor) != 0 || (e->actor && e->actor == mgr_horse()); }
 // The whistle reaches only the whistler's own horse, as a message from the owned-horse manager to that horse, and only
@@ -617,7 +602,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     MMount m;
     memset(&m, 0, sizeof m);
     uint32_t seat = 0, type = 0;
-    uint64_t rides = mount_of_rider(rider_of(e->actor), &seat, &type);
+    uint64_t rides = coop_rider_mount(coop_rider_of(e->actor), &seat, &type);
     if (!seated && !rides && !mt_sent_ride[i] && !mt_fresh[i]) return;   // (an enemy that rides nothing and has said so: nothing to send)
     m.key = en_state_key(e->id), m.id = e->id, m.epoch = e->epoch;
     int16_t ri = en_of_actor(rides);
@@ -816,8 +801,8 @@ static int seat_bone_now(int i, uint64_t actor, uint16_t unit, uint16_t bone, fl
 // hand's matrix when asked.
 static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint64_t rider, mount; float rel[12]; } held_bone[COOP_MAX_PLAYERS + 1];
 static int bind_of(uint64_t rider_actor, uint64_t *mount, uint16_t *u, uint16_t *b, float L[12]) {
-    uint64_t r = rider_of(rider_actor), mb = 0;
-    *mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = *mount ? coop_rd_ptr(coop_actor_comps(rider_actor) + 0x18) : 0;
+    uint64_t r = coop_rider_of(rider_actor), mb = 0;
+    *mount = r ? coop_rider_mount(r, NULL, NULL) : 0, mb = *mount ? coop_rd_ptr(coop_actor_comps(rider_actor) + 0x18) : 0;
     return mb && coop_rd(mb + 0x38, u, 2) && coop_rd(mb + 0x3a, b, 2) && *u != 0xffff && *b != 0xffff && coop_rd(mb + 0x40, L, 48);
 }
 static void held_bone_note(void) {   // (phase 0)
@@ -923,7 +908,7 @@ void coop_mount_phase0(Cpu *c) {
     held_bone_note();
     if (!off_ask) return;
     off_ask = 0;
-    uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
+    uint64_t link = coop_player_actor(), r = link ? coop_rider_of(link) : 0;
     if (!r) return;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_GET_OFF, r, 1, 1, 0);
     rt_log("coop: mount: this Link is put off its horse: another player's game runs it with that player on it");
@@ -953,10 +938,10 @@ static void ride_test(Cpu *c) {
     uint32_t fr = coop_sess_frame_no();
     if (at < 0 || tries >= 5 || frame_step_world_us() / 1e6 < at || fr - last < 60) return;
     last = fr;
-    uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, best = 0;
+    uint64_t link = coop_player_actor(), r = link ? coop_rider_of(link) : 0, best = 0;
     float lp[3], bd = 60.f;
     if (!r || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return;
-    if (mount_of_rider(r, NULL, NULL)) { tries = 5; return; }   // (it sits on something already)
+    if (coop_rider_mount(r, NULL, NULL)) { tries = 5; return; }   // (it sits on something already)
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->cell < 0 || e->life != EN_LIVE || strncmp(e->name, pre, strlen(pre))) continue;
@@ -980,7 +965,7 @@ static void ride_test(Cpu *c) {
     char nm[48];
     rt_log("coop: mount: test: this Link claims seat 0 of %s %llx (%s here, %.1f m off): the seat claim answered %llu, this Link %s it",
            coop_actor_name(best, nm, sizeof nm), (unsigned long long)best, copy ? "a copy" : "run", bd, (unsigned long long)(ok & 1),
-           mount_of_rider(r, NULL, NULL) == best ? "sits on" : "does not sit on");
+           coop_rider_mount(r, NULL, NULL) == best ? "sits on" : "does not sit on");
 }
 
 // ---- Pre-calc of a copy -------------------------------------------------------------------------------------------------
@@ -1001,9 +986,9 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     MCell *x = &mc[en_cell(cell)];
     MMount m;
     uint64_t want = 0;
-    uint64_t r = rider_of(actor);
+    uint64_t r = coop_rider_of(actor);
     uint32_t seat = 0, type = 0;
-    uint64_t on = r ? mount_of_rider(r, &seat, &type) : 0;
+    uint64_t on = r ? coop_rider_mount(r, &seat, &type) : 0;
     // (nothing stated yet, as after a change of owner: what it sits on is left as it is until its owner says)
     if (!show_read(x, &m, &want)) return x->seated_on && on == x->seated_on;
     uint32_t fr = coop_sess_frame_no();
@@ -1031,7 +1016,7 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
             uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_RIDE, r, (uint64_t)(uintptr_t)link, m.ride_type ? m.ride_type : 1, m.ride_seat);
             tl_ride_mine = 0;
             x->ride_tries++;
-            on = mount_of_rider(r, NULL, NULL);
+            on = coop_rider_mount(r, NULL, NULL);
             rt_log("coop: mount: the copy %llx is seated on %llx (type %u, seat %u) as its owner's rides: the ride answered %llu, it %s", (unsigned long long)actor,
                    (unsigned long long)want, m.ride_type, m.ride_seat, (unsigned long long)(ok & 1), on == want ? "sits" : "does not sit");
         }

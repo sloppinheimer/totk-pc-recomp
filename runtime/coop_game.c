@@ -447,6 +447,18 @@ uint64_t coop_link_actor_live(uint64_t link) {
     uint64_t a = coop_link_actor(link);
     return coop_actor_live(a) ? a : 0;
 }
+// An actor's Rider component (comps+0x410), and what a Rider sits on: its riding word +0x38 is 1 and its mount link
+// (+0x20) names an actor (research R20); seat (+0x3c) and type (+0x44) read when asked. 0 nothing.
+uint64_t coop_rider_of(uint64_t actor) { uint64_t k = coop_actor_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
+uint64_t coop_rider_mount(uint64_t rider, uint32_t *seat, uint32_t *type) {
+    int32_t on = 0;
+    if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
+    uint64_t a = coop_link_actor(rider + 0x20);
+    if (!a) return 0;
+    if (seat) coop_rd(rider + 0x3c, seat, 4);
+    if (type) coop_rd(rider + 0x44, type, 4);
+    return a;
+}
 
 // An actor's link reference: the object the game's ActorLinks point at ([ref+0x40] the actor, [ref+0x48] its id, which
 // is the u32 at actor+0x10). The actor keeps a pointer to it among its first 0x1000 bytes; found by its content.

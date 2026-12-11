@@ -136,10 +136,7 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 //   - a target that is no player (0xff): left as the copy's own.
 #define TGT_WAIT 3
 static uint64_t rec_target(uint64_t r) {   // the actor a record's target link names, 0 none
-    uint64_t ref = coop_rd_ptr(r + 0x40);
-    int32_t id = -1, rid = -2;
-    if (!ref || !coop_rd(r + 0x48, &id, 4) || id == -1 || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
+    return coop_link_actor(r + 0x38);
 }
 static uint64_t rec_proj(uint64_t r) {   // a record's projectile (its link at R+0x20)
     uint64_t pref = r ? coop_rd_ptr(r + 0x28) : 0;
@@ -622,10 +619,8 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
 // arrow it shoots, the fruit its EU's link holds then (the one its prepare woke) and bit 33, and the copy, at each shoot
 // it replays, what its own link holds. check.py pairs them.
 static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0, w = 0;
-    uint32_t id = ~0u, rid = 0;
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), a = eu ? coop_link_actor(eu + 0x15c0) : 0, w = 0;   // (its target link)
     *b33 = eu && coop_rd(eu + 0x4600, &w, 8) ? (int)(w >> 33 & 1) : -1;
-    if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (!a) return "-";
     return coop_actor_name(a, nm, n);
 }
@@ -684,9 +679,7 @@ static _Atomic uint8_t fr_used[64], fr_fly[64];   // (its own shot replayed on i
 static _Atomic uint32_t fr_n;
 static uint32_t fr_key[64]; static int32_t fr_idx[64]; static _Atomic uint8_t fr_say[64];   // (the arrow's record; 1 new to charge_rec, 2 watched by it: "An arrow's charge")
 static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
-    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0;
-    uint32_t id = ~0u, rid = 0;
-    if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), a = eu ? coop_link_actor(eu + 0x15c0) : 0;   // (its target link)
     if (a < 0x10000) return;
     en_held_add(a, actor);                               // fruit the object sync met first went out as this game's made one, and
                                                          // the owner's game showed a second beside its archer: build/rune2-1201/Lizalfos, 38046.26)

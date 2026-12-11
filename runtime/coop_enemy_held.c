@@ -107,10 +107,9 @@ static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, v
         uint32_t cnt = 0;
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || (strcmp(kn, "Block") && strcmp(kn, "CoreBlock")) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 64) continue;
         for (uint32_t i = 0; i < cnt; i++) {
-            uint64_t e = coop_rd_ptr(arr + 8ull * i), ref = e ? coop_rd_ptr(e + 0x30) : 0, blk = 0;
-            uint32_t id = ~0u, rid = 0;
-            if (!e || coop_rd_ptr(e) != MOD_MAIN_BASE + 0x366bb40 || !ref || !coop_rd(e + 0x38, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) continue;
-            if (!(blk = coop_rd_ptr(ref + 0x40)) || blk == a || !coop_actor_live(blk)) continue;
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), blk = 0;
+            if (!e || coop_rd_ptr(e) != MOD_MAIN_BASE + 0x366bb40) continue;
+            if (!(blk = coop_link_actor(e + 0x28)) || blk == a || !coop_actor_live(blk)) continue;   // (its link at +0x28)
             if (t) held_put(t, by, blk, a);
             if (each) each(blk, a);
         }

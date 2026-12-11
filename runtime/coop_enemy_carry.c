@@ -2,7 +2,7 @@
 //
 // A Yiga rider sits at the ControlStick of a built vehicle: its Rider component ([comps+0x410]) holds the ridable
 // (rider+0x28 a reference, its actor at +0x40, valid while rider+0x38 is 1 and the ids at rider+0x30 and ref+0x48 agree,
-// as coop_mount.c mount_of_rider reads it), and the vehicle is the parts glued to that ridable (ctn_part_edges, the
+// as coop_game.c coop_rider_mount reads it), and the vehicle is the parts glued to that ridable (ctn_part_edges, the
 // game's glue edges). To the object sync those parts are loose placed objects, each sent by whichever game moved it
 // last (coop_players.c props): in the tester's play of 2026-11-22 game 1 sent the fans and the wing while game 2 ran the
 // rider after a hand-over, and each game showed another vehicle.
@@ -71,7 +71,7 @@ static int synced_enemy(uint64_t a) {
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     return m && atomic_load_explicit(&m->state, memory_order_relaxed) != EM_FREE && coop_actor_gen_is(a, atomic_load_explicit(&m->gen, memory_order_relaxed));
 }
-// The actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider), and 0 for a mount the enemy sync takes as
+// The actor the enemy's Rider rides, 0 none (coop_game.c coop_rider_mount), and 0 for a mount the enemy sync takes as
 // its own enemy (a horse: coop_enemy.c kind_of, coop_mount.c), as lifted_by leaves out an enemy held. Such a mount's
 // copy is put at its owner's place by its own stream (coop_enemy_copy.c en_copy_precalc), and its copy rider sits on it
 // by its seat; driven here too, as its rider's one-part build, it had two writers. In night-moves' Bokoblin_D the four
@@ -81,13 +81,8 @@ static int synced_enemy(uint64_t a) {
 // stepped back in one frame (747 of game B's carried-group jumps over 0.3 m; the owner's offset stayed within 0.2 m
 // of the seat). Every carried group judged in the nine records re-judged with check.py's jump rule was such a horse.
 static uint64_t ridden_by(uint64_t enemy) {
-    uint64_t k = coop_actor_comps(enemy), rider = k ? coop_rd_ptr(k + 0x410) : 0;
-    int32_t on = 0;
-    uint32_t id = 0, rid = 0;
-    if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
-    uint64_t ref = coop_rd_ptr(rider + 0x28), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    if (!a || !coop_rd(rider + 0x30, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    if (synced_enemy(a)) return 0;
+    uint64_t a = coop_rider_mount(coop_rider_of(enemy), NULL, NULL);
+    if (!a || synced_enemy(a)) return 0;
     return a;
 }
 // What the enemy's Lifter holds, 0 none (PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
