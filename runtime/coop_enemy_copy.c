@@ -4672,12 +4672,6 @@ static void four_writes(uint64_t actor, EnCell *m) {
 //   is the Sleep action's Leave, which this game then never runs).
 // Pebblits alone wait for the ground to wake (a Gibdo's sleep asks it for its slope fit, its body dynamic); an Evermean's WasteTime and an Octorok's utility make a body static
 // too (the graphs), and their waking asks for no ground.
-static int body_type(uint64_t body) {   // 0 static, 1 keyframed, 2 dynamic, as main+0xae4300 reads it
-    uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
-    uint32_t rq = 0, rt = 0;
-    if (req && coop_rd(req + 0xd4, &rq, 4) && (rq & 4) && coop_rd(req + 0x80, &rt, 4)) return rt > 2 ? 2 : (int)rt;
-    return flags & 0x40 ? 0 : flags & 0x80 ? 1 : 2;
-}
 static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 - 1 : 2; }   // (its own type from before it was made static here; a static one dynamic: above)
 // ---- A rider on a moving enemy (the tester's fort Talus play on 0c71f55f: the lookout Bokoblins looked perched or
 // floating on the copy) [read: research enemy/gaps/R48-rider-support-body.md unless marked] ----------------------------
@@ -4698,7 +4692,6 @@ static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 
 // of a Link, the support held 0.3 s after its contact was last seen.
 // [guess: whether an enemy's controller runs the ground carry extension; the normal's sign (either taken)]
 #define RIDE_HOLD_NS 300000000ull
-static void quat_slerp(const float a[4], const float b[4], float t, float out[4]);
 static PlatMutex bc_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, PLAN.md A8)
 static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an actor's bodies, read again each second)
@@ -5111,7 +5104,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     float lp[3], lq[4];
     if (a && b && b->sup_on && enid_eq(a->sup_id, b->sup_id) && a->sup_k == b->sup_k) {
         for (int k = 0; k < 3; k++) lp[k] = a->sp[k] + (b->sp[k] - a->sp[k]) * (float)t;
-        quat_slerp(a->sq, b->sq, (float)t, lq);
+        coop_quat_nlerp(a->sq, b->sq, (float)t, lq);
     } else memcpy(lp, x->sp, 12), memcpy(lq, x->sq, 16);
     uint64_t A = 0;
     int pi = -1;
@@ -5162,7 +5155,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
 int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]) {
     (void)near;
     uint64_t b[64];
-    int n = bodies_cached(NULL, talus, b, 64), ok = n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && coop_body_pose(b[FORT_DECK], p, r);
+    int n = bodies_cached(NULL, talus, b, 64), ok = n > FORT_DECK && coop_body_type(b[FORT_DECK]) == 1 && coop_body_pose(b[FORT_DECK], p, r);
     static _Atomic int said;
     if (n && atomic_fetch_add(&said, 1) < 4)
         rt_log("coop: en: rider: the deck of %llx is its body %d of %d: %s", (unsigned long long)talus, FORT_DECK, n,
@@ -5170,12 +5163,11 @@ int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float
     return ok ? 1 : 0;
 }
 static void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }
-int coop_enemy_body_type(uint64_t body) { return body ? body_type(body) : -1; }   // (coop_players.c, a held board)
 // (the copy's game, a board held: its deck as drawn this frame, pe re, and as drawn last frame, pn rn: deck_now) 1 found
 int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]) {
     uint64_t b[64];
     int n = bodies_cached(NULL, talus, b, 64);
-    return n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
+    return n > FORT_DECK && coop_body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
 }   // (either role: its boards' frame)
 // ---- A take-over throws no one (PLAN.md "A Link flung off the fort Talus at a take-over", design (b); research R76) ---
 // A copy is put each frame, and its calc's own warp block (main+0x426c60, after its animation and ragdoll drive) warps
@@ -5230,7 +5222,7 @@ void en_take_warp_hook(Cpu *c) {
     }
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), mb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!ctl) return;
-    if (mb && body_type(mb) == 0) {   // ("A static body at a take-over")
+    if (mb && coop_body_type(mb) == 0) {   // ("A static body at a take-over")
         static _Atomic int said_s;
         char nm[48];
         if (atomic_fetch_add(&said_s, 1) < 60) rt_log("coop: en: take: %s %llx's warp skipped: its main body is static (%s, frame %u after its take-over, slot 0 %s)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since, ns ? cmd[0] : "-");
@@ -5343,7 +5335,7 @@ static void nc_publish(const int64_t *T, const int *have_t, uint64_t me) {   // 
         if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) {
             float t = (float)((double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns));
             for (int k = 0; k < 3; k++) p->pos[k] = a->s.pos[k] + (b->s.pos[k] - a->s.pos[k]) * t;
-            quat_slerp(a->s.quat, b->s.quat, t, p->quat);
+            coop_quat_nlerp(a->s.quat, b->s.quat, t, p->quat);
         } else {
             const EnState *st = a ? a : b;
             memcpy(p->pos, st->s.pos, 12), memcpy(p->quat, st->s.quat, 16);
@@ -6958,7 +6950,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change.
     if (m->show_verb) m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, brain_hold(c, actor, m, "a copy");
     noticed_hold(c, actor, m);
-    if (body && !m->body_static) m->body_type0 = (uint8_t)(body_type(body) + 1), coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
+    if (body && !m->body_static) m->body_type0 = (uint8_t)(coop_body_type(body) + 1), coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
     // What to show: phase 0 wrote it whole under the sequence.
     float pos[3], quat[4];
     static __thread EnSlot slot[EN_SLOT_N];
@@ -6983,7 +6975,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f) {
                     atomic_fetch_add_explicit(&m->n_off, 1, memory_order_relaxed);
                     // (something made it move again)
-                    if (body && body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);
+                    if (body && coop_body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);
                 }
             }
         }
@@ -7758,13 +7750,6 @@ static void st_say(void) {   // (once a second with the sent line: the wire's co
     took_was = took, refused_was = refused;
 }
 
-static void quat_slerp(const float a[4], const float b[4], float t, float out[4]) {
-    float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = d < 0 ? -1.f : 1.f, n = 0;
-    for (int i = 0; i < 4; i++) out[i] = a[i] * (1 - t) + s * b[i] * t, n += out[i] * out[i];
-    n = n > 1e-12f ? 1.f / sqrtf(n) : 0;   // (nlerp: the states are a frame or two apart)
-    if (n == 0) { memcpy(out, a, 16); return; }
-    for (int i = 0; i < 4; i++) out[i] *= n;
-}
 
 // Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
 // (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
@@ -8018,7 +8003,7 @@ void en_copy_phase0(Cpu *c) {
                         int rt = ci ? en_act_cct_rot(e->actor) : -1;
                         if (rt >= 0) ci |= (uint8_t)(0x40 | rt << 2);
                         uint64_t mb = ci ? coop_main_body(e->actor) : 0;
-                        if (mb && body_type(mb) == 0) ci |= 0x10;   // (made static by its own graph, a Pebblit asleep: "A static body at a take-over")
+                        if (mb && coop_body_type(mb) == 0) ci |= 0x10;   // (made static by its own graph, a Pebblit asleep: "A static body at a take-over")
                         if ((ci & 3) == 2 && rt > 0 && ci != s->cct) {   // (an owner's cling as its own game holds it, for the take-over's line in cct_place)
                             uint64_t k = cct_k(e->actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
                             float up[3] = {0, 0, 0}, rm[9] = {0};
@@ -8221,7 +8206,7 @@ void en_copy_phase0(Cpu *c) {
                 // calc entries; check.py read both as an update made twice in a frame)
                 if (have && m->own_have && m->own_g == g && now - m->own_ns <= 2 * SEC && d8 >= m->own_d8)
                     rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries, %u of the runs ours, %u entries in the reduced body, %u driven through the 0xc4 pause mask) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
-                           (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
+                           (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, coop_body_type(body), v, verb, f24, rv, rs);
                 m->own_d8 = d8, m->own_g = g, m->own_ns = now, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
             }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }
@@ -8309,7 +8294,7 @@ void en_copy_phase0(Cpu *c) {
             double h = (double)(b->s.ns - a->s.ns) / 1e9, t = (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns);
             double t2 = t * t, t3 = t2 * t, h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
             for (int k = 0; k < 3; k++) pos[k] = (float)(h00 * a->s.pos[k] + h10 * h * a->s.vel[k] + h01 * b->s.pos[k] + h11 * h * b->s.vel[k]);
-            quat_slerp(a->s.quat, b->s.quat, (float)t, quat);
+            coop_quat_nlerp(a->s.quat, b->s.quat, (float)t, quat);
             ahead = (double)(T[id] - a->s.ns) / 1e9;
         } else if (a) {   // no state after T: the newest is held, and the clips with it
             memcpy(pos, a->s.pos, 12), memcpy(quat, a->s.quat, 16);

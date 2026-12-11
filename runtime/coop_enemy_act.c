@@ -560,7 +560,7 @@ int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
     uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, d = k ? coop_rd_ptr(k + 0x20) : 0, body = cc ? coop_rd_ptr(cc + 0x150) : 0;
     if (!sm || !d || !body || !coop_rd(sm + 0x50, &out[0], 4) || !coop_rd(d + 0x20, &out[1], 4)) return 0;
-    out[2] = (uint32_t)coop_enemy_body_type(body);
+    out[2] = (uint32_t)coop_body_type(body);
     return 1;
 }
 // The owner's state is EnState.cct: bits 0 and 1 the move state, 0x80 stated, and its rotate type in bits 2 and 3 with

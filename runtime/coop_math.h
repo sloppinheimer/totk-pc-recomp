@@ -34,6 +34,15 @@ static inline void coop_rot_of_quat(const float q[4], float r[9]) {
 }
 
 // The turn from rotation rb to ra, as an axis times its angle (0 under 1e-4 rad).
+// a and b blended by t, along the shorter way, normalised (a plain lerp: the two are a frame or two apart); a if the
+// blend is zero
+static inline void coop_quat_nlerp(const float a[4], const float b[4], float t, float out[4]) {
+    float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = d < 0 ? -1.f : 1.f, n = 0;
+    for (int i = 0; i < 4; i++) out[i] = a[i] * (1 - t) + s * b[i] * t, n += out[i] * out[i];
+    n = n > 1e-12f ? 1.f / sqrtf(n) : 0;
+    if (n == 0) { memcpy(out, a, 16); return; }
+    for (int i = 0; i < 4; i++) out[i] *= n;
+}
 static inline void coop_rot_delta(const float *ra, const float *rb, float w[3]) {
     float d[9];
     for (int i = 0; i < 3; i++)

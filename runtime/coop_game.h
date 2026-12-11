@@ -150,6 +150,7 @@ uint64_t coop_att_comp(uint64_t a);
 int coop_att_on_item(uint64_t a);
 int coop_att_state(uint64_t a);
 uint64_t coop_link_lifts(void);
+int coop_body_type(uint64_t body);   // a physics body's motion type, 0 static, 1 keyframed, 2 dynamic; -1 no body
 
 #ifdef __cplusplus
 }

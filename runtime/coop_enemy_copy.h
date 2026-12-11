@@ -84,7 +84,6 @@ uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb);
 uint64_t en_touch_body(uint64_t now);
 int en_rider_platform(const En *p, Enid *pid);
 int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);
-int coop_enemy_body_type(uint64_t body);
 int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]);
 int en_horse_stop_hook(Cpu *c);
 int en_horse_model_hook(Cpu *c);

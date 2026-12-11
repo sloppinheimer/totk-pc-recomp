@@ -1955,7 +1955,7 @@ static void fix_held_release(Cpu *c) {
     for (int k = 0; k < FIX_N * 2; k++) {
         if (!fix_held[k].kf || prop_tick - fix_held[k].last <= 2) continue;
         char nm[48];
-        int ok = fix_board_ok(fix_held[k].board, fix_held[k].name), ty = ok ? coop_enemy_body_type(fix_held[k].body) : -1;
+        int ok = fix_board_ok(fix_held[k].board, fix_held[k].name), ty = ok ? coop_body_type(fix_held[k].body) : -1;
         static int said;
         if (ok && ty == 1) {
             coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, fix_held[k].body, (uint64_t)(fix_held[k].kf - 1), 0, 0);
@@ -2014,7 +2014,7 @@ static void fix_receive(Cpu *c) {
                     int hk = -1;
                     for (int k = 0; k < FIX_N * 2 && hk < 0; k++) if (fix_held[k].board == b) hk = k;
                     rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f; its body's type %d, %s", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2],
-                           coop_enemy_body_type(bd0), hk >= 0 && fix_held[hk].kf ? "made keyframed here" : "not made keyframed here");
+                           coop_body_type(bd0), hk >= 0 && fix_held[hk].kf ? "made keyframed here" : "not made keyframed here");
                 }
             }
             set_driven(b);
@@ -2029,7 +2029,7 @@ static void fix_receive(Cpu *c) {
             fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slot_net_id(slot_at(i)), fix_held[h].last = prop_tick;
             if (deck == 1) {   // (keyframed while held: above; again whenever its body is found not keyframed)
                 uint64_t bd = coop_main_body(b);
-                int ty = coop_enemy_body_type(bd);
+                int ty = coop_body_type(bd);
                 if (ty == 0 || ty == 2) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, bd, 1, 0, 0);
                     if (!fix_held[h].kf || fix_held[h].body != bd) fix_held[h].kf = ty + 1;   // (its own type, put back once it is not held: the first one found)
@@ -2704,7 +2704,7 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
            atomic_load(&n_fuse_far), atomic_load(&n_fuse_missing));
 }
 static int props_stays_moved(uint64_t a, const char *nm) {
-    return coop_enemy_body_type(coop_main_body(a)) == 2 && !put_item(nm) && !tree_whole(nm);
+    return coop_body_type(coop_main_body(a)) == 2 && !put_item(nm) && !tree_whole(nm);
 }
 static void undrive(uint64_t a) {
     for (int i = 0; i < 64; i++) if (driven[i].actor == a) driven[i].until = prop_tick - 1;

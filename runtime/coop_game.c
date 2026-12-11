@@ -695,3 +695,13 @@ uint64_t coop_link_lifts(void) {   // what this Link's hands lift or hold, 0 non
     if (!ref || !coop_rd(lifter + 0xe0, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
+
+// A physics body's motion type: 0 static, 1 keyframed, 2 dynamic, as main+0xae4300 reads it (a type change asked and
+// not yet run counts); -1: no body.
+int coop_body_type(uint64_t body) {
+    if (!body) return -1;
+    uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
+    uint32_t rq = 0, rt = 0;
+    if (req && coop_rd(req + 0xd4, &rq, 4) && (rq & 4) && coop_rd(req + 0x80, &rt, 4)) return rt > 2 ? 2 : (int)rt;
+    return flags & 0x40 ? 0 : flags & 0x80 ? 1 : 2;
+}
