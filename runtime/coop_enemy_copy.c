@@ -1939,6 +1939,48 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: buried: %llx is a copy no longer: put back what was off on it as its owner's (%x: 1 Tgt, 2 Tg, 4 lock-on)", (unsigned long long)actor, set);
 }
+// ---- A vanish left entered (the tester's play of 2026-12-18, 00:21, marks 4 to 8) ------------------------------------
+// A Yiga's vanish in smoke (Assassin_Common.common.warpcore, the Blademaster's and the footsoldier's warps) runs the
+// node class of Common.prepareappearance.module. Its Enter (main+0xcab540, vtable slot +0xc8) takes the enemy out of
+// reach: every body in no-hit reason 0 (main+0xcabb28 -> main+0x3cc9b4([comps+0x258], 0, 1, 1)); by a parameter (by
+// what it does, HitOnlyGround, which the warpcore sets) each body of its physics unit saved in the node and put on
+// collision layer 0x59 (main+0x8a3bec); its lock-on invalid (the AttentionSender [comps+0x130], bit 0 of +0x20, its
+// clients let go); by parameters its perception off, its model hidden, its gauge off. Its Leave (main+0xd0dee8, slot
+// +0xd8) puts each back, the bodies' layers from what the Enter saved, and then calls the base Leave (slot +0x120,
+// main+0x21f4e24, which returns at once) [read: the decompiles; facts/enemies.md 12.6].
+// A copy runs no node, so nothing of this happens to a copy; but a game that gives the enemy away while its own AI is
+// inside the vanish never runs the Leave: the tester's game 1 gave a Yiga footsoldier away 2.4 s into its vanish (its
+// DoronDisappear, no DoronAppear), and its copy there showed again by its owner's looks but could not be struck,
+// touched or locked onto for the rest of the fight while the owner's game locked onto it. So the node is noted at its
+// tick (main+0x1920, by the class's Leave in its vtable), and once this game has given the enemy away (or its actor's
+// warm-up ended), the copy's first pre-calc ends a vanish still entered, by bit 0 of its lock-on that the Enter set and
+// the Leave clears, with the node's own Leave. The node lives in the actor's AI, which a copy keeps; it is checked to be
+// of the class and of this actor first. Should this game take the enemy over inside that node again, its AI's own
+// Leave runs once more, which puts back the same saved layers and finds the rest put back.
+#define PA_LEAVE 0xd0dee8
+void en_pa_tick(uint64_t node) {   // (the node tick's entry, any thread; hot: the class is told by one vtable slot)
+    uint64_t vt = node > 0x10000 ? coop_rd_ptr(node) : 0;
+    if (!vt || coop_rd_ptr(vt + 0xd8) != MOD_MAIN_BASE + PA_LEAVE) return;
+    uint64_t a = coop_node_actor(node);
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (m) __atomic_store_n(&m->pa_node, node, __ATOMIC_RELAXED);
+}
+static void pa_leave(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!m->pa_seed) return;
+    m->pa_seed = 0;
+    uint64_t node = __atomic_exchange_n(&m->pa_node, 0, __ATOMIC_RELAXED), vt = node ? coop_rd_ptr(node) : 0, at = coop_attention_comp(actor);
+    uint32_t w = 0;
+    if (!vt || coop_rd_ptr(vt + 0xd8) != MOD_MAIN_BASE + PA_LEAVE || coop_node_actor(node) != actor) return;
+    if (!at || !coop_rd(at + 0x20, &w, 4) || !(w & 1)) return;   // (left already: its lock-on is valid)
+    coop_guest_call(c, MOD_MAIN_BASE + PA_LEAVE, node, 0, 0, 0);
+    uint32_t w2 = 0;
+    coop_rd(at + 0x20, &w2, 4);
+    static _Atomic int said;
+    char an[48];
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: vanish: the copy %s %llx was given away inside its own AI's vanish (node %llx): its Leave run here, so it can be struck and locked onto again (lock-on word %x -> %x)",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)node, w, w2);
+}
 // ---- A captain's device (research enemy/gaps R62 Constructs 3) ---------------------------------------------------------
 // A captain construct switches the Zonai device fused to its weapon (a flamethrower, a fan) by its nodes
 // OneShotSendMessageSpecialPartsControlOn/Off, which post the device's on and off messages (0x6b510000 / 0x6b510001)
@@ -5963,6 +6005,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
             atomic_store(&m->warm, 1);
             m->bur_seed = m->gauge_seed = 1;   // (it thought until now, as a copy's actor too: "A buried enemy", "A hidden life gauge")
+            m->pa_seed = 1;   // ("A vanish left entered")
         } else off = 0;
     }
     tl_off_actor = off ? actor : 0;
@@ -6298,6 +6341,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); boss_gear_write(c, actor, m, an); { en_flock_write(c, actor, en_cell(m)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         en_hsm_copy(actor, m);   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
+        pa_leave(c, actor, m);     // (a vanish this game's own AI left entered: "A vanish left entered")
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
         gauge_apply(actor, m, 0);  // ("A hidden life gauge")
         shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
@@ -8050,6 +8094,7 @@ void en_copy_cell_fresh(EnCell *m) {
     // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
     // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
     m->show_ntc = m->ntc_done = 0;
+    m->pa_node = 0, m->pa_seed = 0;   // ("A vanish left entered": the node noted was of the earlier actor)
     m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
     m->show_bhave = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
     m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
@@ -8091,6 +8136,8 @@ void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     if (gave) gm->ai_bit = (atomic_load(&gm->ai_vis) & 0x81) == 0x80;   // (its own AI had it hidden)
     gm->gauge_seed = gave;   // ("A hidden life gauge")
     gm->show_bur = 0, gm->bur_seed = gave;   // ("A buried enemy")
+    // ("A vanish left entered": kept through a rest, whose next change of owner names no giver, until a copy's pre-calc takes it)
+    gm->pa_seed = mine ? 0 : (uint8_t)(gm->pa_seed | gave);
     // ("The old owner's ease": its own again, an ease armed when another game took it and not yet run, or still under
     // way, is dropped, or the next time it turns copy it glides from a stale offset; given up, its place is eased onto
     // the new owner's stream)

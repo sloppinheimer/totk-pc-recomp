@@ -69,6 +69,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0xd3c800) { en_swarm_pick_seen(c); }   // (test: its picks while this Link is held, gate D's log; the pick runs)
     if (off == 0xabf024) { if (en_view_calc(c)) return 1; }   // (QueryUserPerceptionIsInsideSphere's calc: any player's camera, coop_enemy_view.c)
     if (off == 0xf58014 || off == 0xf6f240) { en_nohit_calc(c->x[0], off == 0xf6f240); }   // (ForceNoHit's and perception's node calcs: stated to copies, coop_enemy_copy.c; the calc runs)
+    if (off == 0x1920) { en_pa_tick(c->x[0]); }   // (a prepare-appearance node ticked: noted for its enemy, coop_enemy_copy.c "A vanish left entered"; the tick runs)
     if (off == 0x2545e18) { en_ai_hide_calc(c->x[0]); }   // (OneShotModelSetVisible's calc: an ActionSeq's too, coop_enemy_copy.c "The AI's hide"; the calc runs)
     if (off == 0x2b4f008) { return en_hitfx_hook(c); }   // (a reaction request: a blow's spark and sound, coop_enemy_hitfx.c)
     if (off == 0x25f0c1c) { return en_appear_hook(c); }   // (an ambush's appear place: never on another player's stand-in, coop_enemy_act.c)
