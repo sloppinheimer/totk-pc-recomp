@@ -525,6 +525,15 @@ C17. Corrects contraption-sync.md, which had the DeviceSwitch request switch a g
   0x6b510000 (on) and 0x6b510001 (off), each changing the latch only from the other state; the same message again
   changes nothing. They go through the node's event byte (node +0x40 bit 0 on, bit 1 off), handled by
   main+0x245c114, which also takes 0x6b510001..3.
+- The handler (main+0x245c114, x0 the node): it drops the message when [D+0x5ac] bit 0 is set, node +0x98 bit 0 is clear,
+  or the device's component [comps+0x480] answers main+0x9fb7fc(component, 7) true (that component's meaning is not read;
+  otherwise main+0x9fb7cc sets bit 54 of its +0x20). With +0x98 bit 1 clear, on ORs node +0x40 bit 0, off ORs bit 1 and
+  clears +0x9a bit 5 and +0x9c bit 4; with bit 1 set it takes 0x2ca80000 (+0x9a bit 4), 0x2ca80002 (death kind 8 for a
+  +0x74 of 0x18, else +0x9a bit 4 and a blackboard bool) and 0x6b510003 (+0x9c bit 7) instead. [read 2026-12-18]
+- A captain construct's fused device on its copy did not follow the message in the enemy tour of 2026-12-18: 30 tries
+  from the copy enemy's queue to [D+0x10] in two games, none followed by the device's change, its gates above clear in
+  each logged try (the +0x480 one not logged). Why: **open**. The copy's switch now also makes the handler's own writes
+  (coop_ctn.c coop_ctn_dev_switch_from); not yet seen in a run.
 - The off trigger is tested before every on trigger, so a set-off that reaches the node cannot fail inside it.
 - Send: main+0x2b76c34(queue = actor +0x378, {word 0 = [actor+0x380], id, 0}, 0). Measured: sent together at actor
   phase 0 (GameDataMgr::calc), a build's set-offs switched it off and it stayed off in 3 of 3 runs; sent from a thread

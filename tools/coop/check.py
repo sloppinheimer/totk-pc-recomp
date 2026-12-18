@@ -509,10 +509,33 @@ def contact_lines(lines):
             shot = not body and dist(ap, wp) > HAND_M
         b = CONTACT_B92.search(l)
         c = dict(key=m.group(1), att=att, aid=int(m.group(11)), what=w, shot=shot, t0=prev, t1=None,
-                 b92=int(b.group(1)) if b else None)
+                 b92=int(b.group(1)) if b else None, holder=holder)
         out.append(c)
         open_.append(c)
     return out
+
+
+DEVON = re.compile(r'coop: en: device: \S+ ([0-9a-f]{16}) \(run here\): its device (on|off|none)')
+
+
+def devon_lines(lines):
+    """when a captain construct this game ran switched the Zonai device fused to its weapon (coop_enemy_copy.c, the owner's
+    "its device" lines, 60 a run): {enemy key: [(t, 1 on, 0 off or none)]}, each placed at the stamp of the "en: pos:" line
+    before it (the log lines carry no time). A line is written when the state changes, and at a take-over (the state the
+    new owner found)"""
+    out, prev = defaultdict(list), None
+    for l in lines:
+        m = POS_STAMP.search(l)
+        if m:
+            prev = int(m.group(1)) / 1e9
+            continue
+        m = DEVON.search(l)
+        if m and prev is not None:
+            out[m.group(1)].append((prev, 1 if m.group(2) == 'on' else 0))
+    return out
+
+
+DEVON_LAG_S = 1.0   # (a copy's device may stay on this long after its owner's went off: the state's send, its try every 15 frames)
 
 
 def dist(a, b):
@@ -6607,6 +6630,7 @@ def main():
     print(f'  judged {len(judged)} of {len(cand)} enemies (lag, place error at that lag and stutter measured, of those whose copy had '
           f'frames paired with its owner\'s; at least {JUDGED_SHARE * 100:.0f} % asked){": under it" if floor_short else ""}')
     contacts = [contact_lines(log_lines(d)) for d in args]
+    devon = [devon_lines(log_lines(d)) for d in args]
     listed = [{} for _ in (0, 1)]   # (when each game's seconds' lines first list each enemy: its actor's appearance there)
     eq_held = [defaultdict(list) for _ in (0, 1)]   # (per enemy: (second, what each equipment slot holds) from those lines)
     for g, S in enumerate((SA, SB)):
@@ -6670,7 +6694,7 @@ def main():
     LOOP_STATE['q_noact'] = [max([s.get('q_noact', 0) for s in S] or [0]) for S in (SA, SB)]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
-                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by, devon)
     steps_judged(args, EA, EB, ser, names, fail, (SA, SB))   # (a move tour's each performed step: its effects and voices on its copy)
     wakes_judged(SA, SB, fail)   # (an enemy that wakes on its owner wakes on its copy: a Pebblit's sleep)
     sleeps_judged(SA, SB, fail)   # (and wakes on its owner at all)
@@ -7941,7 +7965,7 @@ GIVE_S = 0.15
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
-                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {}), cnd_by=({}, {})):
+                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {}), cnd_by=({}, {}), devon=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -8380,6 +8404,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # same game's contact line nearest in time says what struck (contact_lines).
     phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
     elem_on, elem_off, elem_unj = 0, [], 0   # (element touches: a copy's fire, ice or electric touch on a Link, judged by its owner's Condition bits)
+    dev_on, dev_off, dev_unj = 0, [], 0   # (and those of a device in its hand, judged by its owner's device)
 
     lifts_known = all(any(r[7] is not None for rows in ser[gg].values() for r in rows[:1]) for gg in (0, 1))
     def thrower_of(e, c):
@@ -8465,6 +8490,28 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # by its owner's bits for that element in that second or the next to it (the record's "cnd", since
             # 2026-11-21): a touch while the owner had them off in all three is one its owner never made. Unjudged
             # with no "cnd" (older records, or an enemy without Condition slots))
+            # (a touch by a Zonai device the enemy holds, a captain construct's flamethrower fused to its weapon: the
+            # device's own flame, which no Condition slot arms. The tour of 2026-12-18 at the Chuchu place: a Dark
+            # captain's flamethrower burned B's Link four times, its contact naming SpObj_FlameThrower_A_01 held by it, while no
+            # burn condition of the captain was ever logged in either game; B's own captain burned it so too when B ran it. Judged
+            # by its owner's device (coop_enemy_copy.c "A captain's device", the owner's "its device" lines): on at the touch
+            # or within DEVON_LAG_S before it. The record's "held" (since 2026-12-18) says the striking object was in the
+            # enemy's hand; an older record's log contact line, a SpObj_ held by something, says it for the 60 lines it has.
+            # A held thing of an enemy that has no device lines, a weapon, is judged by the Condition bits below as before)
+            held = e.get('held')
+            if held is None and c and c.get('holder') not in (None, 'nothing'):
+                held = 1 if c['what'].startswith('SpObj_') else None
+            tl = devon[ow].get(e['by'][1:], []) if held else []
+            if e.get('ty') in (10, 11, 12) and tl:
+                st = [x for x in tl if x[0] <= e['t']]
+                before = [x for x in st if x[0] <= e['t'] - DEVON_LAG_S]   # (its state DEVON_LAG_S before the touch, and every change since)
+                if not st:
+                    dev_unj += 1   # (before its owner's first line: its state then not known)
+                elif (before and before[-1][1]) or any(x[1] for x in st if x[0] > e['t'] - DEVON_LAG_S):
+                    dev_on += 1
+                else:
+                    dev_off.append((g, e, ow, e['t'] - st[-1][0]))
+                continue
             if e.get('ty') in (10, 11, 12):
                 bit, ts = {10: 1, 11: 2, 12: 4}[e['ty']], int(e['t'])
                 vals = [v for v in (cnd_by[ow].get((e['by'], t)) for t in (ts - 1, ts, ts + 1)) if v]
@@ -8500,6 +8547,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
               f"its owner ({'AB'[ow]}) had that element's Condition bit off")
     if elem_off:
         fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner had that element\'s Condition bit off')
+    if dev_on or dev_off or dev_unj:
+        print(f"  element touches of a device in a copy's hand on a Link (a captain's fused flamethrower): {dev_on} while its owner's "
+              f"device was on (or within {DEVON_LAG_S} s before), {len(dev_off)} while it was off, {dev_unj} not judged (no owner's device line)")
+    for g, e, ow, since in dev_off[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, type {e['ty']}; "
+              f"its owner's ({'AB'[ow]}) device off {since:.1f} s before")
+    if dev_off:
+        fail.append(f"{len(dev_off)} element touches of a device in a copy's hand on a Link while its owner's device was off")
     for g, e, ow, late in stood_out[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]}): "

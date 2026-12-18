@@ -31,7 +31,8 @@ typedef struct {
     float pos[3], q[4];               // world position, rotation as a quaternion x y z w
     char att[COOP_FUSE_NAME];         // a weapon or shield: the actor name of what is fused to it ("" nothing)
     int32_t life, att_life;           // a weapon or shield: its life, and with att the material's, as the owner's have them (0 not known)
-    int32_t ex;                       // ... its modifier: its type << 24 | its value (0 none; coop_objects.c weapon_ex)
+    int32_t ex;                       // ... its modifier: its type << 24 | its value (0 none; coop_objects.c weapon_ex);
+                                      // a made object's destroy notice: 0x100 | the kind its death was stored with (0 not known)
 } CoopObj;
 #define COOP_OBJ_AUTOBUILT 1
 #define COOP_OBJ_LOCAL 2

@@ -433,6 +433,15 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   [read] research: zonai/sync-v4/delete-reasons section 3. Each kind has a record (procedure, delay) per actor class.
 - The kind asked is rewritten before it is stored (15 to 16; 16 to 9, 10 or 11; several to 20 when D+0x2c bits 5
   and 9 are set) [read] contraption-game-facts 32. A replay of a death must use the stored kind.
+- The rewrite (main+0x1b4c45c(D, &kind)) of 16: Burned (9) when any condition slot has its burn state bit, Frozen (10)
+  its frozen bit, Electrified (11) its bit 6; else by three blackboard bools (hashes 0x9fa70336, 0xf8e62d09, 0x1d8ac1ce)
+  or the actor's element (burning, frozen, electrified) where the life component's +0x23c bits 0 to 2 allow; each only
+  when the actor's class has a record for that kind (main+0x1b4f6c0). The stored word is D+0x20: bit 0 set once stored,
+  the kind in bits 4 to 8, the second cause in bits 9 to 13, the flag in bit 14 (main+0x1b4fc08). A death whose record
+  deletes inside the request returns before both the rewrite and the store. [read 2026-12-18]
+- A white Chuchu jelly (Item_Enemy_17) that fire killed dropped a red one (Item_Enemy_15) and made no ice field; its
+  copy, taken by its life in the other game, burst into its ExpandChuchuJellyIceField (the tour of 2026-12-18, three
+  times) [seen]. That the first was stored as Burned and the second as LifeDepleted is [inferred] from the rewrite.
 - D+0x2c holds switches: bit 0 no drops, bit 1 no kill flag, bit 7 refuses the request [read] research:
   enemy/verify/06. More on enemy deaths: [enemies.md](enemies.md).
 - Every death ends in a delete with reason 0: inside the request when the record's procedure is 2 (delete) or 3

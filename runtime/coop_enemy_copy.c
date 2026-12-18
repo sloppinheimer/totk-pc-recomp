@@ -2046,7 +2046,9 @@ static void pa_leave(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   //
 // attachment link [D+0x10]; sent as the builds' devices are (from the device's queue to [D+0x380], another word: 0x3b7
 // against 0x15b8 for one flamethrower [seen]) none took. ON by default: in the repro
 // at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
-// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none.
+// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none
+// for 600 frames. In the tour of 2026-12-18 no try took in either game, so the switch also makes the message
+// handler's own writes on the device's node (coop_ctn.c coop_ctn_dev_switch_from).
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
     uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
     uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
@@ -2153,6 +2155,10 @@ static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     uint64_t d = slot0_device(actor);
     uint32_t fr = coop_sess_frame_no();
     if (want != m->devon_want) m->devon_want = want, m->devon_tries = 0;
+    // (tries spent long ago start again: the tries are kept while this game runs the enemy and its pre-calc does not come
+    // here, so a game that becomes the copy again under the same stated state went on from them. The tour of 2026-12-18:
+    // game A's copy of the Dark captain resumed at its sixth try, its last, after its own turn as the owner)
+    if (m->devon_tries >= 6 && fr - m->devon_frame >= 600) m->devon_tries = 0;
     if (d && coop_ctn_dev_on(d) == (want & 1) && m->devon_tries && m->devon_tries <= 6) {   // (it took: said once)
         static _Atomic int said_ok;
         if (atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);

@@ -397,7 +397,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; uint16_t no; float v[9]; } CheckEv;   // idx, no, v: a shot sample's record index, its shot's number (0 not stated), and its projectile's place, aim point and body velocity ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty, held; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; uint16_t no; float v[9]; } CheckEv;   // idx, no, v: a shot sample's record index, its shot's number (0 not stated), and its projectile's place, aim point and body velocity ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static CheckEv evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static CheckEv *ev_take(void) {
@@ -697,8 +697,10 @@ void coop_check_hits(uint64_t dc) {
         e->kind = 'h', e->key[0] = 0, e->cls = 0, e->aid = 0, e->b92 = 0xff, e->ty = 0xff;
         memcpy(e->key, nid, sizeof nid);
         coop_rd(en + 0x92, &e->b92, 1), coop_rd(en + 0x90, &e->ty, 1);
-        // (a blow whose striking object is a thing, not a body, and not in the striker's hand)
-        e->shot = w && !w_body && !coop_enemy_in_hand(w, by);
+        // (a blow whose striking object is a thing, not a body, and not in the striker's hand; "held" the same thing in its
+        // hand, as a captain's fused flamethrower: check.py judges its fire touch by its owner's device, not its Condition)
+        int in_hand = w && !w_body && coop_enemy_in_hand(w, by);
+        e->shot = w && !w_body && !in_hand, e->held = (uint8_t)in_hand;
         memcpy(e->a, vid, sizeof vid), memcpy(e->b, bid, sizeof bid);
         coop_rd(en + 0x0b, &e->cls, 1), coop_rd(en + 0x38, &e->aid, 4);
         atomic_store_explicit(&e->ready, 1, memory_order_release);
@@ -715,7 +717,7 @@ static void ev_flush(FILE *f) {
             continue;                      // (a hole: its event was lost, ev_lost counts it; not waited on for good)
         }
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
-        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
+        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u,\"held\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty, e->held);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't' || e->kind == 'q') {   // ("ev": a held one's event generation, 0 not written)
             fputs(",\"key\":", f), put_str(f, e->key);
