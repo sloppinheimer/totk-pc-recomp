@@ -6387,10 +6387,48 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         k = bisect.bisect_left(ts, t)
         return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
 
+    def fx_near_of(d):
+        """the game's attack effects shown about each stand-in, from its sync audit's seconds (logs/audit.jsonl "fx_near",
+        coop_objects.c attack_fx_scan: a PlayerShockWave or PlayerAttackGrave seen awake by its pool, whoever made the
+        pool): [(t, the stand-in's player, name, place)]"""
+        out = []
+        path = logf(d, 'audit.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if '"fx_near":[{' not in line:
+                        continue
+                    try:
+                        q = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    for x in q.get('fx_near') or ():
+                        if isinstance(x, dict) and x.get('p') and 't' in x:
+                            out.append((x['t'], x.get('owner'), x.get('name'), x['p']))
+        return out
+    fxn, fxn_used = [None, None], [set(), set()]
     for g in (0, 1):   # (a stand-in's shot of a pooled thing, and nothing of it seen there)
         for r in unshown[g]:
             if r['n'] not in seen_at[0] | seen_at[1] or (last_s[g] is not None and r['t'] + USE_SHOWN_S > last_s[g]):
                 continue
+            # (shown by the audit's look when the census has no line of its pool actor: a stand-in made again at a put
+            # has its pool made where the old one stood, out of the census' reach (CENSUS_M from a Link), and its wakes
+            # are never noted. build/survey-2026-12-18/Giant_Bone: game B's stand-in of player 1 made again at 12565.86
+            # with p0 at the start spot, about 1.1 km off; its four waves (12607.13 to 12611.88) answered 1 and stood in
+            # B's audit "fx_near" for player 1 at 12607.147, 12608.597, 12610.313 and 12611.902, at their places, while
+            # its pool actor had no census line at all. Same name, that stand-in's player, within USE_SHOWN_S and
+            # USE_PAIR_M; one sighting a shot, the nearest in time not yet taken: two shots 0.6 s apart are not both
+            # shown by one wave, the review of dfb64c17)
+            mp = re.match(r'shooter:L(\d+)$', r.get('by', ''))
+            if mp and r.get('p') is not None:
+                if fxn[g] is None:
+                    fxn[g] = fx_near_of(args[g])
+                    fxn_used[g] = set()
+                j = min((j for j, (t, o, n, p) in enumerate(fxn[g]) if j not in fxn_used[g] and n == r['n'] and o == int(mp.group(1)) and
+                         -0.3 <= t - r['t'] <= USE_SHOWN_S and dist(p, r['p']) <= USE_PAIR_M), key=lambda j: abs(fxn[g][j][0] - r['t']), default=None)
+                if j is not None:
+                    fxn_used[g].add(j)
+                    continue
             fail.append(f"uses: {r['n']} shot by the stand-in {r.get('by', '')[8:]} in game {game_names[g]} at {r['t']:.2f} and not seen there: no wake, make or sleep of it within {USE_PAIR_M:.0f} m")
             print(f"  {fail[-1][6:]}")
     used = [set(), set()]

@@ -6582,6 +6582,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
         if (st == EM_OWNED && m->tex_keep) tex_step(c, actor, m, 0);   // (the ground's texture on a Talus taken over)
         else atomic_store(&m->two_choice, 0);   // (a choice is the owner's only, and none is kept past a change of role)
+        if (st == EM_OWNED) en_shot_owned_precalc(c, actor, m);   // (its old owner's prepare at a hand-over: coop_enemy_shot.c)
         en_hit_precalc(c, actor, m, 0);
         return;
     }
