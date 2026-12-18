@@ -26,7 +26,75 @@ runs; much of it was only built and read.
 
 ## What the tester noticed is broken
 
-*(Empty. Filled from the tester's next play, in their words. Something goes here only when a player would notice it.)*
+*(In the tester's words. Something goes here only when a player would notice it.)*
+
+1. "One rock blew up, the other didn't" (2026-12-17, follow mode on one PC; marked with Home, the session kept in
+   build/sessions/20261217-234723, marks 1 and 2 at 23:50:42 and 23:50:44). A rock broken in one game stayed whole in
+   the other. Read from the session: both Links shot a bomb arrow (one pad); game 1's blast broke a placed `WallCrack`
+   (a bombable cave wall, 5 m from the Links; its drop of two rock pieces is logged) and game 1 never told the break
+   (no "destroyed here" line). Game 2 showed the blast only as a copy, which breaks nothing. Suspected, not proven:
+   `coop_destroys.c` destroy_watch drops a scan where more than 4 things go at once as "an area going away", and a
+   bomb's blast is such a scan. `WallCrack` is also missing from `coop_obj_breakable`.
+2. "When you knock down the skeleton bokoblins ... and they break apart, for one player, the horn is floating"
+   (2026-12-18, follow mode; the Home press reached neither log). The tester assumes every horned skeleton does it.
+   In the logs: each skeleton's head (`Enemy_Bokoblin_Bone_Junior_Head`) drops a horn (`Item_Enemy_77`) about 2.2 s
+   after its death, made in the game that ran it and shown in the other as a copy. The tester: game 2 floated it.
+   Game 2's log shows the copy of only one of game 1's three horns (object 9, a plain Bokoblin's), none of the two its
+   skeleton heads dropped (objects 14 and 15); its own three horns are its own made objects. So the floating one is
+   not yet tied to a log line.
+3. "The bones are also flicker-y/glitchy as they roll around on the floor" (2026-12-18, the same skeleton
+   Bokoblins). The collapsed skeleton's bones, rolling on the ground, flicker or jump. Which game is not known yet.
+4. "Knocked the head off of one and only one player saw it" (2026-12-18 00:05:52 and 00:05:54, marks 1 and 2 of the
+   follow session started 23:5x on 2026-12-17; kept in build/sessions once the games close). Game 1 ran the skeleton
+   (`Enemy_Bokoblin_Bone_Junior_AllDay`) and its pictures show the skull on the ground beside the Links. Game 2's log
+   has its own head woken as the copy (`coop_enemy_copy.c` stal_head_follow) 9 s before the marks, and at the marks
+   that copy stands where game 1's head is (-225.86 -376.24 1184.89, within 3 mm). Yet game 2's pictures show no
+   skull there (its camera looked nearly straight down at the Links, about 3.6 m from the skull). Read so far: the copy
+   head is in place but apparently not drawn. Not read yet: what hides a woken head's model.
+6. "The player arrow trails not syncing across the 2 windows" (2026-12-18). The other player's arrows fly without
+   their trail. Both games make copies of the other's arrows (the "copy of arrow N was asleep: woken" lines), but
+   neither log has a single "arrow trail" line: `coop_objects.c` arrow_trail never reported a trail made this session.
+   Its one silent path is a copy whose flight object is not found (`n_trail_noobj`, never logged). Earlier work
+   (the tag `archive/claude/coop-arrow-tail-wip`, "Parked, not working") made the effect on a copy and found it alive
+   but not drawn: its effect entry differs from a shot arrow's in two flag words (facts/player.md, "Trail"), and what
+   sets them is not read.
+7. "Follow mode doesn't copy ZL presses" (2026-12-18). By design so far: `input.c` takes ZL out of the follower's pad
+   while it follows (`coop_follow_shields`), because game 2's own lock-on pointed its camera at a target of its own and
+   the follow then swept it back (follow-mode.md, "Hits"). So game 2's Link never raised its shield, strafed or
+   side-hopped with ZL. Changed (the tester's choice): game 2 keeps ZL, and its camera is left to its own lock-on
+   while ZL is held and 0.3 s after. Built with the pitch fix; not yet played.
+8. Ultrahand's beam is not shown on the other player (the tester's wish, 2026-12-18; mark 3 at 00:15:51). Game 1
+   draws its own beam and the held block glows green; game 2 shows the same block plain, and only a few green sparks on
+   the stand-in's arm. Read so far: the beam is drawn by a Player's Ultrahand part (main+0x916860) into one global pool
+   of segments that each draw clears first (facts/player.md 8, "Ultrahand's beam"; `coop_spawn.c` beam_hook), and a
+   stand-in has no Ultrahand part of its own. Not read: the segment's layout, so whether segments for the other
+   player's beam can be pushed after this Link's draw, and what makes a held object glow.
+9. From the checkers, the tester's choice to list (2026-12-18, the follow session's first 21 minutes, read from the
+   live records): skeleton Bokoblins disagree the most. Game 2 had loose heads game 1 never showed, for 40 to 50 s, and
+   twice two heads about one skeleton; their life differed (2 against 1); a mounted skeleton (`_AllDay`) stood 4 m off
+   and 56 degrees turned for 89 s. (check.py: part-place, parts-double, life, pos, rot.)
+10. From the checkers: drops not in player 2's game. Two `Obj_ArrowBundle_A_01` were never sent (one by prop_skip, one
+    because no object of its name ran within 20 m of its dropper in 10 s); a horn (`Item_Enemy_77`) and a
+    `BokoblinPipe` were sent later than 5 s. (sync_audit.py: loot-missing.)
+11. From the checkers: the weather differed for about 27 s at 164 s into the session (the host clear, the guest set to
+    7), then agreed. (sync_audit.py: weather.) Read from both audit files: not a difference a player saw. Both Links
+    dived into the Depths at 164 s and both games showed weather 0 from then; only the guest's set value stayed the
+    surface's 7 until 169 s. The audit compared the host's shown weather with that set value. `sync_audit.py` now
+    reports a set that lags only when the two games show different weather; on this session it reports none.
+12. From the checkers: copies' animations out of step with their owners', so a different swing shows; the largest a
+    `Enemy_Moriblin_Dark` in game 2, 48 s. (check.py: clip nodes, history/PLAN.md O16.)
+13. From the checkers: a skeleton horse (`GameRomHorseBone_AllDay`) drawn 6.7 m from its owner's for 7 s.
+    (check.py: drawn-pose.)
+14. "One player's ninja has a health bar, the other's does not (window 1). Window 1 can't hit or lock onto the enemy
+    at all" (2026-12-18, marks 4 to 8 at 00:21:19 to 00:21:32; the Yiga: `Enemy_Assassin_Middle` 021572b2 and
+    ac8ffcf3, `Enemy_Assassin_Junior` 978aae22). Game 1 made them, let them go unclaimed at 00:20:2x, and has shown
+    them as copies of game 2's since. At 00:20:31 game 1 still hit one (a blow sent, 10 life taken); in the marks'
+    minute its log has no contact with any of them at all, while game 2's picture shows the Yiga locked on and game 1's
+    Link swinging beside it. Its log does say the copy's life gauge is "held off the screen, as its owner's", then "let
+    be shown again". Suspected, not read: the copy keeps a state of its owner's Yiga (the vanish or the smoke
+    escape) that turns its hit and lock-on bodies off, and never gets it back.
+5. Seen in the pictures of item 4, not reported: in follow mode game 2's camera looked nearly straight down while
+   game 1's looked level. The follow keeps the two cameras' yaw only, not their pitch.
 
 ## Next
 

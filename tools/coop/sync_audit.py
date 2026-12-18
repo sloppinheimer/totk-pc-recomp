@@ -277,10 +277,12 @@ def check_pair(a, a_prev, b, b_prev, report):
                        f"{apart:.0f} m apart){where}")
         # (what the guest is to be set to: the host's type of the guest's field; with no fields, what the host shows)
         want = host[fld][1] if fields else host['weather']
-        if f != want:
+        # (a set that lags while both games show one weather is not reported: the tester's dive into the Depths of
+        # 2026-12-18, both showing 0 from 164 s while the guest's set stayed the surface's 7 until 169 s)
+        if f != want and guest['weather'] != host['weather']:
             report('weather', 'w', t, f"the host shows weather {host['weather']}{f' ({want} in the guest' + chr(39) + 's field)' if want != host['weather'] else ''}, "
                    f"the guest is set to {'its own forecast' if f < 0 else f}, {apart:.0f} m apart{where}")
-        elif guest['weather'] >= 0 and guest['weather'] != f and since >= fade_s and not (k == 2 and guest['weather'] == 9 and f in (2, 3, 7, 8)):
+        elif guest['weather'] >= 0 and guest['weather'] != f and guest['weather'] != host['weather'] and since >= fade_s and not (k == 2 and guest['weather'] == 9 and f in (2, 3, 7, 8)):
             # (a rain type in the Depths' below-height object reads as 9, CaveRain: research weather/W1 section 0, main+0x22e384)
             report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
                    f"after it was set to the host's, {apart:.0f} m apart{where}")
