@@ -52,6 +52,14 @@ CASES = [
     ('a shockwave of its own, posted in the other game', run(shock_a, shock_b, frames(0, 39), 5.0), 0),
     ('a shockwave of its own, not posted there', run([], shock_b, frames(0, 39), 5.0), 1),
 ]
+# (three arrows of one volley, one reaction: one of three, not three)
+volley = [dict(h(5.0 + k * 0.001, EN), a='L1', shot=1, ty=6) for k in range(3)] + [r(5.006, 'G1:0')]
+for e in volley[:3]:
+    e['by'] = EN
+told = io.StringIO()
+with contextlib.redirect_stdout(told):
+    check.hitfx_judged(volley, [], [], me_ids=(1, 2))
+CASES.append(('a volley of three with one reaction', [] if 'type 6: 1 of 3' in told.getvalue() else [told.getvalue()], 0))
 bad = [(n, f) for n, f, want in CASES if len(f) != want]
 for n, f in bad:
     print('FAILED:', n, f)

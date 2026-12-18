@@ -2380,11 +2380,14 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
     # table gives some contacts no reaction, as a flame's touch, and which shots' is not read)
     for g, X in enumerate((EA, EB)):
         shots = [h for h in X if h.get('w') == 'h' and h.get('shot') and me_ids[g] is not None and h.get('a') == f'L{me_ids[g]}']
-        by_type = {}
-        for h in shots:
+        by_type, own = {}, [e for e in E[g] if e['key'].startswith('G1')]
+        for h in sorted(shots, key=lambda h: h['t']):
             c = by_type.setdefault(h.get('ty'), [0, 0])
             c[0] += 1
-            c[1] += any(e['key'].startswith('G1') and e['a'] == h.get('by') and -0.02 <= e['t'] - h['t'] <= 0.1 for e in E[g])
+            k = next((k for k, e in enumerate(own) if e['a'] == h.get('by') and -0.02 <= e['t'] - h['t'] <= 0.1), None)
+            if k is not None:   # (one reaction for one blow: a volley with one reaction is one of three)
+                c[1] += 1
+                own.pop(k)
         if shots:
             print(f"  game {'AB'[g]}, shots on its Link by contact type, with a reaction of its own: " + ', '.join(f'type {t}: {c[1]} of {c[0]}' for t, c in sorted(by_type.items(), key=str)))
     if not judged:

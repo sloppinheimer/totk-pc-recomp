@@ -237,13 +237,13 @@ int coop_enemy_shot_rec(uint64_t enemy, uint64_t proj, uint32_t *key, int32_t *i
         int32_t cnt = 0;
         if (!arr || !coop_rd(sl + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
         for (int k = 0; k < cnt; k++)
-            if (rec_proj(arr + (uint64_t)k * 0xf8) == proj) return *idx = k, coop_rd(sl, key, 4);
+            if (coop_link_actor(arr + (uint64_t)k * 0xf8 + 0x20) == proj) return *idx = k, coop_rd(sl, key, 4);
     }
     return 0;
 }
 uint64_t coop_enemy_shot_proj(uint64_t enemy, uint32_t key, int32_t idx) {
-    uint64_t s = key ? coop_rd_ptr(coop_actor_comps(enemy) + 0x448) : 0, r = s ? rec_at(s, key, idx) : 0, p = r ? rec_proj(r) : 0;
-    return p && coop_actor_live(p) ? p : 0;
+    uint64_t s = key ? coop_rd_ptr(coop_actor_comps(enemy) + 0x448) : 0, r = s ? rec_at(s, key, idx) : 0;
+    return r ? coop_link_actor_live(r + 0x20) : 0;   // (by the link's id too: a record's old reference may be another actor's now)
 }
 
 // ---- A copy's pool in step with its owner's ------------------------------------------------------------------------
