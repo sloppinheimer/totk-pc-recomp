@@ -206,8 +206,17 @@ typedef struct {
     int16_t rq[4];                        // with sbone: the rider's turn in the seat bone's frame, x y z w over 32767
     float gait[GAIT_N];                   // the gait values, by the kind's list
     uint32_t tack[3];                     // what slots 0xf, 0x10, 0x11 hold (name hash), a horse's
-    Enid ride; uint8_t ride_seat, ride_type, pad[2];   // what this actor rides (ride.a 0: nothing)
+    Enid ride; uint8_t ride_seat, ride_type, pad[2];   // what this actor rides (ride.a 0: nothing); pad[1] bit 0: it rides something the enemy sync does not run (MOUNT_RIDES_UNSYNCED)
 } MMount;
+// pad[1] bit 0: the rider sits on a ridable that is no entry of the enemy sync, so ride.a cannot name it: a Yiga rider at the
+// ControlStick of its glued vehicle (coop_enemy_carry.c). Without it ride.a 0 read as "rides nothing" and the copy's
+// rider was taken off its own vehicle at its first pre-calc (coop_mount_precalc_ride): in the enemy tour of 2026-12-18
+// (build/survey-2026-12-18/Assassin_Rider) both Yiga riders' copies in game B got off at once ("gets off ...: its owner's
+// rides nothing"), their vehicles then held by no rider there ("its own rider's 0" in every put), and at the take-over
+// about 5 s on game B's AI took them over unmounted (form '' against its owner's 'Ride'); the bow rider fell 35 m from the
+// air, and the other died there after a hit from its own balloon plate; the play of 2026-11-27 (build/sessions/20261127-151139, game 2) shows the same
+// get-off of both riders. What the copy sits on is this game's own build, which the carry places from its owner's message.
+#define MOUNT_RIDES_UNSYNCED 1
 _Static_assert(sizeof(MMount) <= 160, "MOUNT is one small unreliable message");
 int coop_mount_msg_bytes(void) { return (int)sizeof(MMount); }
 
@@ -224,6 +233,7 @@ typedef struct {
     uint8_t on;
     // pre-calc's own (the actor's thread)
     uint64_t seated_on;                   // the actor the copy rider was seated on by this file
+    uint64_t kept_on;                     // the ridable no entry of the sync it was left on last (MOUNT_RIDES_UNSYNCED), for its log line
     uint32_t ride_try_frame, tack_frame;
     uint8_t ride_tries, tack_tries[3];
 } MCell;
@@ -607,6 +617,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     m.key = en_state_key(e->id), m.id = e->id, m.epoch = e->epoch;
     int16_t ri = en_of_actor(rides);
     if (rides && ri >= 0 && en_tab[ri].used) m.ride = en_tab[ri].id, m.ride_seat = (uint8_t)seat, m.ride_type = (uint8_t)type;
+    else if (rides) m.pad[1] |= MOUNT_RIDES_UNSYNCED;   // (a ridable the enemy sync does not run: a Yiga's vehicle)
     float pose[7];
     en_pose_of(e->actor, pose);
     m.sunit = m.sbone = 0xffff;
@@ -625,10 +636,12 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
         m.ngait = (uint8_t)n;
         if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack), m.pad[0] = horse_own(e) ? 1 : 0;   // (pad[0] bit 0: its player's own horse here)
     }
-    int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack) || m.pad[0] != mt[i].pad[0];
-    if (changed && (m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride)))
-        rt_log("coop: mount: %s %016llx (run here): rider %u -> %u at %.2f %.2f %.2f in its frame; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
-               mt_have[i] ? mt[i].rider : 0, m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
+    int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack) || m.pad[0] != mt[i].pad[0] ||
+                  m.pad[1] != mt[i].pad[1];
+    if (changed && (m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || m.pad[1] != mt[i].pad[1]))
+        rt_log("coop: mount: %s %016llx (run here): rider %u -> %u at %.2f %.2f %.2f in its frame; rides %016llx seat %u type %u%s", e->name, (unsigned long long)e->id.a,
+               mt_have[i] ? mt[i].rider : 0, m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type,
+               (m.pad[1] & MOUNT_RIDES_UNSYNCED) ? " (a ridable the enemy sync does not run)" : "");
     mt[i] = m, mt_have[i] = 1;
     if (!due && !changed) return;
     // A horse or an animal no one rides and that rides nothing: its MOUNT, about 150 bytes sent whole (the state wire's
@@ -655,7 +668,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
     if (mount) { coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
-    mt_sent_ride[i] = m.ride.a != 0;
+    mt_sent_ride[i] = m.ride.a != 0 || (m.pad[1] & MOUNT_RIDES_UNSYNCED);   // (so its get-off off a Yiga's vehicle is stated too: the gate above)
     if (mt_fresh[i]) mt_fresh[i] = 0, atomic_fetch_add(&n_fresh_sent, 1);
 }
 // The MOUNTs a copy's owner stated, each with the owner's stamp of the STATE taken in the same pass (a ridden one goes
@@ -862,9 +875,10 @@ static void mount_take_in(En *e, int from) {
     // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_frame_of)
     if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
     if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
-    if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride))
-        rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
-               m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
+    if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || m.pad[1] != mt[i].pad[1])
+        rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u%s", e->name, (unsigned long long)e->id.a,
+               m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type,
+               (m.pad[1] & MOUNT_RIDES_UNSYNCED) ? " (a ridable the enemy sync does not run)" : "");
     mt[i] = m, mt_have[i] = 1, mt_ns[i] = en_now();
     if (m.rider) mring_put(i, e, &m);
     else atomic_store_explicit(&mring_n[i], 0, memory_order_release);   // (dismounted: a ride's places are not a later ride's)
@@ -992,6 +1006,19 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     // (nothing stated yet, as after a change of owner: what it sits on is left as it is until its owner says)
     if (!show_read(x, &m, &want)) return x->seated_on && on == x->seated_on;
     uint32_t fr = coop_sess_frame_no();
+    // (its owner sits on a ridable the enemy sync does not run, and so does the copy here: it stays on, and its pose is put
+    // as any copy's. The owner's ridable is no entry, so which one it is cannot be told; the copy's is its own build, which
+    // coop_enemy_carry.c holds and places from the owner's message. When its owner gets off, the bit goes and so does it.)
+    if (on && !want && !m.ride.a && (m.pad[1] & MOUNT_RIDES_UNSYNCED)) {
+        EnCell *oc = en_cell_of(on);
+        if (!oc || atomic_load_explicit(&oc->state, memory_order_relaxed) == EM_FREE) {
+            static _Atomic uint32_t n_kept;
+            if (x->kept_on != on && atomic_fetch_add(&n_kept, 1) < 20)
+                rt_log("coop: mount: the copy %llx stays on %llx: its owner's rides a ridable the enemy sync does not run", (unsigned long long)actor, (unsigned long long)on);
+            x->kept_on = on, x->seated_on = 0;
+            return 0;
+        }
+    }
     if (on && on != want) {   // its owner's rides nothing, or another horse: off first (the ride refuses a busy rider)
         if (fr - x->ride_try_frame >= 30) {
             x->ride_try_frame = fr;
