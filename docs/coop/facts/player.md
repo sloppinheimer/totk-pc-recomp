@@ -342,10 +342,8 @@ contraption-game-facts 35 (seat-rider); contraption-sync-v3 45.1; research: zona
   +0x244 at 6 (5), and +0x28 bit 0 set. Running its calc, asking state 4 through vtable +0xf8, or setting +0x28 did not
   wake it. The game stopped calling a frozen arrow's calc after two frames. What a bow does to keep its arrow awake is
   open. (The state machine itself: engine.md, C26.)
-- **Trail** [read]: a shot arrow emits its trail once as its flight starts. The flight update main+0x1d23a4c (a method
-  of the object a pointer at `[[arrow+0x228]+0x3d8]+0x340` points to, `[[[arrow+0x228]+0x3d8]+0x340]`, vtable
-  main+0x3693970, the arrow at its +0x18; the deref is inferred from the 2026-11-08 scan that found it, which read
-  each component word as a pointer) calls main+0x1d24498, which emits
+- **Trail** [read]: a shot arrow emits its trail once as its flight starts. The flight update main+0x1d23a4c (slot 24
+  of the flight state, vtable main+0x3693970, the arrow at its +0x18) calls main+0x1d24498, which emits
   "ArrowTail" (or "LongThrow_ArrowTail") through main+0x4f4e40 (x0 the link user `[comps+0x68]`, x1 &name, x2 2,
   two handles out by x8), keeping the handles at +0x1b0 and a flag at +0x1ed. main+0x1d24498 [read 2026-12-18]: returns
   at once when +0x1ed is set or the arrow's XLink user (main+0x2af5338: `[[+0x18]+0x228]+0x68`) is null; resolves the
@@ -357,10 +355,22 @@ contraption-game-facts 35 (seat-rider); contraption-sync-v3 45.1; research: zona
   shot lives in the effect pool but draws nothing; its pool entry differs from a shot arrow's only in two flag words
   (+0x8 0x2 against 0x402, +0x34 0x3 against 0xf). What sets those bits is open. Effect pool handles are checked
   against group bases `[main+0x395f388]`, sizes `[main+0x395f390]` and a serial at +0x20.
+- **The bullet part's states** [read 2026-12-18, lifted code; Ghidra has no function at these addresses]: an arrow's
+  bullet part (a 0x348-byte object, vtable main+0x367cb60, made by main+0xdd3114; its init main+0xb322fc) makes six
+  state objects at init, ids 0 to 5, kept at owner+0x38+8*id (id 0 made inline, ids 1-5 by the factory main+0xe310e4,
+  x0 the owner, x1 the heap, w2 the id, through a delegate). Each state has the owner at +0x50 and the arrow (owner
+  +0x18) at +0x18. With owner+0xd8 equal to 1 (an arrow's), id 2 is the flight (0x1f8 bytes, vtable main+0x3693970;
+  its constructor sets the handles at +0x1b0..+0x1cf to none, group 0xff and 0xffff, and +0x1ed to 0) and id 3 a
+  0x98-byte state (vtable main+0x3694268, what it does not read). The flight's slot 23 (main+0x1d21fbc, its enter by
+  the look) clears +0x1ed. The pointer at `[[arrow+0x228]+0x3d8]+0x340` is the current state [inferred: the
+  2026-11-08 scan found the flight there on a shot arrow; the play of 2026-12-18 found state 3 there on every placed
+  copy]. So the flight object of any arrow is `[[cur+0x50]+0x48]`, there from its init whether it flies or not.
 - Copied arrows' trails (2026-11-25): the mirror's arrow copies are placed, never shot, so they have no trail.
   Carrying one needs either what sets the two flag words above or the flight start replayed on the copy. Built
   (coop_objects.c arrow_trail, 2026-11-25; until 2026-12-18 it read the flight object without the deref above and so
-  never found one: no trail line in the tester's play of 2026-12-17): the flight start main+0x1d24498 is run on the copy's flight object
+  never found one: no trail line in the tester's play of 2026-12-17; then it took the current state for the flight,
+  which on a copy is state 3: "flies but has no flight object" on every copy in the play of 2026-12-18; now it takes
+  state 2 from the current state's owner): the flight start main+0x1d24498 is run on the copy's flight object
   at its owner's arrow's release, with the copy's actor at its drawn place while it flies (it is kept 300 m under it
   otherwise). That the flag words are its being out of view is a guess [open].
 - The bow function family near main+0x1d1f960, 0x1d1f9e4, 0x1d1fa54 and 0x1d1ffd0 is where TotK Online puts its
