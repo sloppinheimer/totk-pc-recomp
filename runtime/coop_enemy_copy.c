@@ -2101,25 +2101,42 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // (mat_stalnox): its Mt_Eye and its slot Eye.
 // The woken copy head was drawn with its skeleton collapsed: in the tester's follow play (2026-12-18, Stal Bokoblin
 // head bc7452a7) game 2's copy read drawn (its +0x444 bit 23 set, mask 0, in a camera) at its owner's place, yet its
-// bone 5 sat on 0 0 0 in every record while its owner's stood 0.3 to 0.5 m off, and the tester saw no skull. Every head
+// bone 5 sat on its bone 0 in every record while its owner's stood 0.3 to 0.5 m off, and the tester saw no skull. Every head
 // this follow woke in either game of that play read so; the heads the game's own AI had woken read posed, as copies
 // too, and one head posed after its own game's wake read collapsed after this follow's (the play's check records;
 // first seen 2026-11-22, history/work-log.md "The woken head's steady gap"). What the game's wake does and ours did
 // not: the head's brain root runs OneShotActorHolderDisconnectActorLinkAndRequestResetDependency (main+0x24f2ec8),
 // which ends in main+0xbaeb7c(the actor system, head, body), a request to drop the update dependency between the two
 // that the body's BoneHead slot (OnlyParentDependency) and the carry back's connect made [read: facts/engine.md "Update
-// dependencies"]. A copy runs no AI, so its head kept that dependency. So the same request is made of a copy head
-// this game wakes, and the line a second later says whether its bones are posed now. That the dependency is what keeps
-// the skeleton unbuilt is inferred, not read.
-static void stal_head_dep_drop(Cpu *c, uint64_t body, uint64_t head, const char *why) {
+// dependencies"]. A copy runs no AI, so its head kept that dependency. So the same request is made of a Stal's copy
+// head this game wakes (not a Stalnox's eye: its graphs were not read for it), and the line a second later says whether
+// its bones are posed now. That the dependency is what keeps the skeleton unbuilt is inferred, not read; against it, in
+// 2026-11-22's runs a woken head stayed collapsed after its game came to run it, so the line can say otherwise.
+// The game drops the slot's link with the edge; ours keeps the link (stal_head_follow finds and wakes the head by it),
+// and a link is resolved in the parallel update only to an actor joined by such edges or with no job of its own
+// (facts/engine.md 2.2). So the edge is asked again (main+0x5b811c(the actor system, parent, child), in the order it was
+// read) once the copy head sleeps again: by the put back below at once, else at this body's next pass, before any wake.
+static uint8_t stal_dep_gone[EN_MAP_N];   // (per body cell: 1 the edge {body, head}, 2 {head, body}, as read before its drop; 0 none dropped)
+static uint8_t stal_head_dep_drop(Cpu *c, uint64_t body, uint64_t head, const char *why) {
     uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
-    if (!sys) return;
+    if (!sys) return 0;
     int hb = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, head, body, 0) & 1), bh = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, body, head, 0) & 1);
     int r = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0xbaeb7c, sys, head, body, 0) & 1);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: stal head: the copy head %llx (%s): its update dependency on its body %llx (head on body %d, body on head %d) asked dropped, as its own AI's brain would: %s", (unsigned long long)head, why,
                (unsigned long long)body, hb, bh, r ? "asked" : "none to drop");
+    return (uint8_t)(r ? (bh ? 1 : 0) | (hb ? 2 : 0) : 0);
+}
+static void stal_head_dep_back(Cpu *c, uint64_t body, uint64_t head, uint8_t gone) {
+    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
+    if (!sys || !gone) return;
+    if (gone & 1) coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, body, head, 0);
+    if (gone & 2) coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, head, body, 0);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: stal head: the copy head %llx asleep again: its update dependency on its body %llx asked back (%s)", (unsigned long long)head, (unsigned long long)body,
+               gone == 3 ? "both ways" : gone & 1 ? "body on head" : "head on body");
 }
 static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     const char *const *kind = (m->show_mat & 0x80) ? mat_kind(name) : NULL;
@@ -2141,6 +2158,11 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     static uint32_t probe[EN_MAP_N];   // (per cell: the frame its copy head's dependency was asked dropped, for the line a second later; 0 none)
     if (*t && fr - *t < 60) return;
     char hn[48];
+    uint8_t *gone = &stal_dep_gone[en_cell(m)];
+    if (asleep && *gone) {   // (asleep again by another way than the put back below: its edge back first, any wake at the next pass)
+        stal_head_dep_back(c, body, head, *gone), *gone = 0, *t = fr;
+        return;
+    }
     if (!(m->show_mat & 1) && asleep) {
         int kept = coop_enemy_rt_shown_elsewhere(key);
         if (kept != 1) {   // (its owner's head is shown: a live or dying entry another game runs; 2, the lock busy, waits)
@@ -2183,22 +2205,32 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         if (r || nr < 10 || !((nr + 1) % 100))
             rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x, state %d, sleep word %08x): %s (refusals %u, %u of them no sleeping entry)", name,
                    (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, (int)st, sm, why, r ? atomic_load(&n_ref) : nr + 1, atomic_load(&n_ref_none));
-        if (r) stal_head_dep_drop(c, body, head, "just woken here"), probe[en_cell(m)] = fr;
+        if (r && kind == mat_stal) *gone = stal_head_dep_drop(c, body, head, "just woken here"), probe[en_cell(m)] = fr;
     } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
         *sd |= 4;
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
         EnCell *hm = en_cell_of(head);
-        if (hm && atomic_load(&hm->state) == EM_COPY) stal_head_dep_drop(c, body, head, "awake already"), probe[en_cell(m)] = fr;
+        if (kind == mat_stal && hm && atomic_load(&hm->state) == EM_COPY) *gone |= stal_head_dep_drop(c, body, head, "awake already"), probe[en_cell(m)] = fr;
     } else if (!(m->show_mat & 1) && !asleep && probe[en_cell(m)] && fr - probe[en_cell(m)] >= 60) {
         probe[en_cell(m)] = 0;
-        float br[3][3], b0[3];
+        // (its bone 5 from its bone 0 in the finals, as the check records read it; the edges again, as the drop was only
+        // queued; its sleep word; and bones 0 to 2's parent-local records, so a flat pose tells records never written
+        // from finals never built)
+        float br[3][3], b0[3], lt[3][3] = {{0}}, ls[3][3] = {{0}};
         int nb = coop_enemy_drawn(head, br, b0);
         int flat = nb > 0;
         for (int k = 0; k < nb; k++) for (int j = 0; j < 3; j++) if (br[k][j] > 1e-4f || br[k][j] < -1e-4f) flat = 0;
+        for (int k = 0; k < 3; k++) coop_enemy_bone_local(head, k, lt[k], ls[k]);
+        uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
+        int hb = sys ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, head, body, 0) & 1) : -1, bh = sys ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, body, head, 0) & 1) : -1;
+        uint32_t sw = 0;
+        coop_rd(head + 0x28, &sw, 4);
         static _Atomic int said_p;
         if (atomic_fetch_add(&said_p, 1) < 40)
-            rt_log("coop: en: stal head: the copy head %llx a second after its dependency's drop: %s (bone 5 at %.3f %.3f %.3f, %d bones read)", (unsigned long long)head,
-                   !nb ? "no bones read" : flat ? "still collapsed, its bones on 0 0 0" : "posed", nb ? br[0][0] : 0.f, nb ? br[0][1] : 0.f, nb ? br[0][2] : 0.f, nb);
+            rt_log("coop: en: stal head: the copy head %llx a second after its dependency's drop: %s (bone 5 from bone 0 %.3f %.3f %.3f, %d bones read); edges now head on body %d, body on head %d; sleep word %08x; "
+                   "bones 0-2 local at %.3f %.3f %.3f / %.3f %.3f %.3f / %.3f %.3f %.3f, scale x %.3f %.3f %.3f", (unsigned long long)head,
+                   !nb ? "no bones read" : flat ? "still collapsed, bone 5 on bone 0" : "posed", nb ? br[0][0] : 0.f, nb ? br[0][1] : 0.f, nb ? br[0][2] : 0.f, nb, hb, bh, sw,
+                   lt[0][0], lt[0][1], lt[0][2], lt[1][0], lt[1][1], lt[1][2], lt[2][0], lt[2][1], lt[2][2], ls[0][0], ls[1][0], ls[2][0]);
     } else if ((m->show_mat & 1) && !asleep && st >= 2 && st <= 5) {
         EnCell *hm = en_cell_of(head);
         if (!hm || atomic_load(&hm->state) != EM_COPY) return;   // (a head this game runs carries itself back)
@@ -2206,6 +2238,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, head, 0, 0, 0);
         rt_log("coop: en: stal head: the copy %s %llx's head is on in its owner's game: puts this game's own head %s %llx back to sleep", name,
                (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head);
+        if (*gone) stal_head_dep_back(c, body, head, *gone), *gone = 0;   // (its edge as before its wake: above)
     }
 }
 

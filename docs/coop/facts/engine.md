@@ -610,8 +610,8 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   games [measured 2026-11-22]; that a model not drawn is not posed is a guess. In flight its bone 0 was drawn at the
   same place in both games while its actors' places stood 2 to 3 m apart [measured 2026-11-22].
 - A Stal Bokoblin's head that the co-op woke on the copy side (coop_enemy_copy.c stal_head_follow) read its bone 5
-  final translation as exactly 0 0 0 while bone 0's read its place as above, drawn bit set and in a camera, and the
-  player saw no skull. Every head the co-op woke in either game of the tester's follow play of 2026-12-18 read so, and
+  final translation exactly on bone 0's (0.000 m apart) while bone 0's read its place as above, drawn bit set and in a
+  camera, and the player saw no skull. Every head the co-op woke in either game of the tester's follow play of 2026-12-18 read so, and
   the heads woken by their own game's AI read posed, as copies too [measured: that play's check records]. So the finals
   past bone 0 are not built for such a head; why is not read (the update dependency of 2.3 is the lead).
 - The records are turned into the final matrices every frame by something outside the actor's calc and slot 50
