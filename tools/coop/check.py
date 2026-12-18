@@ -368,21 +368,25 @@ def hitches_of(F):
     return [(ts[k - 1], ts[k]) for k in range(1, len(ts)) if ts[k] - ts[k - 1] > HITCH_S]
 
 
-ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition (\d+) -> (\d+) \(.*?; (mine|a copy)\), at (\d+) ms')
+# (coop_elem.c writes the conditions in hex, and may add ", shock written" or ", shock taken off" after the role)
+ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition ([0-9a-f]+) -> ([0-9a-f]+) \(.*?; (mine|a copy)(?:, [^)]*)?\), at (\d+) ms')
 
 
 def frozen_of(d):
-    """when an enemy this game runs was frozen by an element (coop_elem.c's condition lines, bit 8, "mine"): {name: [(t0, t1)]}
-    on the session clock, the frame lines' own; a freeze still on at the record's end runs to its end. By name only, as
-    the line names no id: every enemy of that name this game runs is left out of the owner's clip check then. A frozen
-    enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held" (survey-builder's
-    build/gate2/Lizalfos, 2026-11-22)"""
+    """when an enemy in this game was frozen by an element (coop_elem.c's condition lines, bit 8): {name: [(t0, t1)]}
+    on the session clock, the frame lines' own; a freeze still on at the record's end runs to its end. Lines of either
+    role, "mine" or "a copy": a freeze can span a change of owner, begun in one role and ended in the other. The survey
+    of 2026-12-18, Chuchu: game A froze a Zonau_Golem_Dark as its owner at 6954.4 and thawed it at 6984.5 as a copy, B
+    the other way round; read by "mine" alone, A's freeze ran to the record's end and B had none. The callers keep to
+    the frames of one role. By name only, as the line names no id: every enemy of that name in this game is left out
+    then. A frozen enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held"
+    (survey-builder's build/gate2/Lizalfos, 2026-11-22)"""
     out, on = defaultdict(list), {}
     for l in log_lines(d):
         m = ELEM_COND.search(l)
-        if not m or m.group(4) != 'mine':
+        if not m:
             continue
-        nm, a, b, t = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(5)) / 1000.0
+        nm, a, b, t = m.group(1), int(m.group(2), 16), int(m.group(3), 16), int(m.group(5)) / 1000.0
         if b & 8 and not a & 8:
             on[nm] = t
         elif a & 8 and not b & 8 and nm in on:
@@ -2635,6 +2639,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 fr[g][a[0]].append((r['t'], a[1:4], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
     rows_out, n_ch, bad, n_own_lod = [], 0, defaultdict(int), 0
     masked = [own_masked_of(d) for d in args]
+    frozen = [frozen_of(d) for d in args]
     for i in sorted(role[0]):
         secs = sorted(role[0][i])
         chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
@@ -2703,7 +2708,12 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                     if med > 0.05 and sn < 0.2 * med:
                         held += 1
             before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
-            after = [r for r in fr[ng][i] if s0 <= r[0] < end]
+            # (its frames frozen by an element in its new owner's game left out of the stand: the game's own freeze
+            # stands it. The survey of 2026-12-18, Chuchu: B took a Zonau_Golem_Dark over at 6979.4 that ice had
+            # frozen in both games since 6954.4 and B thawed at 6984.4, and it "stood" 3 s at one clip moment)
+            fz = frozen[ng].get(name.get(i, '?'), [])
+            after = [r for r in fr[ng][i] if s0 <= r[0] < end and not any(t0 <= r[0] <= t1 for t0, t1 in fz)]
+            n_fz = sum(1 for r in fr[ng][i] if s0 <= r[0] < end) - len(after)
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
             played_b = len(set((r[2], round(r[3], 1)) for r in before)) > 3
             moved_a = max((math.dist(after[0][1], r[1]) for r in after), default=0)
@@ -2712,6 +2722,8 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
             rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
+            if n_fz:
+                rows_out[-1] += f'; {n_fz} frames of its new owner\'s frozen by an element, left out'
             if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
@@ -6588,7 +6600,10 @@ def main():
                         and not any(t0 <= x[0] <= t1 for t0, t1 in stood[1 - who]) and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]
             # (its standing stretches left out only where its owner's frames while who ran it stood too, at its delay)
             own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
-            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
+            # (nor, for its held or jumped steps, its frames frozen by an element in both games: not_frozen_both)
+            lag_c = (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+            seen_cop_cl = not_frozen_both(seen_cop, frozen[1 - who].get(names.get(i, ''), []), fz, lag_c)
+            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop_cl, own_ran, lag_c)
             # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
             # while who ran it, at the copy's delay)
             r['copy_frozen'] = copy_frozen(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
@@ -8612,6 +8627,16 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         print(f"  NOT JUDGED: game {' and '.join(unjudged_blows)} recorded blows on enemies, none by its own Link "
               f"(its id: {[me_ids[0], me_ids[1]]}): the ids do not match, and its Link's blows were not judged")
     return unjudged_blows
+
+
+def not_frozen_both(cop, fz_copy, fz_own, lag):
+    """a copy's frames (rows as series() gives them) less those frozen by an element in both games: in its own game's
+    freezes fz_copy at the frame's time, and in its owner's game's fz_own at that time less its delay `lag` (frozen_of).
+    Its clip stands there as its owner's does, but clip_uneven's standing-clip skip takes only a clip that stood from
+    its first steps, and a freeze stops one midway. The survey of 2026-12-18, Chuchu: a Zonau_Golem_Dark frozen 30 s
+    half a second into its clip was 44.9 % "held" in B's copy and 0.0 % in its owner's, every held step in the freeze.
+    A copy frozen alone, or still frozen after its owner thawed, stays judged"""
+    return [x for x in cop if not (any(t0 <= x[0] <= t1 for t0, t1 in fz_copy) and any(t0 <= x[0] - lag <= t1 for t0, t1 in fz_own))]
 
 
 def own_stands(own, ots, t0, t1):
