@@ -401,6 +401,7 @@ typedef struct {
     EnState st[EN_SNAP_N]; uint32_t snap_w; uint8_t teleports;
     EnState cur;                      // an owned enemy as last read
     uint64_t sent_ns, log_ns;
+    float sent_q[4];                  // (run here) its turn in the last state sent (the send rule's turn term)
     // the record
     uint8_t tgt_cur; uint64_t tgt_since_ns;   // which player its target slot names, and since when (B.22: no flicker)
     uint8_t attn[0x40], attn_have;   // the attention sender's client reason bytes, as this enemy's owner has them (B.16)

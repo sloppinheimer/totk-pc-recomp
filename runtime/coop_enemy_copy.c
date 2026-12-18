@@ -7346,6 +7346,9 @@ void en_copy_phase0(Cpu *c) {
                 d2 += d * d;
                 s->s.vel[k] = dt > 0.001 && dt < 0.2 ? (float)(d / dt) : 0;
             }
+            float q2 = 0, qd = 0;   // (its turn's change since the last state sent, about half the angle squared: a slow turn adds up)
+            for (int k = 0; k < 4; k++) qd += e->sent_q[k] * s->s.quat[k];
+            for (int k = 0; k < 4; k++) { float d = s->s.quat[k] - (qd < 0 ? -e->sent_q[k] : e->sent_q[k]); q2 += d * d; }
             if (was_ns && d2 > 1.5f * 1.5f) e->teleports++, memset(s->s.vel, 0, 12);   // (a jump, 1.5 m in a frame: not a path to follow; a Yiga footsoldier's blinks of 3 m were shown as a slide)
             s->s.teleports = e->teleports;
             uint32_t cmds[EN_SLOT_N];
@@ -7623,8 +7626,12 @@ void en_copy_phase0(Cpu *c) {
             // every frame while a player is within EN_SEEN_M (40 m before 2026-11-25: past it, in survey's
             // beh-b1-spear-move, A stated the Junior p8e74 once in 399 and 933 ms as it threw a stone 63 to 67 m from B's
             // Link, and B's copy made none of its dig2, v_jump and v_Throw), every second frame while it moved, else once a
-            // second (S 6.1)
-            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
+            // second (S 6.1). Turning moves it as walking does: a Moriblin_Dark 62 to 65 m from both Links turned on the spot
+            // with a barrel bomb in its hand in the play of 2026-12-18 (build/sessions/20261218-023947), its place unchanged,
+            // so it was stated once a second; its copy's turn stood 23 degrees behind and stepped at each state, and the barrel
+            // put in the copy's frame (coop_enemy_carry.c) stood 2 m off for a quarter second and jumped 3.3 m. Measured from the
+            // turn last sent (about 0.36 degrees), so a slow turn is stated as it adds up, not once a second
+            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || q2 > 1e-5f || e->send_burst || now - e->sent_ns >= SEC;
             if (en_kind_animal(e->kind)) {   // (an animal's own rates and budget: coop_animal.c)
                 due = coop_an_due(e, frame, now, d2);
             }
@@ -7637,7 +7644,7 @@ void en_copy_phase0(Cpu *c) {
                 uint32_t b0 = st_bytes;
                 st_send(e, &ms, len, &st_bytes), st_n++;   // (the old format or the wire: st_send)
                 if (en_kind_animal(e->kind)) { coop_an_sent(e, st_bytes - b0); }   // (coop_animal.c's budget)
-                e->sent_ns = now;
+                e->sent_ns = now, memcpy(e->sent_q, s->s.quat, 16);
             }
             en_arm_stream_owner(e->cell, e->id);   // (its node arms stated: coop_enemy_arm.c)
             en_seq_stream_owner(e->cell, e->id);   // (its Sequential nodes' steps stated: coop_enemy_seq.c)
@@ -7807,7 +7814,7 @@ void en_copy_phase0(Cpu *c) {
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
         if (e->kind == KIND_ANIMAL || e->kind == KIND_SMALL) an_ease_pos(i, e, a, b, T[id], jump || ((sl->lift & 0x80) && (sl->lift & 0x7f)), pos);   // (its step at a new state faded out; not while its owner states it lifted, carried or thrown: a Kokko is, and stands in a Link's hands)
-        en_carry_frame(e->cell, pos, quat);   // (its owner's world place, before en_rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
+        en_carry_frame(e->cell, pos, quat, T[id]);   // (its owner's world place, before en_rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) en_rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else en_rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: en_rider_copy)
         if (en_talus_fort(e->name)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
