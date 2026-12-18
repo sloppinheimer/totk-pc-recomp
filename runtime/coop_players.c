@@ -51,6 +51,7 @@
 #include "coop_players.h"
 #include "coop_objects.h"
 #include "coop_standin_fx.h"
+#include "coop_standin_beam.h"
 #include "coop_blast.h"
 #include "coop_hostworld.h"
 #include "coop_relay.h"
@@ -863,6 +864,7 @@ void coop_present_seen(void) { atomic_store_explicit(&present_tid, plat_thread_i
 void coop_players_phase0(void) {
     atomic_store(&phase0_tid, plat_thread_id());
     lfx_owner_tick();   // (this Link's effects and sounds told, and its held ones' ends)
+    coop_beam_owner_tick();   // (this Link's Ultrahand beam told: coop_standin_beam.c)
     uint64_t me = coop_player_actor(), ns = coop_sess_frame_ns();
     float p[3], r[9];
     if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && coop_rd(me + COOP_ACTOR_ROT, r, 36)) {
@@ -2416,6 +2418,7 @@ void coop_players_tick(Cpu *c) {
     coop_enemy_loot_thrown_tick(c);   // (what a copy threw and whose break is held: coop_enemy_loot.c)
     coop_plates_tick(c);       // (whether a stand-in presses a floor plate here: coop_plates.c)
     coop_disguise_tick(c);   // (a disguised Yiga revealed in another game: coop_disguise.c)
+    coop_beam_standins_tick(c);   // (the stand-ins' owners' Ultrahand beams drawn here: coop_standin_beam.c)
     {   // TOTK_COOP_TEST_MODELTRACE=<t0>,<on>,<off>,<end> (a test): at t0 world seconds the Player actor and the heap
         // objects up to three pointers from it are listed; every tick until end each is read and compared; at end the
         // bytes that changed exactly twice, the first time within a second after on and the second within a second

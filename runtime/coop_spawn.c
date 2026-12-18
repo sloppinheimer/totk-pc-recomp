@@ -41,6 +41,7 @@
 #include "coop_players.h"
 #include "coop_blast.h"
 #include "coop_standin_fx.h"
+#include "coop_standin_beam.h"
 #include "coop_sage.h"
 #include "coop_sess.h"
 #include "coop_spawn.h"
@@ -420,12 +421,16 @@ static int beam_hook(Cpu *c, uint64_t addr) {
         coop_lock_wait(&beam_lock);
     }
     inside = 1;
+    uint64_t part = c->x[0], ctx = c->x[1];
     c->pc = addr;
     rt_dispatch(c);
     inside = 0;
+    coop_beam_drawn(part, ctx);   // (coop_standin_beam.c: this Link's beam, for its stand-ins in the other games)
     plat_mutex_unlock(&beam_lock);
     return 1;
 }
+void coop_beam_lock(void) { coop_lock_wait(&beam_lock); }
+void coop_beam_unlock(void) { plat_mutex_unlock(&beam_lock); }
 int coop_hook(Cpu *c, uint64_t addr) {
     if (!coop_game_supported()) return 0;
     // an effect or a sound started by key (ELink main+0xa98cf8, SLink main+0xa98d00), hot: the mismatch checker's record
