@@ -2824,7 +2824,7 @@ static int shs_make(Cpu *c, uint64_t actor, EnCell *m, const Shot *before) {
         int from = en_peer_id(shsq[k].from);
         // (not one before that shot: by their numbers; of two games', across a hand-over, the
         // earlier owner's sleep goes first: neither their numbers nor their clocks compare)
-        if (before && (before->from == from ? !known || (int16_t)(before->seq - shsq[k].seq) <= 0 : shsq[k].from == en_tab[ei].owner)) continue;
+        if (before && (before->from == from ? !known || (int16_t)(before->seq - shsq[k].seq) <= 0 : ei < 0 || shsq[k].from == en_tab[ei].owner)) continue;
         if (coop_sess_frame_no() - shsq[k].frame < 60) {   // (in its owner's order, a second late at most)
             int id = shsq[k].owner, wait = coop_net_valid_id(id) && peer_T[id] && peer_T[id] < shsq[k].ns;
             if (wait) { atomic_fetch_add(&n_shs_waited, 1); held++; continue; }
