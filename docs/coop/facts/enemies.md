@@ -1025,6 +1025,13 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   its drop the same way, two AsbObj_RockParts_C_S_01 made by main+0x599670 inside main+0x1c78060 with the wall as the
   dropper, as an ore deposit (Obj_Mineral_A_01) does. That the wall's actor pack has a DeathParam and a LifeParam is the
   main session's reading, not re-read here.
+- **Seen** 2026-12-18 (the tester's follow play, both games' logs): a Frox's back rocks are five
+  `Enemy_Mogurudo_WeakPoint` actors, its children under the key "WeakPoint" (index 0 to 4; whether the holder or its
+  WeakPointUser lists them was not settled: both walks log the same line). Each dies and drops its own ore
+  (Item_Ore_I, Item_Ore_L, with the rock as the dropper) in whichever game it dies, the copy's game too: the rock is no
+  copy, so it has no no-drops bit. At the Frox's own death every remaining rock dropped in both games within the same
+  second. A bomb's blast that struck three rocks in the game that ran the Frox broke none of them (no drop). Not read:
+  whether a rock's break goes through its life reaching 0 (the co-op code watches life 0 or a started death).
 
 ### 9.5 Kill flags, revive, counters
 
