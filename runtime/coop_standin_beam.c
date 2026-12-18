@@ -43,7 +43,7 @@
 #define BEAM_MGR_VAR 0x3a4f4c0     // the global whose +0x9dc0 links the actor the Ultrahand effects are made on
 #define BEAM_FX_LINK 0x9dc0
 #define BEAM_POOL_SLOT 0x395f6f8   // [[main+slot]]: +0x1f0 the segment count, +0x1f8 the used list (0x18 bytes each)
-#define BEAM_EMIT 0x21d4b88        // (handle pair, -, index): an Ultrahand effect made by its index
+#define BEAM_EMIT 0x21d4b88        // (x8 the handle pair it fills, w1 the index): an Ultrahand effect made by its index
 #define BEAM_SET_MTX 0x28e33e8     // (handle pair, 3x4 rows): its matrix
 #define BEAM_SET_POS 0x6d2354      // (handle pair, place)
 #define BEAM_SET_FLOAT 0x6e3efc    // (s0 value, XLink holder, &name): a named float on the holder's users
@@ -165,8 +165,15 @@ static void fx_end_all(Cpu *c, BeamFx *f) {
     for (int k = 0; k < DUST_N; k++) fx_end(c, f->dust[k]);
     f->on = 0;
 }
+// The emit takes the effect's index in w1 and writes the handle pair through x8, the result register [read: its code,
+// main+0x21d4b9c "mov x21, x8" and the cmp of w20 = w1 against 0x2c]. Passing the pair in x0 left x8 at 0, and the
+// emit's first store wrote address 0 (the crash of 2026-12-18 in the play of the merged build).
 static void fx_make(Cpu *c, uint8_t h[16], int index) {
-    if (!fx_live(h)) coop_guest_call(c, MOD_MAIN_BASE + BEAM_EMIT, (uint64_t)(uintptr_t)h, 0, (uint64_t)index, 0);
+    if (fx_live(h)) return;
+    uint64_t x8 = c->x[8];
+    c->x[8] = (uint64_t)(uintptr_t)h;
+    coop_guest_call(c, MOD_MAIN_BASE + BEAM_EMIT, 0, (uint64_t)index, 0, 0);
+    c->x[8] = x8;
 }
 static float norm3(float v[3]) {
     float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);

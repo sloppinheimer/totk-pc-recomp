@@ -452,7 +452,7 @@ in the Link's frame), and back on its back after.
   quadratic curve from the hand through `hand*0.75 + end*0.25 + 1.5*clamp(VX,-1,1)*side` to the end, ray-casts each, and
   writes the nearest hit to `[[[main+0x395dc78]]+0x128]+0xae8` (+0x8c..+0xb8, flag bits 3 and 4 at +0xc). Who reads
   the pool's segments: not found.
-- **The beam is three effects**, made by index through main+0x21d4b88(handle pair, -, index) on one actor per game,
+- **The beam is three effects**, made by index through main+0x21d4b88(w1 the index; it fills the handle pair through x8) on one actor per game,
   the link at `[[main+0x3a4f4c0]+0x9dc0]` (the global the slot main+0x395f398 points at; its +0x9da8 links the map
   markers' effect actor), through its XLink holder comps+0x68 with effect and sound (main+0x6d24a4 mode 2). Names by
   index: the table at main+0x373a150 (0 UltraHand_Launch ... 9 UltraHand_PlayerConnection, 17
