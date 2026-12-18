@@ -65,8 +65,9 @@ typedef struct {                       // a copy here of an object another playe
     int keep_until;                // (taken_tick) an object handed over to its new owner: kept while its first report comes
     uint8_t adopted;               // a copy enemy's own drop, paired with this object (adopt_for)
     int pick_wait;                 // (taken_tick) an adopted one no longer listed: kept until then for its pick-up here
-    uint8_t trail;                 // an arrow's copy (arrow_trail): 0 not flown, 1 its trail made and flying, 2 ended,
-                                   // 3 flying with none made here (nothing of it to stop)
+    uint8_t trail;                 // an arrow's copy (arrow_trail): 0 not flown, 1 its flight started here and flying, 2 ended,
+                                   // 3 flying with none started here (nothing of it to stop)
+    uint64_t tfo;                  // ... with trail 1: the flight object it was started on (its actor's; none other is touched)
     uint8_t tsaid;                 // ... its first loose tick logged (arrow_trail)
     int tstill;                    // ... ticks it has not moved
     float tlast[3];                // ... its place the tick before
@@ -996,7 +997,7 @@ void arrow_copies(Cpu *c, Slot *s) {
         if (k == COOP_OBJS) {
             for (k = 0; k < COOP_OBJS && MIRS(s)[k].state; k++) {}
             if (k == COOP_OBJS) continue;
-            MIRS(s)[k].id = o->id, MIRS(s)[k].state = WANTED, MIRS(s)[k].ticks = 0, MIRS(s)[k].actor = 0, MIRS(s)[k].blowing = 0, MIRS(s)[k].launched = 0, MIRS(s)[k].adopted = 0, MIRS(s)[k].pick_wait = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].att_name[0] = 0, MIRS(s)[k].life_set = 0, MIRS(s)[k].gen = 0, MIRS(s)[k].att = 0, MIRS(s)[k].fuse_ticks = 0, MIRS(s)[k].fuse_until = 0;
+            MIRS(s)[k].id = o->id, MIRS(s)[k].state = WANTED, MIRS(s)[k].ticks = 0, MIRS(s)[k].actor = 0, MIRS(s)[k].blowing = 0, MIRS(s)[k].launched = 0, MIRS(s)[k].adopted = 0, MIRS(s)[k].pick_wait = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].att_name[0] = 0, MIRS(s)[k].life_set = 0, MIRS(s)[k].gen = 0, MIRS(s)[k].att = 0, MIRS(s)[k].fuse_ticks = 0, MIRS(s)[k].fuse_until = 0;
             memcpy(MIRS(s)[k].name, o->name, sizeof MIRS(s)[k].name), MIRS(s)[k].name[sizeof MIRS(s)[k].name - 1] = 0;
         }
         MIRS(s)[k].flags = o->flags;
@@ -1046,7 +1047,7 @@ void arrow_copies(Cpu *c, Slot *s) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", slot_index(s), MIRS(s)[k].name,
                    MIRS(s)[k].id, coop_far_nearest(MIRS(s)[k].pos));
             copy_delete(c, s, k), set_driven(MIRS(s)[k].actor);
-            MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0;
+            MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0;
             continue;
         }
         if (MIRS(s)[k].state == WANTED && coop_far_from_players(MIRS(s)[k].pos)) continue;
@@ -1082,7 +1083,7 @@ void arrow_copies(Cpu *c, Slot *s) {
             if (!copy_alive(s, k) && copy_unloaded(MIRS(s)[k].actor, MIRS(s)[k].gen)) {
                 static int said_un;
                 if (said_un++ < 20) rt_log("coop: away: slot %d: this game unloaded its copy of object %u (%s): its owner's stays", slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name);
-                MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0;
+                MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0;
                 continue;
             }
             copy_lives(s, k);
@@ -1278,12 +1279,14 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
         if (!was) coop_guest_call(c, MOD_MAIN_BASE + 0x1d24498, fo, 0, 0, 0);
         // (main+0x1d24498 returns without an emit when +0x1ed is already set, the arrow's XLink user is null, or the
         // actor its link [[fo+0x50]+0x130] names has an attachment state other than 4; it sets +0x1ed after an emit,
-        // and in one case without one. Its handles are this copy's to stop only when it set the flag here and the
-        // ELink half names an entry: group 0xff is none, main+0x4f4e40)
+        // and in one case without one. The start is this copy's to undo when it set the flag here, whether or not the
+        // ELink half names an entry (group 0xff is none, main+0x4f4e40): the SLink half, or the other pair, may have
+        // been made alone. "Emitted" counts the ELink trail only)
         uint8_t h[16];
         memcpy(h, (void *)(uintptr_t)(fo + 0x1b0), 16);
-        if (was || !LD8(fo + 0x1ed) || h[0] == 0xff) MIRS(s)[k].trail = 3;
-        else atomic_fetch_add(&n_trail_emitted, 1);
+        if (was || !LD8(fo + 0x1ed)) MIRS(s)[k].trail = 3;
+        else MIRS(s)[k].tfo = fo;
+        if (MIRS(s)[k].trail == 1 && h[0] != 0xff) atomic_fetch_add(&n_trail_emitted, 1);
         uint32_t n = atomic_fetch_add(&n_trail_made, 1);
         if (n < 10 || (n & 255) == 0)
             rt_log("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here (its start flag %u, now %u; ELink handle %02x %04x %08x) (%u run, %u emitted, %u with no flight object, %u ended)",
@@ -1291,8 +1294,9 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
                    h[4] | h[5] << 8 | h[6] << 16 | (uint32_t)h[7] << 24, n + 1, atomic_load(&n_trail_emitted), atomic_load(&n_trail_noobj),
                    atomic_load(&n_trail_ended));
     } else if ((MIRS(s)[k].trail == 1 || MIRS(s)[k].trail == 3) && MIRS(s)[k].tstill >= ARROW_STILL) {   // (stuck: its trail stopped)
-        int mine = MIRS(s)[k].trail == 1;
-        MIRS(s)[k].trail = 2;
+        // (its own start only: the flight object it was started on, still its actor's)
+        int mine = MIRS(s)[k].trail == 1 && fo && fo == MIRS(s)[k].tfo;
+        MIRS(s)[k].trail = 2, MIRS(s)[k].tfo = 0;
         uint32_t n = atomic_load(&n_trail_ended);
         if (n < 10 || (n & 255) == 0)
             rt_log("coop: arrow trail: the copy of player %d's %s %u stands still: its trail stopped%s", slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id,
