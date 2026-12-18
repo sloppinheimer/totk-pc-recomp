@@ -35,9 +35,6 @@ fd_err_max | set by coop_enemy_copy.c
 frame | set by coop_check.c, coop_elem.c, coop_enemy.c, coop_enemy_act.c, coop_enemy_arm.c, coop_enemy_copy.c, coop_enemy_fx.c, coop_enemy_hit.c, coop_enemy_loot.c, coop_enemy_pose.c, coop_enemy_rel.c, coop_enemy_seq.c, coop_enemy_shot.c, coop_enemy_swarm.c, coop_ent_fuse.c, coop_mount.c, coop_standin_anim.c
 gear_wrote_rg | set by coop_enemy_copy.c
 gear_wrote_stx | set by coop_enemy_copy.c
-give_frame | set by coop_enemy.c
-give_on | set by coop_enemy.c, coop_enemy_copy.c
-give_still | set by coop_enemy.c
 hb_body | set by coop_enemy_copy.c
 hb_frame | set by coop_enemy_copy.c
 hit_hp | set by coop_enemy_hit.c
