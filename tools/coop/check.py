@@ -2269,6 +2269,29 @@ CARRY_JUMP_M = 0.3       # a carried part's one-frame step this far over its own
 HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
 HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
 HITFX_MIN = 5      # reactions needed to judge one direction
+HITFX_GONE_S = 0.5   # no frame row of the enemy in the other game within this long of the blow: that game has no actor of it
+HITFX_FAR_M = 60.0   # ... and is left out when that game's Link is at least this far (the runtime's EN_SEEN_M)
+
+
+def hitfx_gone(e, rows, mine, snaps):
+    """the other game has no actor of the enemy of reaction e, and its Link is far from it: no frame row of it there within
+    HITFX_GONE_S (rows: {id: its rows' times}; written within 40 m of any Link shown there, the stand-in of the Link it
+    struck among them), nor is it in that game's seconds about the blow (snaps; within 120 m), and its own Link
+    (links[0]) HITFX_FAR_M or more from where the striker's game has the enemy (mine: {id: [(t, place)]}). False when a place is not known. In
+    the survey of 2026-12-18 (Bokoblin_Bone_D) B's Link had ridden 335 to 509 m off, B had unloaded the Bokoblins, and
+    A's five blows there were counted as lost; B's log says "no actor of its enemy here" of each. One missing near the
+    other Link is still judged"""
+    t, ts = e['t'], rows.get(e['a'], [])
+    i = bisect.bisect_left(ts, t - HITFX_GONE_S)
+    if i < len(ts) and ts[i] <= t + HITFX_GONE_S:
+        return False
+    if any(abs(s['t'] - t) <= 1.5 and any(isinstance(x, dict) and x.get('id') == e['a'] for x in s.get('a') or ()) for s in snaps):
+        return False
+    at = min(mine.get(e['a'], ()), key=lambda r: abs(r[0] - t), default=None)
+    s = min((s for s in snaps if s.get('links')), key=lambda s: abs(s['t'] - t), default=None)
+    if at is None or s is None or abs(at[0] - t) > 1.0 or abs(s['t'] - t) > 2.0:
+        return False
+    return hdist(at[1], s['links'][0]) >= HITFX_FAR_M
 
 
 def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
@@ -2279,7 +2302,8 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
     kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
     has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
     stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
-    that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    that enemy plus a second (FA, FB: its copy not made yet), or while the other game has no actor of it, its own Link
+    HITFX_FAR_M or more away (hitfx_gone). Returns the count."""
     # (and a blow while the other game hid that enemy, "hm" in its second's line within 1 s: a Lynel in its teleport,
     # whose owner rightly took neither damage nor a reaction, build/survey-hitfx5's blow 1, research enemy/gaps/R77)
     hid = [{}, {}]
@@ -2289,19 +2313,26 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
                 if isinstance(x, dict) and x.get('hm'):
                     hid[g].setdefault(x.get('id'), []).append(r['t'])
     first = [{}, {}]
+    rows, at = [{}, {}], [{}, {}]   # (each enemy's frame rows' times, and its places)
     for g, F in enumerate((FA, FB)):
         for r in F:
             for x in r.get('a') or ():
                 if isinstance(x, list) and x:
                     first[g].setdefault(x[0], r['t'])
+                    rows[g].setdefault(x[0], []).append(r['t'])
+                    if len(x) > 3:
+                        at[g].setdefault(x[0], []).append((r['t'], x[1:4]))
     E = [[dict(e) for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
     # (a "T" whose hit-stop ("h", within 50 ms, the same enemy) names this game's own Link as the striker is its own blow:
     # a shockwave's or a shot's request names the shot as its source, not the Link or its gear, so the hook took it for
-    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events])
+    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events].
+    # Not by a hit-stop that has its own "G" of that enemy within 50 ms: both Links struck the Lynel within 40 ms in the
+    # survey of 2026-12-18 (Lynel_D, 16391.55 and 16394.80), and B's post for A's blow was taken as B's own, A's blow lost)
     for g, X in enumerate((EA, EB)):
         if me_ids[g] is None:
             continue
-        hs = [e for e in X if e.get('w') == 'h']
+        own = [(e['a'], e['t']) for e in E[g] if e['key'].startswith('G0')]
+        hs = [e for e in X if e.get('w') == 'h' and not any(a == e.get('a') and abs(t - e['t']) <= 0.05 for a, t in own)]
         for e in E[g]:
             if e['key'][0] == 'T' and any(h.get('a') == e['a'] and h.get('by') == f'L{me_ids[g]}' and abs(h['t'] - e['t']) <= 0.05 for h in hs):
                 e['key'] = 'G' + e['key'][1:]
@@ -2311,10 +2342,11 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
         other = 1 - g
         left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
                                                          or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0
-                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ())))]
+                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ()))
+                                                         or (FA or FB) and hitfx_gone(e, rows[other], at[g], (SA, SB)[other]))]
         mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
         if left:
-            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy yet, or hid it)')
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy, or hid it)')
         theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
         # (the other game's own blow on the same enemy in the same 50 ms shows a spark there too: its reaction manager
         # takes one hit reaction per target in a frame [guess: build/survey-hitfx5, B's blow at 70137.92 and A's own
