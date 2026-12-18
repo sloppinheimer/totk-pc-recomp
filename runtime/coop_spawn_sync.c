@@ -1203,12 +1203,18 @@ static void sp_taken(const SpawnPacket *sp, int from) {
         }
     rev_note(sp->key, sp->to, from), sp_answer(sp, from);
 }
+// Whether the game has taken a delete of that actor (+0x28 bit 17: docs/coop/facts/engine.md). It can stand on at state 2 to 6
+// a while, so a SPAWN right after its GONE found it "here", and it then went (the review of 48ee98a9).
+static int del_taken(uint64_t a) {
+    uint32_t f = 0;
+    return coop_rd(a + 0x28, &f, 4) && (f >> 17 & 1);
+}
 // Whether made[k] is being made under that key, or was made and is not going away: the copy its claim's link names, not an
 // actor made since at the address of one that went (made_is).
 static int made_here(int k, uint32_t key) {
     int32_t st = 0;
     if (!made[k].state || made[k].key != key) return 0;
-    return made[k].state == 1 || (made_is(k, made[k].actor) && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7);
+    return made[k].state == 1 || (made_is(k, made[k].actor) && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7 && !del_taken(made[k].actor));
 }
 
 // A horse's look for spawn_make, from its SPAWN's pad (bits 8..15 coat + 1, 16..19 feet + 1; 0 none): the copy is made with
@@ -1302,12 +1308,12 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         return;
     }
 }
-static void asleep_drop(uint32_t key, const char *why);   // (below: a SPAWN held for later, let go of)
+// (one of that key held for later is let go of by the caller, asleep_drop, once this says 1: its sender was answered as it was
+// kept, so one let go of with no copy asked for was lost)
 // (0: it could not be asked for now, no free made[] slot or the create refused; 1: here, being made, or not to be made)
 static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in[3], const float rot[9], int from, const char *why, int remake) {
     float pos[3];
     memcpy(pos, pos_in, sizeof pos);
-    asleep_drop(key, why);   // (one of that key held for later, at the place of an older SPAWN: this make is the newer word)
     if (remake) remake_stale(c, key, name, pos);   // (an animal's copy left where its SPAWN put it: below)
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
@@ -1315,7 +1321,7 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
         int32_t st = 0;
-        if (a && keyed[i].key == key && coop_world_spawn_key(a) == key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 7) return 1;   // (have it: alive, or made and not ready yet)
+        if (a && keyed[i].key == key && coop_world_spawn_key(a) == key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 7 && !del_taken(a)) return 1;   // (have it: alive, or made and not ready yet)
     }
     for (int k = 0; k < 32; k++) if (made_here(k, key)) return 1;   // (being made, or made and not going away)
     {   // A holder or reserve child: this game's own child of that relation key (coop_enemy_rel.c), asleep or not, takes
@@ -1388,7 +1394,7 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
         int32_t st = 0;
         float q[3];
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || del_taken(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
             coop_dist3(q, pos) > 3 || strcmp(coop_actor_name(a, nm, sizeof nm), name))
             continue;
         keyed_set(a, key);
@@ -1404,7 +1410,7 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
         uint64_t a = coop_world_enemy_at(i);
         float q[3], d;
         char nm[48];
-        if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        if (!coop_actor_live(a) || coop_world_spawn_key(a) || del_taken(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
             (d = coop_dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
             continue;
         best = a, bd = d;
@@ -1427,7 +1433,7 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
             uint64_t a = coop_world_enemy_at(i);
             float q[3], d;
             char nm[48];
-            if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+            if (!coop_actor_live(a) || coop_world_spawn_key(a) || del_taken(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
                 (d = coop_dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
                 continue;
             mb = a, md = d;
@@ -1486,11 +1492,12 @@ int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const 
     }
     return 0;
 }
+static void asleep_drop(uint32_t key, const char *why);   // (below: a SPAWN held for later, let go of)
 static void remake_tick(Cpu *c) {
     for (int i = 0; i < REMAKE_N; i++) {
         if (atomic_load_explicit(&remake[i].state, memory_order_acquire) != 2) continue;
         make_look = remake[i].look;
-        spawn_make(c, remake[i].key, remake[i].name, remake[i].pos, remake[i].rot, remake[i].from, "made again for the enemy sync", 1);
+        if (spawn_make(c, remake[i].key, remake[i].name, remake[i].pos, remake[i].rot, remake[i].from, "made again for the enemy sync", 1)) asleep_drop(remake[i].key, "made again for the enemy sync");
         make_look = 0;
         atomic_store_explicit(&remake[i].state, 0, memory_order_release);
     }
@@ -1683,7 +1690,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
             if (sp->kind == SPAWN_GONE) break;
             // (have it; an actor gone whose entry keyed_prune has not let go of yet is not it, nor is one not ready that
             // made[] does not hold: not answered, so the SPAWN comes again)
-            int have = coop_world_spawn_key(a) == sp->key && coop_actor_live(a);
+            int have = coop_world_spawn_key(a) == sp->key && coop_actor_live(a) && !del_taken(a);
             for (int k = 0; k < 32 && !have; k++) have = made_here(k, sp->key);
             if (have) sp_taken(sp, from);
             return;
@@ -1728,6 +1735,6 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     look_keep(sp->key, make_look);
     char why[32];
     snprintf(why, sizeof why, "made in player %d game", from);
-    if (spawn_make(c, sp->key, sp->name, sp->pos, sp->rot, from, why, 0)) sp_taken(sp, from);
+    if (spawn_make(c, sp->key, sp->name, sp->pos, sp->rot, from, why, 0)) asleep_drop(sp->key, why), sp_taken(sp, from);
     make_look = 0;
 }

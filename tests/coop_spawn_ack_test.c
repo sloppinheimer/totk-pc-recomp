@@ -27,7 +27,8 @@ static int n_out;
 void rt_log(const char *f, ...) {}
 #define plat_now_ns() now_ns
 #define coop_guest_call(...) ((void)0)
-static int coop_rd_t(uint64_t a, void *p, int n) { memset(p, 0, n); return t_there && a == t_there + COOP_ACTOR_STATE ? *(int32_t *)p = 3, 1 : 0; }
+static uint32_t t_flags;   // (its +0x28)
+static int coop_rd_t(uint64_t a, void *p, int n) { memset(p, 0, n); if (t_there && a == t_there + 0x28) return *(uint32_t *)p = t_flags, 1; return t_there && a == t_there + COOP_ACTOR_STATE ? *(int32_t *)p = 3, 1 : 0; }
 #define coop_rd(a, p, n) coop_rd_t(a, p, n)
 #define coop_player_actor() 1
 static int id_other(uint32_t kept, uint64_t a) { return kept && t_id && kept != t_id; }
@@ -115,6 +116,11 @@ int main(void) {
     rev_note(0x9999, 2000, 3);
     want(rev_cmp(0x1000, 1, 3) == 1 && rev_cmp(0x1001, 1, 3) == -1 && rev_cmp(0x9999, 2000, 3) == 0, "a full table: the oldest word's place is taken");
 
+    // a place held for later, and a newer SPAWN of its key near a Link
+    far_off = 1, take(word(9, 200, SPAWN_KIND, 10)), far_off = 0, can_make = 0;
+    want(!take(word(9, 201, SPAWN_KIND, 40)) && held(9) == 10, "no slot for the newer one: the held one stays, not answered");
+    can_make = 1;
+    want(take(word(9, 201, SPAWN_KIND, 40)) && held(9) == -1 && made_at[0] == 40, "... made when sent again: the held one let go of");
     // a copy being made whose GONE came
     made[4].state = 1, made[4].key = 8, made[4].from = 2, made[4].gone = 1;
     n = n_out;
@@ -126,7 +132,9 @@ int main(void) {
     made[4].state = 2, made[4].actor = t_there = 0x2000, memcpy(made[4].link + 0x10, &(uint32_t){77}, 4);
     t_id = 77;
     want(made_here(4, 8), "the copy its claim's link names: here");
-    t_id = 78;
+    t_flags = 1u << 17;
+    want(!made_here(4, 8), "... its delete taken, still in state 3: not here");
+    t_flags = 0, t_id = 78;
     want(!made_here(4, 8), "another actor at its address: not it");
 
     // the sender's side
