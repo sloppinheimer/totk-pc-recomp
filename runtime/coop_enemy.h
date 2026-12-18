@@ -360,6 +360,7 @@ typedef struct {
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_gauge, gauge_set, gauge_seed;   // (copy) its owner's battle-info word's bit 0; set here; its bit as this game's own AI left it is to be taken over (coop_enemy_copy.c "A hidden life gauge")
     uint8_t show_bur, bur_set, bur_seed; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; 1: this game's own AI ran it until now, what it left off is to be put back; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
+    _Atomic uint64_t pa_node; _Atomic uint32_t pa_frame, ai_frame;   // the prepare-appearance node this game's own AI last ticked for it, and the frame; the frame its graph runners were last let through (coop_enemy_copy.c "A vanish left entered")
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many

@@ -1310,6 +1310,30 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
 - The sweep-out table [comps+0x4a0]: its states only move the enemy's own bodies to another collision layer. **read**
   (research enemy/gaps/R20-rider-sweepout)
 - The rider keeps its mount as an actor link (horses-animals.md).
+- A vanish: the node class of `Common.prepareappearance.module` (a native module: its .ainb holds only its parameters
+  FadeOutFrame, IsEffectLink, ChemicalOn, HitOnlyGround, NoChangeCctUpdateRotateTypeAndMoveState, IsEnableDepthShadow,
+  IsEnableFadeOut, IsLifeGageOff, IsStealthPeception, IsRemoveAS, IsWaitEndInactive, IsNoDeleteModel). Vtable at
+  main+0x373ea28; Enter main+0xcab540 (slot +0xc8), Leave main+0xd0dee8 (slot +0xd8), whose tail call to slot +0x120
+  (main+0x21f4e24) returns at once. Enter: every body in no-hit reason 0 (main+0xcabb28(node, 1) ->
+  main+0x3cc9b4([comps+0x258], 0, 1, 1), or by a parameter [node+0x48] the same reason body by body, main+0x1b85d44);
+  by that same parameter each body of the physics unit [[[comps+0x50]+0x20]+0x10] has its collision filter saved in
+  the node (+0x30, count +0x28) and is put on layer 0x59 (main+0x8a3bec -> main+0xb1fdc0, the filter asked through the
+  body's request record +0x94 / +0x98 with flag 0x4000 of +0xd4); the AttentionSender's +0x20 bit 0 set (lock-on
+  invalid, its clients' +0x20 bit 0 cleared); by parameters: perception off (main+0x43abbc(.., 0)), the model hidden
+  (bit 2 of [comps+0x280]+0x9b, 1 into +0xac), bit 0 of the battle-info +0x40 (the gauge, section 12.3), bit 0 of
+  [comps+0x298]+0x118 set to a parameter's value; and bit 3 of [comps+0x180]+0x20 set. Which named parameter sits at
+  which node field is inferred from what each gates ([node+0x48] HitOnlyGround, the layer being "ground only"). The
+  Leave undoes each, the layers from the saved filters (main+0xb1fdc0), and calls main+0xa657b4(sender) when the
+  lock-on word goes from 1 to 0. Used by the
+  Yiga's warp `Assassin_Common.common.warpcore` (the Blademaster's and the footsoldier's DoronDisappear / DoronAppear),
+  whose immediate parameters set ChemicalOn, HitOnlyGround, IsLifeGageOff, IsStealthPeception, IsWaitEndInactive and
+  NoChangeCct... **read** (decompiles; the parameters by their name offsets in the 1.4.3 pack). The graphs of 56 actor
+  packs name it or a global module that runs it (pop-up Lizalfos and Octoroks, Wizzrobes, Lynels, bone Bokoblins and Moblins, Phantom Ganon, the
+  Gloom swarms, Sages among them). That it ticks through the node tick main+0x1920 is **assumed**, not read (the fix
+  logs its first tick for each enemy run here: "ticks a vanish node"). An actor whose AI stops inside the node keeps
+  all of it: the tester's game 1 gave a Yiga footsoldier away 2.4 s into its vanish, and its copy there could not be struck or locked onto for the rest of the
+  fight while the owner's game locked onto it. **inferred** from the logs of 2026-12-18 (marks 4 to 8) and the
+  decompiles; the fix (coop_enemy_copy.c "A vanish left entered", Yiga only) runs the node's Leave on such a copy.
 
 ### 12.7 The graph census of outward acts
 

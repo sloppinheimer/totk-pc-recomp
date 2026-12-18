@@ -1939,6 +1939,80 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: buried: %llx is a copy no longer: put back what was off on it as its owner's (%x: 1 Tgt, 2 Tg, 4 lock-on)", (unsigned long long)actor, set);
 }
+// ---- A vanish left entered (the tester's play of 2026-12-18, 00:21, marks 4 to 8) ------------------------------------
+// A Yiga's vanish in smoke (Assassin_Common.common.warpcore, the Blademaster's and the footsoldier's warps) runs the
+// node class of Common.prepareappearance.module. Its Enter (main+0xcab540, vtable slot +0xc8) takes the enemy out of
+// reach: every body in no-hit reason 0 (main+0xcabb28 -> main+0x3cc9b4([comps+0x258], 0, 1, 1)); by a parameter (by
+// what it does, HitOnlyGround, which the warpcore sets) each body of its physics unit saved in the node and put on
+// collision layer 0x59 (main+0x8a3bec); its lock-on invalid (the AttentionSender [comps+0x130], bit 0 of +0x20, its
+// clients let go); by parameters its perception off, its model hidden, its gauge off. Its Leave (main+0xd0dee8, slot
+// +0xd8) puts each back, the bodies' layers from what the Enter saved, and then calls the base Leave (slot +0x120,
+// main+0x21f4e24, which returns at once) [read: the decompiles; facts/enemies.md 12.6].
+// A copy runs no node, so nothing of this happens to a copy; but a game that gives the enemy away while its own AI is
+// inside the vanish never runs the Leave: the tester's game 1 gave a Yiga footsoldier away 2.4 s into its vanish (its
+// DoronDisappear, no DoronAppear), and its copy there showed again by its owner's looks but could not be struck,
+// touched or locked onto for the rest of the fight while the owner's game locked onto it.
+// So the node is noted at each of its ticks this game's AI runs (main+0x1920, by its class's vtable, in en_copy_hook's
+// read of it) with the frame, and the frame of the last graph runner let through for the actor (ai_frame) is kept. A
+// node still entered when the AI stopped ticked in that last frame; one left earlier ticked no more. So a copy's
+// pre-calc, once its AI has stopped (not let through this frame or the last), takes the node noted: ticked in the AI's
+// last frame or the one before, of the class and of this actor, and its lock-on still invalid (bit 0 of the sender's
+// +0x20, which the Enter sets and the Leave clears), it runs the node's own Leave. Whatever the path that made it a
+// copy (a hand-over, a rest and another game's claim, a warm-up). The node lives in the actor's AI, which a copy keeps.
+// Its model's hidden bit is kept as it was before the Leave: a copy is drawn as its owner's looks say (the owner may
+// still be inside its own vanish). Should this game take the enemy over inside that node again, its AI's own Leave runs
+// once more, which puts back the same saved layers and finds the rest put back.
+// Yiga only (Enemy_Assassin_*): the graphs of 56 actor packs name the node or a global module that runs it (pop-up Lizalfos and Octoroks, Wizzrobes, Lynels,
+// bone Bokoblins and Moblins, Phantom Ganon, the Gloom swarms, Sages among them), some of which wait hidden inside it;
+// a Leave on their copy while their owner still waits would show it. Not looked into for them.
+#define PA_VT 0x373ea28     // (the node class's vtable; slot +0xd8 is the Leave)
+#define PA_LEAVE 0xd0dee8
+static void pa_tick(uint64_t node, uint64_t off_actor) {   // (a tick of the class's node, any thread; off_actor: the switched-off actor of this thread's calc)
+    uint64_t a = coop_node_actor(node);
+    if (a <= 0x10000 || a == off_actor) return;   // (a tick turned away is no tick)
+    EnCell *m = en_cell_of(a);
+    if (!m) return;
+    uint64_t was = atomic_exchange_explicit(&m->pa_node, node, memory_order_relaxed);
+    atomic_store_explicit(&m->pa_frame, coop_sess_frame_no(), memory_order_relaxed);
+    static _Atomic int said;
+    char an[48];
+    if (was != node && atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: vanish: %s %llx's AI ticks a vanish node (%llx), run here", coop_actor_name(a, an, sizeof an), (unsigned long long)a, (unsigned long long)node);
+}
+static void pa_leave(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
+    uint64_t node = atomic_load_explicit(&m->pa_node, memory_order_relaxed);
+    if (!node) return;
+    uint32_t fr = coop_sess_frame_no(), af = atomic_load_explicit(&m->ai_frame, memory_order_relaxed), pf = atomic_load_explicit(&m->pa_frame, memory_order_relaxed);
+    if ((int32_t)(fr - af) < 2 || (int32_t)(fr - pf) < 2) return;   // (its AI still runs, or the node still ticks: a warm-up's thinking; judged once it has stopped)
+    atomic_store_explicit(&m->pa_node, 0, memory_order_relaxed);
+    static _Atomic int said;
+    if (strncmp(name, "Enemy_Assassin_", 15)) return;
+    uint64_t vt = coop_rd_ptr(node), at = coop_attention_comp(actor);
+    uint32_t w = 0;
+    if (vt != MOD_MAIN_BASE + PA_VT || coop_node_actor(node) != actor) return;
+    int entered = af && pf && af - pf <= 1u && at && coop_rd(at + 0x20, &w, 4) && (w & 1);   // (its last tick in the AI's last run or the one before: a tick with no run of its own is not taken)
+    if (!entered) {
+        if (atomic_fetch_add(&said, 1) < 60)
+            rt_log("coop: en: vanish: the copy %s %llx: its AI's vanish node is not taken as entered (its last tick at frame %u, its AI's last run at %u, lock-on word %x)",
+                   name, (unsigned long long)actor, pf, af, w);
+        return;
+    }
+    uint64_t gmc = coop_rd_ptr(coop_actor_comps(actor) + 0x280);
+    uint8_t hid = 0;
+    int hid_ok = gmc && coop_rd(gmc + 0x9b, &hid, 1);
+    coop_guest_call(c, MOD_MAIN_BASE + PA_LEAVE, node, 0, 0, 0);
+    uint8_t hid2 = 0;
+    if (hid_ok && (hid & 4) && coop_rd(gmc + 0x9b, &hid2, 1) && !(hid2 & 4)) {   // (hidden before: hidden again, as the Enter hides it)
+        hid2 |= 4;
+        memcpy((void *)(uintptr_t)(gmc + 0x9b), &hid2, 1);
+        __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
+    }
+    uint32_t w2 = 0;
+    coop_rd(at + 0x20, &w2, 4);
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: vanish: the copy %s %llx was left inside its own AI's vanish (node %llx): its Leave run here, so it can be struck and locked onto again (lock-on word %x -> %x)",
+               name, (unsigned long long)actor, (unsigned long long)node, w, w2);
+}
 // ---- A captain's device (research enemy/gaps R62 Constructs 3) ---------------------------------------------------------
 // A captain construct switches the Zonai device fused to its weapon (a flamethrower, a fan) by its nodes
 // OneShotSendMessageSpecialPartsControlOn/Off, which post the device's on and off messages (0x6b510000 / 0x6b510001)
@@ -4418,6 +4492,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t nvt = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0]) : 0;
         if (nvt == MOD_MAIN_BASE + 0x38ef118 && two_front_tick(c)) return 1;   // (SelectorMoveToCameraFrontXZ: a Lynel's, above)
         if (nvt == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
+        if (nvt == MOD_MAIN_BASE + PA_VT) pa_tick(c->x[0], tl_off_actor);   // (a vanish's node: "A vanish left entered")
         en_zstuck_node(c);   // (a Gibdo's stuck items: coop_enemy_zstuck.c)
         if (coop_sage_node_tick(c->x[0])) return 1;   // (a node of a Sage copy: refused, coop_sage.c; nothing read while none is made)
         if (!tl_off_actor) return 0;
@@ -4587,6 +4662,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) ||
         (!atomic_load_explicit(&m->warm, memory_order_relaxed) && (warm_fallback(m)))) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
+        atomic_store_explicit(&m->ai_frame, coop_sess_frame_no(), memory_order_relaxed);   // (its AI runs: "A vanish left entered")
         return 0;
     }
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) atomic_fetch_add_explicit(&m->warm_turned, 1, memory_order_relaxed);
@@ -6385,6 +6461,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); boss_gear_write(c, actor, m, an); { en_flock_write(c, actor, en_cell(m)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         en_hsm_copy(actor, m);   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
+        { char pn[48]; coop_actor_name(actor, pn, sizeof pn); pa_leave(c, actor, m, pn); }   // (a vanish this game's own AI left entered: "A vanish left entered")
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
         gauge_apply(actor, m, 0);  // ("A hidden life gauge")
         shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
@@ -8137,6 +8214,7 @@ void en_copy_cell_fresh(EnCell *m) {
     // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
     // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
     m->show_ntc = m->ntc_done = 0;
+    atomic_store(&m->pa_node, 0), atomic_store(&m->pa_frame, 0), atomic_store(&m->ai_frame, 0);   // ("A vanish left entered": of the earlier actor)
     m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
     m->show_bhave = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
     m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
