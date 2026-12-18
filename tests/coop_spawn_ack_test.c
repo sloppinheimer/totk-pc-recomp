@@ -12,12 +12,13 @@
 #include "coop_state.h"
 #define KEYED_N 128
 static struct { _Atomic uint64_t actor; _Atomic uint32_t key; uint32_t nh; _Atomic uint32_t id, used; } keyed[KEYED_N];
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ns; int from; uint8_t gone; } made[32];
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ns; int from; uint8_t gone; _Alignas(16) uint8_t link[0x40]; } made[32];
 static struct { uint32_t key; uint64_t ns; char name[48]; uint8_t gone; } let_go[64];
 static _Atomic uint32_t test_foe_key;
 static uint32_t make_look;
 static uint64_t now_ns = 10000000000ull;
-static uint32_t t_sess = 1, t_pres = 1;
+static uint32_t t_sess = 1, t_pres = 1, t_id;   // (t_id: the id of the actor at the address)
+static uint64_t t_there;                        // the address an actor in state 3 is at
 static float sender[3];          // the sender's last place here
 static int far_off, can_make = 1, live = 1, n_made;
 static float made_at[3];
@@ -26,7 +27,10 @@ static int n_out;
 void rt_log(const char *f, ...) {}
 #define plat_now_ns() now_ns
 #define coop_guest_call(...) ((void)0)
-#define coop_rd(a, p, n) (memset(p, 0, n), 0)
+static int coop_rd_t(uint64_t a, void *p, int n) { memset(p, 0, n); return t_there && a == t_there + COOP_ACTOR_STATE ? *(int32_t *)p = 3, 1 : 0; }
+#define coop_rd(a, p, n) coop_rd_t(a, p, n)
+#define coop_player_actor() 1
+static int id_other(uint32_t kept, uint64_t a) { return kept && t_id && kept != t_id; }
 #define coop_actor_live(a) live
 #define coop_world_spawn_key(a) (live ? 0x55u : 0u)
 #define coop_enemy_spawn_synced(n) 1
@@ -78,7 +82,13 @@ int main(void) {
     want(take(word(1, 12, SPAWN_KIND, 2800)) && held(1) == -1, "the SPAWN before that GONE, late: not kept again");
     want(take(word(1, 14, SPAWN_KIND, 2800)) && held(1) == 2800, "made again after its GONE: taken");
     t_pres++;
-    want(take(word(1, 1, SPAWN_KIND, 2900)) && held(1) == 2900, "its player came back, counting from 1: taken");
+    want(take(word(1, 12, SPAWN_KIND, 2850)) && held(1) == 2800, "its presence changed (its first STATE): the older one still is");
+    want(take(word(1, 0x80000000u, SPAWN_KIND, 2900)) && held(1) == 2900, "another run of its game, its count elsewhere: taken");
+    want(take(word(1, 0x100, SPAWN_KIND, 2950)) && held(1) == 2950, "... and one whose count is far below: taken");
+    far_off = 0, can_make = 0, now_ns += 1000000000ull, asleep_tick(NULL, now_ns);
+    want(held(1) == 2950, "near a Link now, no slot to make it in: still kept");
+    can_make = 1, now_ns += 1000000000ull, asleep_tick(NULL, now_ns);
+    want(held(1) == -1 && n_made == 1 && made_at[0] == 2950, "... made there once there is one");
 
     far_off = 0, sender[0] = 0;
     can_make = 0;
@@ -101,10 +111,23 @@ int main(void) {
     want(!take(word(0x55, 90, SPAWN_KIND, 10)), "an entry whose actor went: not answered");
     live = 1;
     want(take(word(0x55, 90, SPAWN_KIND, 10)), "its enemy here: answered");
-    rev_cmp(0x1000, 1000, 3);   // (as spawn_take asks before it notes)
     for (uint32_t i = 0; i < REV_IN_N; i++) rev_note(0x1000 + i, 1000 + i, 3);
     rev_note(0x9999, 2000, 3);
     want(rev_cmp(0x1000, 1, 3) == 1 && rev_cmp(0x1001, 1, 3) == -1 && rev_cmp(0x9999, 2000, 3) == 0, "a full table: the oldest word's place is taken");
+
+    // a copy being made whose GONE came
+    made[4].state = 1, made[4].key = 8, made[4].from = 2, made[4].gone = 1;
+    n = n_out;
+    SpawnPacket w3 = word(8, 5, SPAWN_KIND, 10), badw = word(8, 100, SPAWN_KIND, NAN), off = word(8, 100, SPAWN_KIND, 9000);
+    spawn_take(NULL, &w3, 3), spawn_take(NULL, &badw, 2), spawn_take(NULL, &off, 2);
+    want(made[4].gone && n_out == n, "another player's SPAWN, one with no number, one too far: still to be deleted, none answered");
+    want(take(word(8, 100, SPAWN_KIND, 10)) && !made[4].gone, "its maker's SPAWN taken: kept");
+    // a copy that went, another actor at its address
+    made[4].state = 2, made[4].actor = t_there = 0x2000, memcpy(made[4].link + 0x10, &(uint32_t){77}, 4);
+    t_id = 77;
+    want(made_here(4, 8), "the copy its claim's link names: here");
+    t_id = 78;
+    want(!made_here(4, 8), "another actor at its address: not it");
 
     // the sender's side
     SpawnPacket a = word(7, 0, SPAWN_KIND, 1), b = word(7, 0, SPAWN_KIND, 2);

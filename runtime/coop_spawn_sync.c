@@ -1103,6 +1103,8 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 // Each carries its sender's revision (SpawnPacket.to), one count for all its keys, so a later word about a key always has
 // the higher one, a key made again after its GONE too; a resend keeps its own. The answer gives it back (its pad). The
 // channel keeps no order: spawn_take ignores a word older than the newest it took of that key from that player (rev_in).
+// The count starts anywhere in 32 bits in each run of the game, so the words of a player's run before, or of the one who had
+// its seat before, are not within REV_SPAN of its own and are not taken for newer ones of it.
 // Revision 0 is none (a game without revisions, far_copy_test): taken as it comes.
 #define SP_OUT_N 64
 static struct { SpawnPacket p; uint64_t sent_ns; uint32_t acked; uint8_t tries, used; } sp_out[SP_OUT_N];
@@ -1110,6 +1112,9 @@ static _Atomic uint32_t sp_n_sent, sp_n_resent, sp_n_acked, sp_n_given_up;
 static _Atomic uint32_t sp_rev;
 static void sp_send(const SpawnPacket *word) {
     SpawnPacket p = *word, *sp = &p;
+    uint64_t t = plat_now_ns();
+    uint32_t none = 0;
+    atomic_compare_exchange_strong(&sp_rev, &none, coop_fnv1a(COOP_FNV_SEED, &t, sizeof t) | 1);
     do p.to = atomic_fetch_add(&sp_rev, 1) + 1; while (!p.to);
     coop_net_hit_send(sp, sizeof *sp);
     atomic_fetch_add(&sp_n_sent, 1);
@@ -1169,29 +1174,42 @@ static void sp_answer(const SpawnPacket *sp, int from) {   // (its kind, place a
     memcpy(ack.pos, sp->pos, 12);
     coop_net_hit_send(&ack, sizeof ack);
 }
-// The newest revision taken of each key from each player. A player's are let go of when it or this game's session changed:
-// its game started again counts from 1. Full: the oldest word's place is taken.
+// The newest revision taken of each key from each player (at: the order they were taken in). Full: the one taken longest ago
+// goes. Not let go of with the player's presence: that changes at its first STATE too, after words of its own were taken, and
+// a word still queued here from before it left is read after (the review of b732c453); sp_rev's start tells the runs apart.
 #define REV_IN_N 256
-static struct { uint32_t key, rev; } rev_in[COOP_MAX_PLAYERS + 1][REV_IN_N];
-static struct { uint32_t sess, pres; } rev_who[COOP_MAX_PLAYERS + 1];
+#define REV_SPAN (1u << 20)   // (a word this much below the newest or less is an older one; any other is of another run)
+static struct { uint32_t key, rev, at; } rev_in[COOP_MAX_PLAYERS + 1][REV_IN_N];
 static int rev_cmp(uint32_t key, uint32_t rev, int from) {   // against the newest taken: -1 older, 0 the same, 1 newer, or none taken
-    uint32_t sess = coop_net_session(), pres = coop_net_presence(from);
-    if (rev_who[from].sess != sess || rev_who[from].pres != pres)
-        memset(rev_in[from], 0, sizeof rev_in[from]), rev_who[from].sess = sess, rev_who[from].pres = pres;
     for (int k = 0; rev && k < REV_IN_N; k++)
-        if (rev_in[from][k].key == key) return rev == rev_in[from][k].rev ? 0 : (int32_t)(rev - rev_in[from][k].rev) < 0 ? -1 : 1;
+        if (rev_in[from][k].key == key) return rev == rev_in[from][k].rev ? 0 : rev_in[from][k].rev - rev <= REV_SPAN ? -1 : 1;
     return 1;
 }
 static void rev_note(uint32_t key, uint32_t rev, int from) {   // (taken: rev_cmp said it is not older)
+    static uint32_t n;
     if (!rev) return;
     int f = 0;
     for (int k = 0; k < REV_IN_N; k++) {
         if (rev_in[from][k].key == key) { f = k; break; }
-        if (rev_in[from][f].key && (!rev_in[from][k].key || (int32_t)(rev_in[from][k].rev - rev_in[from][f].rev) < 0)) f = k;
+        if (rev_in[from][k].at < rev_in[from][f].at) f = k;   // (a free one's at is 0)
     }
-    rev_in[from][f].key = key, rev_in[from][f].rev = rev;
+    rev_in[from][f].key = key, rev_in[from][f].rev = rev, rev_in[from][f].at = ++n;
 }
-static void sp_taken(const SpawnPacket *sp, int from) { rev_note(sp->key, sp->to, from), sp_answer(sp, from); }
+static void sp_taken(const SpawnPacket *sp, int from) {
+    for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)   // (a SPAWN after a GONE of a copy being made: the newer word)
+        if (made[k].state && made[k].key == sp->key && made[k].gone) {
+            made[k].gone = 0;
+            rt_log("coop: spawn sync: %s %08x made again in player %d game: kept", made[k].name, sp->key, from);
+        }
+    rev_note(sp->key, sp->to, from), sp_answer(sp, from);
+}
+// Whether made[k] is being made under that key, or was made and is not going away: the copy its claim's link names, not an
+// actor made since at the address of one that went (made_is).
+static int made_here(int k, uint32_t key) {
+    int32_t st = 0;
+    if (!made[k].state || made[k].key != key) return 0;
+    return made[k].state == 1 || (made_is(k, made[k].actor) && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7);
+}
 
 // A horse's look for spawn_make, from its SPAWN's pad (bits 8..15 coat + 1, 16..19 feet + 1; 0 none): the copy is made with
 // OverwriteColorType and OverwriteFootType in its instance list, as the owned-horse manager makes it (main+0x981330), so
@@ -1299,11 +1317,7 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
         int32_t st = 0;
         if (a && keyed[i].key == key && coop_world_spawn_key(a) == key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 7) return 1;   // (have it: alive, or made and not ready yet)
     }
-    for (int k = 0; k < 32; k++) {
-        int32_t st = 0;
-        if (made[k].key != key || !made[k].state) continue;
-        if (made[k].state == 1 || (made[k].actor && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7)) return 1;   // (being made, or made and not going away)
-    }
+    for (int k = 0; k < 32; k++) if (made_here(k, key)) return 1;   // (being made, or made and not going away)
     {   // A holder or reserve child: this game's own child of that relation key (coop_enemy_rel.c), asleep or not, takes
         // it; one this game's parent does not have (a summon its AI made) is made by name below. A re-make too.
         uint64_t own = coop_enemy_rel_child(key);
@@ -1600,9 +1614,10 @@ static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 m
         uint64_t age;
         if (asleep_far(&asleep[k].sp, asleep[k].from)) continue;
         if (!coop_player_actor() || !coop_net_remote(asleep[k].from, &st, &age) || age >= COOP_STATE_FRESH_NS) continue;   // (a Link of the two is not known now: asked again)
-        asleep[k].used = 0, n++, n_asleep_made++;
+        asleep[k].used = 0, n++;
         make_look = 0;
-        spawn_make(c, asleep[k].sp.key, asleep[k].sp.name, asleep[k].sp.pos, asleep[k].sp.rot, asleep[k].from, "made in the other game before, near a Link now", 0);
+        if (spawn_make(c, asleep[k].sp.key, asleep[k].sp.name, asleep[k].sp.pos, asleep[k].sp.rot, asleep[k].from, "made in the other game before, near a Link now", 0)) n_asleep_made++;
+        else asleep[k].used = 1;   // (no slot to make it in now: its sender was answered as it was kept, so it is asked again here)
     }
 }
 // Whether a GONE of that key from that player may delete what has it here: not an enemy this game made and announced
@@ -1625,6 +1640,11 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         return;
     }
     if (!coop_net_valid_id(from)) return;
+    if (sp->kind == SPAWN_KIND) {   // (one no game of this build sends: refused, before it changes anything)
+        if ((sp->pad & 0xfff000feu) || memchr(sp->name, 0, sizeof sp->name) == NULL || !coop_enemy_spawn_synced(sp->name)) return;
+        for (int i = 0; i < 3; i++) if (!isfinite(sp->pos[i]) || fabsf(sp->pos[i]) > 1e5f) return;   // (a NaN place matched any enemy's below;
+        for (int i = 0; i < 9; i++) if (!isfinite(sp->rot[i]) || fabsf(sp->rot[i]) > 1e3f) return;   // a matrix may carry scale)
+    }
     // Its sender sends a word again until every player has answered it (sp_out). A GONE is answered at once. A SPAWN is
     // answered once it is taken: its enemy here or asked for, or kept for later. One refused for now only (its sender's place
     // here still the one from before a warp, the rate, no slot to make it in) is not, so it comes again: answered before
@@ -1645,11 +1665,10 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         if (said++ < 20) rt_log("coop: spawn sync: a GONE of %08x from player %d: not that player's enemy here, refused", sp->key, from);
         return;
     }
-    for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)   // (a SPAWN after a GONE of a copy being made: kept, below)
-        if (made[k].state && made[k].key == sp->key && made[k].gone) {
-            made[k].gone = 0;
-            rt_log("coop: spawn sync: %s %08x made again in player %d game: kept", made[k].name, sp->key, from);
-        }
+    // A copy being made whose GONE came is kept at a later SPAWN of the player it is made for (sp_taken). Another player's is
+    // not answered, so it comes again once that copy is gone.
+    for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)
+        if (made[k].state && made[k].key == sp->key && made[k].gone && made[k].from != from) return;
     for (int i = 0; i < KEYED_N; i++)
         if (keyed[i].key == sp->key && atomic_load(&keyed[i].actor)) {
             uint64_t a = atomic_load(&keyed[i].actor);
@@ -1665,9 +1684,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
             // (have it; an actor gone whose entry keyed_prune has not let go of yet is not it, nor is one not ready that
             // made[] does not hold: not answered, so the SPAWN comes again)
             int have = coop_world_spawn_key(a) == sp->key && coop_actor_live(a);
-            int32_t st = 0;
-            for (int k = 0; k < 32 && !have; k++)
-                have = made[k].key == sp->key && (made[k].state == 1 || (made[k].state == 2 && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7));
+            for (int k = 0; k < 32 && !have; k++) have = made_here(k, sp->key);
             if (have) sp_taken(sp, from);
             return;
         }
@@ -1694,10 +1711,6 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
             }
         return;
     }
-    if (sp->kind != SPAWN_KIND || (sp->pad & 0xfff000feu) || memchr(sp->name, 0, sizeof sp->name) == NULL || !coop_enemy_spawn_synced(sp->name)) return;
-    for (int i = 0; i < 3; i++) if (!isfinite(sp->pos[i]) || fabsf(sp->pos[i]) > 1e5f) return;   // (a NaN place matched
-    for (int i = 0; i < 9; i++) if (!isfinite(sp->rot[i]) || fabsf(sp->rot[i]) > 1e3f) return;   // any enemy's below;
-                                                                                              // a matrix may carry scale)
     {   // At most 32 a second from a player, and within 500 m of where it last stood: one game asked this one for any
         // number of enemies anywhere (code review, 2026-11-17). Its own spawners make what it announces, near it.
         static CoopRate rate[COOP_MAX_PLAYERS + 1];
