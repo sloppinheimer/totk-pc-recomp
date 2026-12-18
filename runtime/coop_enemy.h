@@ -201,7 +201,8 @@ typedef struct {
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
     uint8_t clip_far;                 // (a copy) its last calc took the reduced body with no Link near it: clip_drive leaves its clip to this game (slots_apply)
     uint8_t nd_off[EN_SLOT_N], nd_puts[EN_SLOT_N]; uint32_t nd_cmd[EN_SLOT_N];   // (a copy) frames running a slot's nodes stood off their owner's, puts of them in the command nd_cmd (nodes_meet)
-    uint32_t bind_fr[EN_SLOT_N], bind_cmd[EN_SLOT_N];   // (a copy) the frame another slot was played again here with this slot's command, and that command: a slot its play dragged along is played on its own (slots_apply, "A slot dragged along"); 0 none
+    uint32_t bind_fr[EN_SLOT_N], bind_cmd[EN_SLOT_N]; float bind_fall[EN_SLOT_N];   // (a copy) the frame another slot was played again here with this slot's command just after a give, that command and how far that slot's owner's clock fell: a slot its play dragged along is played on its own (slots_apply, "A slot dragged along"); 0 none
+    float nd_big[EN_SLOT_N];          // (a copy) its slot's paired node farthest off its owner's in the last compare, signed, clock units (nodes_meet)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)
     _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
