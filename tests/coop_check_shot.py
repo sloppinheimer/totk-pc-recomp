@@ -124,6 +124,7 @@ CASES += [
     ("a rock judged after both games' struck the ground, the two at one place at the end", bounce((-0.9, 0.2, -1.4), 0.4), 0),
     ('the same, five metres apart at the end', bounce((-0.9, 0.2, -1.4), 5.0), 1),
     ("the same, its copy's flying on", bounce((-9.35, -13.0, -4.54), 0.4), 1),
+    ("the same, the copy's turned by its bounce and as fast (Bokoblin_Boss 2026-12-18)", bounce((-4.0, -2.0, -9.5), 0.7), 0),
     ("the same, its owner's still flying and the copy's struck", bounce((-0.9, 0.2, -1.4), 0.4, own60=(-9.35, -13.0, -4.54)), 1),
 ]
 

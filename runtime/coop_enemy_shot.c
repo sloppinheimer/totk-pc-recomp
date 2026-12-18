@@ -1876,7 +1876,8 @@ static int block_here(const Shot *h, uint8_t *q, int *co_out) {
 // to LIE_WAIT frames, then is made as before. The lying arrow goes from the copy's game, as its owner's went from its.
 // A record shot and not back (+0xdf 2) however near: a Construct's copy's rock lay 3.5 m from it, was prepared there and
 // thrown from the ground while its owner's was in the hand (build/rune2-1201/Zonau_Robot_S, A 39291.72 at 3625.15 1295.78
-// -520.06, B's 39291.65 at 3621.75 1297.17 -521.03). Counted.
+// -520.06, B's 39291.65 at 3621.75 1297.17 -521.03). Counted. The sleep lasts a frame, shorter than the checker's look at
+// pooled actors, so it is told to the census (coop_census_slept) and the prepare's wake is recorded as the owner's is.
 #define LIE_M 5.0f
 #define LIE_WAIT 10
 static _Atomic uint32_t n_lie_slept, n_lie_late;
@@ -1886,6 +1887,8 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     if (!rp || !coop_rd(rp + COOP_ACTOR_STATE, &st, 4)) return 0;
     if (COOP_STATE_ASLEEP(st)) {
         if (h->lie_tries) {
+            float lay[3];   // (asleep a frame or so before the prepare wakes it: the census' look would miss it, coop_check.c coop_census_slept)
+            if (coop_rd(rp + COOP_ACTOR_POS, lay, 12)) coop_census_slept(rp, lay);
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx asleep after %u frames: prepared at the hand", h->key, h->idx, (unsigned long long)rp, h->lie_tries);
         }

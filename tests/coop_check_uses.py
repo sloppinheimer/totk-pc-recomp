@@ -107,6 +107,8 @@ CASES = [
     ("evidence in A: B picked its rock up unlabelled, A's wake names the shooter", T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), T(wakes=[(1010.6, '')], throws=[1011.0]), '', 0),
     ('the excused wake names another enemy (Bokoblin_Bone_D)', T(wakes=[(1010.0, 'near:' + OTHER)], throws=[1010.5]), T(wakes=[1010.9], throws=[1010.6]), 'A', 0),
     ('throws whose shooter is not known: the labelled wake is judged', T(wakes=[1010.0], throws=[(1010.5, '-')]), T(wakes=[1010.9], throws=[(1010.6, '-')]), 'A', 0),
+    ("two wakes at one shot in B, the other the replay of A's dropped prepare (Bokoblin_Boss 2026-12-18): a shot takes one",
+     T(wakes=[1009.5, 1011.0], throws=[1011.1]), T(wakes=[1010.4, 1010.4], throws=[1010.6]), '', 0),
     ("the evidence near the throw's own shooter, unabsorbed", T(wakes=[(1010.6, '')], throws=[1011.0]), T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), '', 0),
     # (census: a map-placed thing loaded again and again in one game, one live at a time, is left out; five live at once
     # in one game against one in the other fail)
