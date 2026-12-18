@@ -1856,7 +1856,7 @@ static void own_end_put(Enid id, uint64_t from, uint32_t fn, uint32_t key, int32
 static int own_ended(const Shot *h) {   // 1: its old owner ended that prepare's hold, or may have
     plat_mutex_lock(&own_end_lk);
     uint64_t now = en_now();
-    int hit = own_end_lost && now - own_end_lost < OWN_END_KEEP;
+    int hit = (own_end_lost && now - own_end_lost < OWN_END_KEEP) || now - h->taken_ns > 3 * SEC;   // (and one so old, after a stall, that what ended it may be gone from here)
     for (int i = 0; i < OWN_END_N && !hit; i++) {
         if (!own_end[i].ns || now - own_end[i].ns >= OWN_END_KEEP || own_end[i].from != h->from || own_end[i].via != h->via || !enid_eq(own_end[i].id, h->id)) continue;
         uint32_t fn = own_end[i].fn;
@@ -2033,6 +2033,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     // (kind 3: a prepare stated again for a record its owner still holds, of the enemy's own Shooter only: "A copy's held
     // projectiles in step". Older games refuse it by its kind)
     if (ms->kind == 3 && (ms->via || ms->sub || ms->id.b == EN_DRAGON_B)) { atomic_fetch_add(&n_hs_refused, 1); return 1; }
+    if (ms->kind == 2 && ms->sub != 1 && ms->id.b != EN_DRAGON_B) own_end_put(ms->id, m->from, FN_SHOOT, ms->key, ms->idx, ms->via, ms->seq);   // (it ends its record's hold: "A prepare at a hand-over"; before a slot is asked for, as none may be free)
     Shot *h = shot_take();
     if (!h) { atomic_fetch_add(&n_full_take, 1); return 1; }   // (no free slot: counted apart from a shot with no copy here)
     memset(h->q, 0, Q_SZ);
@@ -2053,7 +2054,6 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->restate = ms->kind == 3;
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = h->restate ? 1 : ms->kind, h->fruit = h->restate ? 0 : ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B && !h->restate) cseq_taken(ms->id, m->from, ms->seq);   // (a restatement is no shot of its own)
-    if (ms->kind == 2 && ms->sub != 1 && ms->id.b != EN_DRAGON_B) own_end_put(ms->id, m->from, FN_SHOOT, ms->key, ms->idx, ms->via, ms->seq);   // (it ends its record's hold: "A prepare at a hand-over")
     if (h->restate) { En *re = en_find(ms->id); h->epoch = re ? re->epoch : 0; atomic_fetch_add(&n_hs_rs_taken, 1); }
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->start, ms->start, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
     h->from = from;

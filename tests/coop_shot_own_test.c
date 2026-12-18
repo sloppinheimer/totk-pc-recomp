@@ -10,14 +10,16 @@
 typedef struct { uint64_t x[31], sp, pc; } Cpu;
 typedef struct { uint64_t a; uint32_t b, c; } Enid;
 typedef struct { _Atomic int state; } EnCell;
-typedef struct { int used, cell, take_from; uint64_t owner; Enid id; } En;
+typedef struct { int used, cell, take_from; uint32_t epoch; uint64_t owner; Enid id; } En;
 #define Q_SZ 0x1980
 #define BONE_SZ 48
 typedef struct {
     _Atomic int state; uint8_t kind, via, sub, own, restate, end_hold; char bone[BONE_SZ]; uint32_t key; int32_t idx; uint32_t index_arg, pkey; int32_t pidx;
     uint64_t actor, q_addr, taken_ns; Enid id; int64_t ns; int cell, from; uint16_t seq; _Atomic uint8_t ended; uint8_t q[Q_SZ];
+    uint8_t flag, dragon, fruit, res_asked, want, lie_tries, seen_st, tgt, bare; int tries, eu_tries; uint32_t epoch; uint64_t stood_ns, seen_ns, due_ns, fa_pick; float va[3], vb[3], start[3];
 } Shot;
-typedef struct { int type, len; uint64_t from; uint8_t d[64]; } CoopCtrMsg;
+typedef struct { int type, len; uint64_t from; uint8_t d[2048]; } CoopCtrMsg;
+typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3], start[3]; uint16_t len; uint8_t tgt, bare; uint16_t seq; uint8_t want, sub; uint32_t pkey; int32_t pidx; char bone[BONE_SZ]; uint8_t z[1020]; } MShot;
 typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; int64_t ns; } MShs;
 #define EN_N 2
 #define EN_MAP_N 4
@@ -25,6 +27,9 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 #define SHOT_N 8
 #define SEC 1000000000ull
 #define ENM_SHS 64
+#define ENM_PROJ 80
+#define EN_DRAGON_B 0x80000002u
+#define EN_DRAGON_A(i) (0x4452414730000000ull | (uint64_t)(i))
 #define FN_CHARGE 0x1b7b808
 #define HS_FN 0x1bfb2bc
 #define FN_PREPARE 0x1bf9af8
@@ -48,6 +53,7 @@ static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static En en_tab[EN_N];
 static Shot shots[SHOT_N];
 static struct { Enid id; uint32_t key[CNT_K]; uint8_t want[CNT_K]; } cnt_in[EN_MAP_N];
+static _Atomic uint32_t n_hs_refused, n_hs_rs_taken, n_full_take, n_dr_miss, n_taken;
 static _Atomic uint32_t hs_rev, n_cnt_foreign, n_cnt_taken, n_grow_more;
 static _Atomic uint32_t n_own_prep, n_own_prep_not;
 static __thread int tl_replay;
@@ -71,6 +77,8 @@ static int en_peer_id(uint64_t inc) { return (int)inc; }
 static int enid_eq(Enid a, Enid b) { return a.a == b.a && a.b == b.b; }
 static En *en_find(Enid id) { return enid_eq(en_tab[0].id, id) ? &en_tab[0] : NULL; }
 static int en_cell(const EnCell *m) { (void)m; return 0; }
+static void cseq_taken(Enid id, uint64_t o, uint16_t seq) { (void)id, (void)o, (void)seq; }
+static int coop_dragon_copy_peer(int i) { (void)i; return 0; }
 static void charge_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void hs_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void en_reserve_prepared(uint64_t a) { (void)a; }
@@ -127,6 +135,12 @@ static void cancel_now(void) {
     Shot *t = shot_take();
     took_it = t == &shots[0];
     if (t) t->state = 0;
+}
+static void shoot_msg(uint16_t seq) {
+    static CoopCtrMsg m;
+    MShot s = { .id = {77, 1, 0}, .kind = 2, .key = 7, .idx = 1, .seq = seq };
+    m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = 1, memcpy(m.d, &s, offsetof(MShot, z));
+    en_shot_msg(&m, 1);
 }
 static void sleep_late(void) { now_ns += 1000, sleep_from(0x1bfa698, 7, 1, 5, 1); }
 int main(void) {
@@ -204,6 +218,13 @@ int main(void) {
     Enid id = {77, 1, 0};
     now_ns += 10 * SEC, own(), own_end_put(id, 1, FN_SHOOT, 7, 1, 0, 6), now_ns += 2 * SEC;
     want(!made(), "its old owner's later shoot ends it, long after the shoot's own slot is freed");
+    now_ns += 10 * SEC, own();
+    for (int i = 1; i < SHOT_N; i++) shots[i].state = 2, shots[i].actor = 1;
+    shoot_msg(6);
+    for (int i = 1; i < SHOT_N; i++) shots[i].state = 0, shots[i].actor = 0;
+    want(n_full_take == 1 && !made(), "and one that came with no slot free for it");
+    now_ns += 10 * SEC, own(), sleep_from(0x1bfa698, 7, 1, 5, 1), now_ns += 5 * SEC;
+    want(!made(), "a prepare older than what is kept of its end, after a stall, is not made");
     now_ns += 10 * SEC, own_end_put(id, 1, FN_SHOOT, 7, 1, 0, 4), own();
     want(made() == 1, "an earlier shoot of the record does not");
     // (last: the names are kept for good)
