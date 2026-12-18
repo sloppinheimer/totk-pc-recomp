@@ -299,6 +299,13 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
 - Radius: the ActorInfo row R = [[P+0x18]+0xc8], DisplayRadius (R+0xac) plus DeleteRadiusOffset (R+0xa8). With either
   negative or NaN the actor is never far. A scale term (R+0x88, ApplyScaleType) and a per-class bonus apply. The
   metric comes from R+0xb0 (DisplayRadiusDistanceType: XZ only, Manhattan, Chebyshev or Euclidean) [read].
+- R+0xb0 is an index into the enum EuclideanXYZ, EuclideanXZ, EuclideanXY, EuclideanYZ, then Manhattan and Chebyshev
+  with the same four axes (the strings at main+0x3953cf8, "= 0" to "= 23"; the table main+0x87ee80 maps index 0..11 to
+  0..3, 10..13, 20..23). A row without the key holds index 1, **EuclideanXZ, across the ground**: the row
+  constructors main+0x2b660ac and main+0x87eaf0 set +0x94, +0xb0 and +0xbc to it, and the parser main+0x8798c0 only
+  overwrites a key it finds. In the lifetime function main+0x2f48a0, code 1 measures x and z alone, the default 3D
+  [read, 2026-12-18]. In 1.4.3's RSDB/ActorInfo no Animal_ row has the key (all 125 across the ground); 11 Enemy_ and
+  48 Obj_ rows state EuclideanXYZ, 4 ChebyshevXZ [read: the romfs table].
 - The distance is from the actor's position to observer points in the actor manager V = [[main+0x395e008]]: six
   pairs at V+0x10, the mask V+0xa0 picks one of each pair; pair 0 at the radius, the others at radius + 40 m. One
   pair in range keeps the actor. Who writes the observer points was not found [open].

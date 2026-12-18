@@ -8,6 +8,23 @@ static inline float coop_dist2(const float a[3], const float b[3]) {   // the sq
     return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
 }
 static inline float coop_dist3(const float a[3], const float b[3]) { return sqrtf(coop_dist2(a, b)); }   // the distance
+// The distance by an ActorInfo row's DisplayRadiusDistanceType (R+0xb0, an index: 0 EuclideanXYZ, 1 EuclideanXZ, 2 XY,
+// 3 YZ, 4 to 7 Manhattan, 8 to 11 Chebyshev, each XYZ, XZ, XY, YZ), the metric of the far test and of the shown range
+// (docs/coop/facts/engine.md 4.3). A row without the key holds 1, across the ground: every Animal_ row of 1.4.3. An
+// index out of range is measured in 3D.
+static inline float coop_dist_kind(int metric, const float a[3], const float b[3]) {
+    static const unsigned char axes[4] = {7, 5, 3, 6};   // (bit 0 x, bit 1 y, bit 2 z)
+    if (metric < 0 || metric > 11) metric = 0;
+    unsigned m = axes[metric & 3];
+    float d[3] = {fabsf(a[0] - b[0]), fabsf(a[1] - b[1]), fabsf(a[2] - b[2])}, r = 0;
+    for (int k = 0; k < 3; k++) {
+        if (!(m >> k & 1)) continue;
+        if (metric < 4) r += d[k] * d[k];
+        else if (metric < 8) r += d[k];
+        else if (d[k] > r) r = d[k];
+    }
+    return metric < 4 ? sqrtf(r) : r;
+}
 
 static inline void coop_quat_of_rot(const float r[9], float q[4]) {
     float t = r[0] + r[4] + r[8];
