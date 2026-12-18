@@ -35,6 +35,7 @@ int en_holdkid_hook(Cpu *c, int del);
 // its holder children made by its graph, told
 void en_holdkid_owned(uint64_t actor, EnCell *m);
 int en_holdkid_msg(const CoopCtrMsg *m);
+int en_wpk_msg(const CoopCtrMsg *m);   // (the enemy reader: a keyed weak point's claim or broken set, ENM_WPK)
 void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m);
 
 #ifdef __cplusplus

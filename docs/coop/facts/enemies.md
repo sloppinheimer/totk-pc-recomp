@@ -1049,7 +1049,10 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   (Item_Ore_I, Item_Ore_L, with the rock as the dropper) in whichever game it dies, the copy's game too: the rock is no
   copy, so it has no no-drops bit. At the Frox's own death every remaining rock dropped in both games within the same
   second. A bomb's blast that struck three rocks in the game that ran the Frox broke none of them (no drop). Not read:
-  whether a rock's break goes through its life reaching 0 (the co-op code watches life 0 or a started death).
+  whether a rock's break goes through its life reaching 0 (the co-op code watches life 0 or a started death), and
+  whether a rock's own death component honours the no-drops bit (D+0x2c bit 0, 9.3) as an enemy's does: the co-op
+  code sets it on the rocks of a Frox another game runs, so only the owner's rock drops (coop_enemy_rel.c, "A keyed
+  weak point's break, carried"); inferred from 9.3, not measured on a rock.
 
 ### 9.5 Kill flags, revive, counters
 

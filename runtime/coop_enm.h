@@ -87,6 +87,9 @@ enum {
 // ENM_BEAM (129), latest-only: the sender's Link's Ultrahand beam, its hand and end in that Link's frame and the cord's
 // floats, every frame while it shows (coop_standin_beam.c), drawn at its stand-in here.
 #define ENM_BEAM 129
+// ENM_WPK (130), reliable: a keyed weak point's break (a Frox's back rock), a copy's game's claim to the enemy's owner
+// or the owner's broken set to every game (coop_enemy_rel.c "A keyed weak point's break, carried").
+#define ENM_WPK 130
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
@@ -104,7 +107,7 @@ enum {
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID) X(ENM_XLREQ) \
-    X(ENM_TESTSHOT) X(ENM_MATPH) X(ENM_ZSTUCK) X(ENM_STARFRAG) X(ENM_BEAM)
+    X(ENM_TESTSHOT) X(ENM_MATPH) X(ENM_ZSTUCK) X(ENM_STARFRAG) X(ENM_BEAM) X(ENM_WPK)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // ENM_ARMS (96) and ENM_ACTL (97), outside the enemy range as ENM_SWARM is, both latest-only: an owner's node-armed
