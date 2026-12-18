@@ -1200,9 +1200,13 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     // [inferred: the form only ever names angle keys, DirectionAngle, StickAngle, UserAngle, DirectionAngleY, across every
     // ASB]. Which ASB an actor plays was not read; every ASB named after a family's actors reads it, except Colgera's
     // Enemy_DungeonBoss_Rito, which declares it and reads it in no node. A prefix also matches parts with no such key
-    // (heads, arms, weak points, bullets); there the getter by name returns 0 (R64 1) and the float setter by name
-    // (main+0x29390f0, the AS blackboard's vt+0xa8) writes nothing and returns 0 when the name is not found [read: its
-    // lifted code]. Not run: no key test yet.)
+    // (heads, arms, weak points, bullets); there the float setter by name (main+0x29390f0, the AS blackboard's vt+0xa8)
+    // writes nothing and returns 0 when the name is not found [read: its lifted code], and the float getter returns 0 as
+    // the int and bool getters do (R64 1) [guess: the float getter's miss not read]. Other graphs that name
+    // DirectionAngle (the Frox's turn, the Molduga's rush, strafes, the Horriblin's creeping turn) hold only
+    // ExecuteBlackboardSetF32, which writes the graph's blackboard, not the AS's [inferred], and are not counted. Some
+    // blends have a 180 to 360 band (a Bokoblin's node 574) or reach 225 (the Snow Octorok's node 82); the writers read
+    // give signed angles, so those bands are never fed [inferred]. Not run: no key test yet.)
     {"Enemy_Moriblin", "DirectionAngle", AK_ANGLE},    // (Moriblin.action.turn and the ragdoll modules; 4 ASBs, 18 blenders)
     {"Enemy_Horablin", "DirectionAngle", AK_ANGLE},    // (Horablin.action.turn and .hoverturn, ragdoll; Horablin, 32 blenders)
     {"Enemy_Lizalfos", "DirectionAngle", AK_ANGLE},    // (.sidestep, WallMimic turn, Fire turn, ragdoll; 8 ASBs, 15 each)
@@ -1227,6 +1231,10 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     {"Enemy_PhantomGanon", "DirectionAngle", AK_ANGLE},// (Ganondorf.action.turn; PhantomGanon, 32)
     {"Enemy_Kohga_", "DirectionAngle", AK_ANGLE},      // (DungeonBoss_Zonau.action.AirCannonAttack; Enemy_Kohga_Golem 5, _GolemRider 2)
     {"Enemy_DungeonBoss_", "DirectionAngle", AK_ANGLE},// (Gerudo root and Common turn, Goron turn, Zonau AirCannonAttack, Zora event root; 2 to 6)
+    // (A Yiga rider's LeftStickX, set by ExecuteSetRidingControlStickToASBB in Enemy_Assassin_Junior_Rider.utility.root
+    // from its vehicle's stick (research enemy/gaps/R2 2.2, R50-data asbb_writers.txt) [read]; read by 2 blenders over
+    // -0.3 to 0.3 in Enemy_Assassin_Junior_Rider.root [read]. [guess: the stick's value stays within -1 to 1])
+    {"Enemy_Assassin_Junior_Rider", "LeftStickX", AK_UNIT},
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
@@ -7194,7 +7202,7 @@ static int st_numbers(MState *ms, int len) {
     if (!coop_finite_within(s->s.vel, 3, 1e5f)) memset(s->s.vel, 0, sizeof s->s.vel);
     for (int k = 0; k < 4; k++) if (!isfinite(s->look[k])) { s->lk[3] = 0, memset(s->look, 0, sizeof s->look); break; }
     for (int k = 0; k < 8; k++) if (s->bbn >> k & 1 && (!isfinite(s->bbv[k][0]) || !isfinite(s->bbv[k][1]) || !isfinite(s->bbv[k][2]))) s->bbn &= (uint8_t)~(1u << k);
-    if (!isfinite(s->g30) || !isfinite(s->stx)) s->gon = 0, s->g30 = s->stx = 0;
+    if (!isfinite(s->g30) || !(s->stx >= -1.f && s->stx <= 1.f)) s->gon = 0, s->g30 = s->stx = 0;   // (StickX: a curve rate, gear_of sends it within [-1, 1])
     if (!isfinite(s->fd[0]) || !isfinite(s->fd[1])) s->fd[0] = -1, s->fd[1] = 0;
     for (int k = 0; k < s->ndn && k < EN_ND_N; k++) if (!isfinite(s->nd[k].t) || !isfinite(s->nd[k].len)) s->ndn = 0;
     int ns = (len - (int)(offsetof(MState, st) + offsetof(EnState, sl))) / (int)sizeof s->sl[0];

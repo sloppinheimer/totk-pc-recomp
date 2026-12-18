@@ -613,8 +613,13 @@ DirectionAngle by family (2026-12-18, read from the RomFS; no run):
   such key. **read** (which ASB an actor plays was matched by name, not read).
 - The float setter by name (vt+0xa8, main+0x29390f0) writes nothing and returns 0 for a name the table lacks. **read**
   (its lifted code)
-- Stated since for all of them (coop_enemy_copy.c ak_keys). A received angle outside -180 to 180 and a StickX outside
-  -1 to 1 are refused.
+- Other graphs that name DirectionAngle (the Frox's turn, the Molduga's rush, the strafes) hold only
+  ExecuteBlackboardSetF32, the graph's own blackboard. **inferred** (not counted as writers)
+- A Yiga rider's LeftStickX comes from ExecuteSetRidingControlStickToASBB. **read** (research R2 2.2)
+- Stated since for all of them (coop_enemy_copy.c ak_keys). A received angle outside -180 to 180, and a StickX or
+  LeftStickX outside -1 to 1, are refused; so is a gear StickX outside -1 to 1 (st_numbers).
+- Found, not examined: the Gohma's FrontDirection, the Mucktorok fin's Direction, the block construct's two
+  OneshotTrySetF32ToASBlackboard keys, the Frox's IsBattleMovement and JumpAttackHeight.
 
 ### 5.5 Looks that are not commands
 
