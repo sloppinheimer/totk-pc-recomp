@@ -385,12 +385,22 @@ static int node_given(uint64_t e) {
     uint32_t f = 0;
     return !inst || !coop_rd(inst + 0xa0, &f, 4) || (f & 0x80);
 }
-static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow) {
+// near: the copy is within EN_SEEN_M of a Link shown in its game (nodes_near_link). Beyond it no put is made, nor counted:
+// its nodes are only compared. There each game's own LOD decides how its clip runs (history/PLAN.md O16), and an owner
+// left in its reduced body states its nodes once a second with its clock standing, so puts made against that spend the
+// play's four for nothing. Three Moriblin_Senior copies in game B, in the full body at 62 to 90 m while their owners in A
+// slept in the reduced body, came to 0 of 59 frames within half a unit in one second (the four puts' second, judged by
+// the motion line's counts: the put log had stopped at its 60th line), and once the Link came within 60 m and their
+// owners' Sleep ran, they stood 13 to 17 units off for three to four seconds with none left, until SleepEnd was played
+// (the follow play of 2026-12-18, 69570 to 69580). A clip node's arm comes at its time: that far off, a blow's.
+// (clip_far, the far branch of slots_apply, covers only a copy in its own reduced body: these took the full body)
+static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow, int near) {
     uint64_t arr = 0;
     int off = 0, put = 0, moved = 0;
     float worst = 0;
     if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = 0;
-    put = m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
+    if (!near) m->nd_off[slot] = 0;
+    put = near && m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
     uint32_t n = node_list(g, &arr);
     float dc = clock - m->show_ndc[slot < EN_SLOT_N ? slot : 0];
     for (uint32_t k = 0; k < n; k++) {
@@ -438,8 +448,19 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         if (moved && (n2 <= 60 || !(n2 % 200)))
             rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s put at its owner's, %+.1f units, after %d frames off (%u such, %u slots given up after %d)", (unsigned long long)actor, slot, moved,
                    moved == 1 ? "" : "s", (double)worst, ND_PUT_FR, n2, atomic_load(&n_nd_gave), ND_PUTS);
-    } else if (!off) m->nd_off[slot] = 0;
+    } else if (!off || !near) m->nd_off[slot] = 0;
     else if (m->nd_off[slot] < 255) m->nd_off[slot]++;
+}
+static int clip_links(float lp[][3], int *nst);
+// (a copy) within EN_SEEN_M, horizontally, of a Link shown in its game: this game's or another player's stand-in, as
+// clip_drive's near test; 1 when its place cannot be read
+static int nodes_near_link(uint64_t actor) {
+    float p[3], lp[COOP_MAX_PLAYERS + 1][3];
+    int nst = 0, n = clip_links(lp, &nst);
+    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return 1;
+    for (int i = 0; i < n; i++)
+        if ((p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= EN_SEEN_M * EN_SEEN_M) return 1;
+    return 0;
 }
 // ---- An enemy's element generators (the survey gate's batch 4, its ice Chuchu) -----------------------------------------
 // An element enemy's touch gives a Link its element: contacts of type 10 (fire), 11 (ice) or 12 (electric) at power 0
@@ -5090,6 +5111,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         m->sa_frame = frame;
     }
+    int near_lk = -1;   // (nodes_near_link, read once a call when a slot's nodes are compared)
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
@@ -5386,7 +5408,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             continue;
         }
         float band = 0.5f * slow, e = wantc - (local + 0.5f * rate * own);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
-        if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow);   // (compared, for the motion line; put at its owner's when they stand off)
+        if (stated && !hold) {   // (compared, for the motion line; put at its owner's when they stand off, near a Link)
+            if (near_lk < 0) near_lk = nodes_near_link(actor);
+            nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow, near_lk);
+        }
         else m->nd_off[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
