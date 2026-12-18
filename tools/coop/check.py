@@ -368,32 +368,60 @@ def hitches_of(F):
     return [(ts[k - 1], ts[k]) for k in range(1, len(ts)) if ts[k] - ts[k - 1] > HITCH_S]
 
 
-# (coop_elem.c writes the conditions in hex, and may add ", shock written" or ", shock taken off" after the role)
-ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition ([0-9a-f]+) -> ([0-9a-f]+) \(.*?; (mine|a copy)(?:, [^)]*)?\), at (\d+) ms')
+# (coop_elem.c writes the conditions in hex, and may add ", shock written" or ", shock taken off" after the role; the
+# enemy's key, 16 hex, follows its name since the condition lines named no enemy apart from its name)
+ELEM_COND = re.compile(r'coop: elem: enemy (\S+)(?: ([0-9a-f]{16}))? condition ([0-9a-f]+) -> ([0-9a-f]+) \(.*?; (mine|a copy)(?:, [^)]*)?\), at (\d+) ms')
 
 
 def frozen_of(d):
-    """when an enemy in this game was frozen by an element (coop_elem.c's condition lines, bit 8): {name: [(t0, t1)]}
-    on the session clock, the frame lines' own; a freeze still on at the record's end runs to its end. Lines of either
-    role, "mine" or "a copy": a freeze can span a change of owner, begun in one role and ended in the other. The survey
-    of 2026-12-18, Chuchu: game A froze a Zonau_Golem_Dark as its owner at 6954.4 and thawed it at 6984.5 as a copy, B
-    the other way round; read by "mine" alone, A's freeze ran to the record's end and B had none. The callers keep to
-    the frames of one role. By name only, as the line names no id: every enemy of that name in this game is left out
-    then. A frozen enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held"
-    (survey-builder's build/gate2/Lizalfos, 2026-11-22)"""
+    """when an enemy in this game was frozen by an element (coop_elem.c's condition lines, bit 8):
+    {(name, key): [(t0, t1)]} on the session clock, the frame lines' own, key the enemy's 16 hex (the record's enemy id
+    less its first letter) or None for a line of an older build that named the enemy by name alone (frozen_for judges
+    those); a freeze still on at the record's end runs to its end. Lines of either role, "mine" or "a copy": a freeze can
+    span a change of owner, begun in one role and ended in the other. The survey of 2026-12-18, Chuchu: game A froze a
+    Zonau_Golem_Dark as its owner at 6954.4 and thawed it at 6984.5 as a copy, B the other way round; read by "mine"
+    alone, A's freeze ran to the record's end and B had none. The callers keep to the frames of one role. A frozen
+    enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held" (survey-builder's
+    build/gate2/Lizalfos, 2026-11-22)"""
     out, on = defaultdict(list), {}
     for l in log_lines(d):
         m = ELEM_COND.search(l)
         if not m:
             continue
-        nm, a, b, t = m.group(1), int(m.group(2), 16), int(m.group(3), 16), int(m.group(5)) / 1000.0
+        k = (m.group(1), m.group(2))
+        a, b, t = int(m.group(3), 16), int(m.group(4), 16), int(m.group(6)) / 1000.0
         if b & 8 and not a & 8:
-            on[nm] = t
-        elif a & 8 and not b & 8 and nm in on:
-            out[nm].append((on.pop(nm), t))
-    for nm, t in on.items():
-        out[nm].append((t, 1e12))
+            on[k] = t
+        elif a & 8 and not b & 8 and k in on:
+            out[k].append((on.pop(k), t))
+    for k, t in on.items():
+        out[k].append((t, 1e12))
     return out
+
+
+def present_of(S):
+    """the seconds each enemy is listed in a game's record (its "a" rows with an id): {name: {id: [seconds, sorted]}}"""
+    out = defaultdict(lambda: defaultdict(set))
+    for r in S:
+        for e in r.get('a', []):
+            if isinstance(e, dict) and 'id' in e:
+                out[e.get('n', '?')][e['id']].add(int(r['t']))
+    return {n: {i: sorted(v) for i, v in ids.items()} for n, ids in out.items()}
+
+
+def frozen_for(fz, i, nm, present):
+    """the freezes (frozen_of's fz, one game's) of the enemy with record id i and name nm, in that game whose enemies'
+    seconds are `present` (present_of): those its key names, and a freeze of a line with no key (an older build) only
+    when no other enemy of that name is listed in that game's record over it. By name alone a freeze of one enemy left
+    another of that name out: with two Enemy_Bokoblin_Junior, the one a game had just taken over stood 3 s, and a
+    freeze line of the other, still a copy there, exempted 179 of its 180 frames (Codex's review of 8ad50f45 and
+    b5cb2d05, 2026-12-18, on made-up records). An ambiguous freeze is so left unused: the enemy stays judged"""
+    out = list(fz.get((nm, i[1:] if i else ''), []))
+    others = [v for j, v in present.get(nm, {}).items() if j != i]
+    for t0, t1 in fz.get((nm, None), []):
+        if not any(bisect.bisect_left(v, math.floor(t0)) < bisect.bisect_right(v, t1) for v in others):
+            out.append((t0, t1))
+    return sorted(out)
 
 
 NUDGE = re.compile(r'coop: check: test: nudge: (\S+) ([0-9a-f]{16}) put ([\d.]+) m east from ([\d.]+) s for ([\d.]+) s')
@@ -2640,6 +2668,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
     rows_out, n_ch, bad, n_own_lod, n_frz = [], 0, defaultdict(int), 0, 0
     masked = [own_masked_of(d) for d in args]
     frozen = [frozen_of(d) for d in args]
+    present = [present_of(S) for S in (SA, SB)]
     for i in sorted(role[0]):
         secs = sorted(role[0][i])
         chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
@@ -2713,7 +2742,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             # freeze is the game's own freeze, shown, not counted. The survey of 2026-12-18, Chuchu: B took a
             # Zonau_Golem_Dark over at 6979.4 that ice had frozen in both games since 6954.4 and B thawed at 6984.4,
             # and it "stood" 3 s at one clip moment)
-            fz = frozen[ng].get(name.get(i, '?'), [])
+            fz = frozen_for(frozen[ng], i, name.get(i, '?'), present[ng])
             n_fz = sum(1 for r in after if any(t0 <= r[0] <= t1 for t0, t1 in fz))
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
             played_b = len(set((r[2], round(r[3], 1)) for r in before)) > 3
@@ -6602,7 +6631,8 @@ def main():
         if not rows or any(len(s) < 5 for s in rows):
             return None
         return any(hdist(p, s[2:5]) <= 40.0 for s in rows)
-    frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
+    frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by key: the owner's clip check leaves them out)
+    present = [present_of(S) for S in (SA, SB)]
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
     cand, judged = set(), set()   # (the enemies with paired frames, and those whose lag was measured: the "judged N of M" floor)
@@ -6659,7 +6689,7 @@ def main():
             n_near = len(seen_own)
             seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
             n_stand = n_near - len(seen_own)
-            fz = frozen[who].get(names.get(i, ''), [])
+            fz = frozen_for(frozen[who], i, names.get(i, ''), present[who])
             seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in fz)]   # (nor while frozen by an element: its clip stands, the game's freeze)
             r['own_left'] = (n_stand, n_near - n_stand - len(seen_own))
             r['own_uneven'] = clip_uneven(seen_own)[0]
@@ -6685,7 +6715,7 @@ def main():
             own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
             # (nor, for its held or jumped steps, its frames frozen by an element in both games: not_frozen_both)
             lag_c = (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
-            seen_cop_cl = not_frozen_both(seen_cop, frozen[1 - who].get(names.get(i, ''), []), fz, lag_c)
+            seen_cop_cl = not_frozen_both(seen_cop, frozen_for(frozen[1 - who], i, names.get(i, ''), present[1 - who]), fz, lag_c)
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop_cl, own_ran, lag_c)
             r['cop_frozen'] = len(seen_cop) - len(seen_cop_cl)
             # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
