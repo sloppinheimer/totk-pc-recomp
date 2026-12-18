@@ -7,7 +7,8 @@
 // a Link (the densest place, research horses/H1) would be over 2 MB/s. So an animal's STATE goes by its distance to
 // the nearest Link of another game, the one that sees its copy:
 //   within 45 m every frame, within 60 m every third frame, within 120 m every twelfth, else once a second;
-// one standing still beyond 40 m once a second; and for the 3 frames after a change, as an enemy's (send_burst).
+// one standing still beyond 40 m once a second, after one state at its stop (coop_an_due); and for the 3 frames after
+// a change, as an enemy's (send_burst).
 // (The PLAN's design had every frame within 20 m and every third within 50 m. In the first judged wolf run the copies
 // 20 to 40 m from their game's Link, stated every third frame, had their clips held or jumped in 5 to 7 % of their
 // steps and their command the same in 71 to 93 % of their frames: between two sparse states a copy's clip runs on at
@@ -194,9 +195,9 @@ void coop_an_plan(void) {
 // The last STATE sent of each owned animal: what its copy runs on from (coop_an_sent; run_off).
 static float sent_pos[EN_N][3], sent_vel[EN_N][3];
 static int64_t sent_st_ns[EN_N];
-static uint8_t dr_now[EN_N];   // (this frame's send is run_off's: counted in the second's line)
+static uint8_t dr_now[EN_N];   // (this frame's send is run_off's (1) or a stop's (2): counted in the second's line)
 static uint8_t dr_sec[EN_N];   // (each animal's run_off sends this second, against RUNOFF_PER_S)
-static uint32_t sec_dr, sec_dr_held;
+static uint32_t sec_dr, sec_dr_held, sec_stop;
 // At most this many run_off sends of one animal a second, and none once the animals' bytes this second (sec_bytes,
 // each send's own and its MOUNT's) are at the budget the tiers were planned to (AN_BUDGET_BPS): the tiers' plan charges
 // each animal its tier's period only, and a send this rule adds comes on top. Replayed on the move tour records of
@@ -245,6 +246,23 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
         sec_dr_held++;
     }
     dr_now[i] = 0;
+    // Its stop, stated once: one that comes to a stand while the last state sent still moved (over 0.1 m/s) is stated
+    // now, with its velocity of about 0, under the same cap as a run-off. Without it the rule below sent nothing until a
+    // second after the last state, and the copy, its newest state still moving, ran on along that velocity for 0.25 s,
+    // then held its place and its clips (coop_enemy_copy.c pass 2, "hold") while its owner's clip ran on, and caught up
+    // at the next state. A fish darts a few centimetres and rests, under RUN_OFF_M, and is 45 to 60 m from the other
+    // Link in the enemy tour's Gloom places: its copy's swim clip stood 0.3 to 0.75 s after each dart and jumped about
+    // 20 units, its place stepped back from the run-on at each hold, about half its acceleration's squared sum
+    // (build/survey-2026-12-18 Gloom, Gloom-hands, Gloom-hold: Animal_Fish_L and Animal_Fish_A, phase p95 0.39 to
+    // 0.60 s, stutter up to 1.82x; 1.02 to 1.19x without the samples within 50 ms of a hold's start). The wolf
+    // of the sixth wolf run (below) was the same fault, mended for a near idle one alone.
+    if (t && t < 3 && d2 <= 1e-6f && sent_st_ns[i]) {
+        const float *sv = sent_vel[i], *v = e->cur.s.vel;
+        if (sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f) {
+            if (dr_sec[i] < RUNOFF_PER_S && sec_bytes < AN_BUDGET_BPS) return dr_sec[i]++, dr_now[i] = 2, 1;
+            sec_dr_held++;
+        }
+    }
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
     // last state still moving, held its clip 0.7 s while its owner's Wait ran on: 41 of the 60 held or jumped steps of
@@ -256,7 +274,7 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
 void coop_an_sent(const En *e, uint32_t bytes) {
     int i = (int)(e - en_tab);
     est[i] = est[i] > 0 ? 0.9f * est[i] + 0.1f * (float)bytes : (float)bytes;
-    sec_states++, sec_bytes += bytes, sec_half += flee_half[i], sec_dr += dr_now[i], dr_now[i] = 0;
+    sec_states++, sec_bytes += bytes, sec_half += flee_half[i], sec_dr += dr_now[i] == 1, sec_stop += dr_now[i] == 2, dr_now[i] = 0;
     memcpy(sent_pos[i], e->cur.s.pos, 12), memcpy(sent_vel[i], e->cur.s.vel, 12), sent_st_ns[i] = e->cur.s.ns;   // (what the copy now runs on from: run_off)
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
@@ -317,8 +335,8 @@ void coop_an_second(void) {
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
-            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off; %u frames of one held by its cap or the budget)",
-                   sec_states, sec_bytes, AN_BUDGET_BPS, n, sec_down, sec_half, sec_dr, sec_dr_held);
+            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off; %u frames of one held by its cap or the budget), %u at a stop (its last state moving)",
+                   sec_states, sec_bytes, AN_BUDGET_BPS, n, sec_down, sec_half, sec_dr, sec_dr_held, sec_stop);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -331,7 +349,7 @@ void coop_an_second(void) {
         }
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
-    sec_states = sec_bytes = sec_down = sec_half = sec_dr = sec_dr_held = 0;
+    sec_states = sec_bytes = sec_down = sec_half = sec_dr = sec_dr_held = sec_stop = 0;
     memset(dr_sec, 0, sizeof dr_sec);
 }
 
