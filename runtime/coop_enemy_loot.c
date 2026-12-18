@@ -986,8 +986,9 @@ void en_loot_phase0(Cpu *c) {
         if (live) {   // (the looks, while it is there)
             float q[3];
             uint64_t h = let_go[i].holder;
+            // (only while its holder is there; once it has gone the last reading stands: the rider's actor went at
+            // 12773.65 and the bow by the census's next look at 12773.89, in that order or in one frame)
             if (h && is_still(h, let_go[i].holder_id)) let_go[i].inhand = (uint8_t)(coop_enemy_in_hand(a, h) != 0);
-            else if (h) let_go[i].inhand = 0;   // (its holder gone first: no slot keeps it)
             if (coop_world_live_now(a)) let_go[i].ran = 1;
             if (coop_rd(a + COOP_ACTOR_POS, q, 12)) {
                 float d = coop_dist3(q, let_go[i].at);
@@ -1068,7 +1069,9 @@ int coop_enemy_loot_take(uint64_t a, const char *nm) {
     for (int i = 0; i < LOOT_N; i++) {
         if (!letgo_is(i, a)) continue;
         uint32_t f = atomic_load(&let_go[i].frame);
-        let_go[i].looks++;   // (said when the note ends unmade)
+        plock();
+        if (letgo_is(i, a)) let_go[i].looks++;   // (said when the note ends unmade)
+        punlock();
         if (let_go[i].taken) return 1;   // (taken, not made yet: a candidate again)
         if (frame - f > PEND_MAX) return 0;   // (phase 0 gives it up)
         if (coop_enemy_holder(a) && frame - f < 20) return 0;   // (still listed as held: asked again at the next look)
