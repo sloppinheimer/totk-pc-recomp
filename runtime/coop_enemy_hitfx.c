@@ -46,6 +46,7 @@
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
+#include "coop_enemy_copy.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -72,6 +73,22 @@ static uint64_t enemy_of_user(uint64_t user) {   // the sync's enemy actor here 
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
         if (a > 1 && user_of(a) == user) return a;
+    }
+    return 0;
+}
+// the sync's enemy actor here that holds the thing whose user that is, 0 none. An armed enemy's blow on a Link names its
+// weapon as the source, as a Link's own does (mine_src below): in the enemy tour of 2026-12-18 the contacts of
+// a body (type 1) had their "G1" in 234 of 236 blows, and those of a held sword, two-handed weapon or spear (types 2 to
+// 4) in 17 of 136, so the other game showed no spark for them [read: the "h" and "r" events; that the
+// source is the weapon's user is inferred from the split and from the Link's own].
+static uint64_t enemy_of_gear(uint64_t user) {
+    if (!user) return 0;
+    for (int i = 0; i < EN_MAP_N; i++) {
+        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed), eu = a > 1 ? coop_eq_field(a) : 0;
+        for (int k = 0; eu && k < EN_EQ_N; k++) {
+            uint64_t h = en_equip_held(eu, k);
+            if (h && user_of(h) == user) return a;
+        }
     }
     return 0;
 }
@@ -231,6 +248,15 @@ int en_hitfx_hook(Cpu *c) {
     memcpy(&src, req + 0x28, 8), memcpy(&tgt, req + 0x30, 8);
     // (the enemies of the target's and the source's users, each looked up once: a scan of the sync's cells)
     uint64_t et = enemy_of_user(tgt), es = et ? 0 : enemy_of_user(src);
+    if (!et && !es && src && !posting && ((mu && tgt == mu) || standin_src(tgt))) es = enemy_of_gear(src);
+    if (!et && !es && src && !posting && mu && tgt == mu) {   // (a blow on this Link from something else, an enemy's arrow or a world object: not sent; said, to read which)
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) {
+            WhoScan ws = {src, 0, ""};
+            coop_actors_all(who_fn, &ws);
+            rt_log("coop: en: hit fx: a Hit on this Link from source user %llx, no enemy's of the sync nor what one holds (%s %llx): not sent", (unsigned long long)src, ws.a ? ws.nm : "no actor found", (unsigned long long)ws.a);
+        }
+    }
     int kind = -1;
     uint64_t e = 0;
     // (a Link's own blow: its source this Link's user, or its weapon's, bow's or shield's. build/survey-hitfx0 had no
