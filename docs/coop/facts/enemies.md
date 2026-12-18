@@ -1546,6 +1546,13 @@ only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); 
   state's type 0. Of the 121 graphs that ask for the ground the one other sleeper's is a Gibdo's (`Zombie.brain.sleepwait`),
   for its slope fit alone, and no node makes its body static. Static bodies by graph: a Pebblit's Sleep and InterruptFall, an
   Evermean's WasteTime, an Octorok's utility. **read** (the graphs)
+- A Pebblit claimed or taken over asleep, its body given back dynamic, is warped on its first own frame and is static
+  with SleepForward_A on its second; from then on its state is 1 and its contact 0 until something makes it dynamic.
+  **measured** 2026-12-18 (build/survey-2026-12-18/Golem_Little: both games' logs and records). That the first frame's
+  step lands it, the warp after that step clears the contact with the state at 0 and the Sleep makes it static on that
+  state is **inferred** from the order above. A Link within 10 m on that frame wakes it (B's take-over at 3984). Hits
+  on a Pebblit so asleep took no life, its own game's Link's and the other game's sent ones alike (46 blows); whether a
+  Pebblit asleep on the ground takes life is **open**.
 - Knock-back and launches are an additive per-frame accumulator (main+0x2992618 on a controller sub-item). Jumps:
   OneShotPhysicsCctJump main+0x2554204 -> the jump module [body+0x208]. **read**
 - After the AI, slot 50 calls main+0x257310, which copies the physics body into actor+0x2b4 (position), +0x2c0
