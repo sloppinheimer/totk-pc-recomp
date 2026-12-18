@@ -87,7 +87,10 @@ shown in both games:
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
   lag         the delay that best lines the copy's path up with the owner's (only while the owner moves 2 s or more;
               otherwise the measures below take a nominal 70 ms, the copy's usual delay)
-  error       the copy's distance from the owner at that delay: p50, p95, max
+  error       the copy's distance from the owner at that delay: p50, p95, max. Judged (p95 over 0.3 m) is its distance
+              from the owner's path within one frame (1/60 s) either side of that moment: a copy on the path a few
+              milliseconds early or late is not off it, one beside the path is. "allowed" is what one frame of the
+              owner's own speed came to, p95. The stand-ins' place error is judged the same way
   stutter     the copy's frame-to-frame acceleration (RMS) over the owner's
   command     the share of the copy's frames playing the owner's command (first slot) at that delay
   phase       how far the copy's clock of that command is from the owner's, in seconds (each command's clock rate
@@ -191,6 +194,7 @@ TELEPORT_FIRST_S = 0.5   # a copy's teleport is its first frames' snap to its ow
 TELEPORT_CATCH_M = TELEPORT_M / 4   # a copy's step over this within 0.6 s after its owner's teleport is its catch-up of it (22 m/s at 60 fps)
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
+JITTER_S = 1 / 60   # a copy may show its owner's path this much early or late before its place error counts (off_path)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
 NODE_DP = 0x25260ac   # where OneShotEquipmentUserRequestChangeState's draw or put-away call returns (its lifted call)
 DP_GONE_S = 1.5   # a put-away whose slot reads empty within this long after, in that game, went with its thing (a drop)
@@ -3581,6 +3585,47 @@ def at(ser, ts, t):
     return p, a[3], clock
 
 
+def off_path(own, ts, t, p):
+    """(how far p is from the owner's path within JITTER_S either side of t, how far the owner goes in JITTER_S there),
+    for a t at() answers. At 30 to 64 m/s a frame is 0.5 to 1 m, so a copy a few milliseconds off its lag reads that far
+    from its owner while it stands on the path (build/survey-2026-12-18/Rito_Underground: 0.01 to 0.03 m off the path,
+    66 to 86 ms behind, p95 0.36 and 0.40 m at a fixed 80 ms). Only the distance along the path is allowed, never one
+    beside it. The path ends at a gap in the owner's frames and at a teleport, which no speed explains"""
+    def broken(k):   # (no path from frame k-1 to k)
+        dt, d = own[k][0] - own[k - 1][0], dist(own[k][1], own[k - 1][1])
+        return dt > 0.25 or d > TELEPORT_M and d > TELEPORT_M / JITTER_S * dt
+    here = at(own, ts, t)[0]
+    j = bisect.bisect_right(ts, t)
+    if broken(j):
+        return dist(p, here), 0.0
+    best, gone = dist(p, here), 0.0
+    for step in (-1, 1):
+        a, k, end = here, j, t + step * JITTER_S
+        while 0 < k < len(own) and not broken(k):
+            row = own[k - 1] if step < 0 else own[k]
+            last = row[0] <= end if step < 0 else row[0] >= end
+            if last:
+                r0, r1 = own[k - 1], own[k]
+                u = (end - r0[0]) / (r1[0] - r0[0]) if r1[0] > r0[0] else 0.0
+                b = [x + (y - x) * u for x, y in zip(r0[1], r1[1])]
+            else:
+                b = row[1]
+            ab = [y - x for x, y in zip(a, b)]
+            n2 = sum(x * x for x in ab)
+            u = min(1.0, max(0.0, sum((q - x) * d for q, x, d in zip(p, a, ab)) / n2)) if n2 > 0 else 0.0
+            best = min(best, dist(p, [x + d * u for x, d in zip(a, ab)]))
+            gone += math.sqrt(n2)
+            if last:
+                break
+            a, k = b, k + step
+    return best, gone / 2
+
+
+def place_judged(r):
+    """the judged place error of motion()'s result as its line says it, after the plain one's max"""
+    return f"off its owner's path p95 {r['err_judged']:.2f} m (one frame along it allowed, {r['err_allow']:.2f} m)"
+
+
 def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_stood=(), hitch=(), own_hitch=()):
     """the copy's motion against its owner's; skip: time windows (the planted desync) left out; stalls: the moments the
     copy's game's own Link struck an enemy (that game's hit-stop); crate: the record's clip clock rate; stood: when the
@@ -3657,18 +3702,20 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         den = e0 - 2 * e1 + e2
         if den > 0:
             res['lag_fit_ms'] = best[0] + 5.0 * (e0 - e2) / den
-    errs, same, both, phase = [], 0, 0, []
+    errs, offs, same, both, phase = [], [], 0, 0, []
     for r in cop:
         o = at(own, ts, r[0] - lag)
         if not o:
             continue
         errs.append(dist(r[1], o[0]))
+        offs.append(off_path(own, ts, r[0] - lag, r[1]))
         if r[3] != '00000000' or o[1] != '00000000':
             both += 1
             if r[3] == o[1]:
                 same += 1
                 phase.append((r[3], r[4] - o[2]))
     res.update(err_p50=pct(errs, 0.5), err_p95=pct(errs, 0.95), err_max=max(errs) if errs else float('nan'),
+               err_judged=pct([x for x, _ in offs], 0.95), err_allow=pct([x for _, x in offs], 0.95),
                cmd_share=same / both if both else None, paired=len(errs), copy_frames=len(cop),
                own_gap=max((b[0] - a[0] for a, b in zip(own, own[1:])), default=0.0))
     # attacks armed: of the copy's frames whose moment the owner had an attack armed (at the lag), the share where the
@@ -5817,9 +5864,9 @@ def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
             posed.append(tag)
         if r.get('lag_ms') is None:
             print(f"  {tag}: its Link moved {r['moved_s']:.1f} s, too little for lag and stutter" +
-                  (f"; error p95 {r['err_p95']:.2f} m over {r['paired']} frames at the usual lag" if r.get('paired') else '; no frame paired'))
+                  (f"; error p95 {r['err_p95']:.2f} m over {r['paired']} frames at the usual lag, {place_judged(r)}" if r.get('paired') else '; no frame paired'))
         else:
-            print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
+            print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, {place_judged(r)}, "
                   + (f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else 'stutter not measured')
                   + f" ({len(cop)} stand-in frames, {r.get('stand_left', 0)} left out as either game stood)")
         if r.get('pose_p95') is not None:
@@ -5827,7 +5874,7 @@ def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
         elif pose_why:
             print(f'      {pose_why}')
         for key, v, bad, msg in (('lag_ms', r.get('lag_ms'), lambda v: v > TARGET['lag_ms'], f"lag over {TARGET['lag_ms']} ms"),
-                                 ('err_p95', r.get('err_p95') if (r.get('paired') or 0) >= STANDIN_MIN_PAIRED else None, lambda v: v > TARGET['err_p95'], f"place error p95 over {TARGET['err_p95']} m"),
+                                 ('err_judged', r.get('err_judged') if (r.get('paired') or 0) >= STANDIN_MIN_PAIRED else None, lambda v: v > TARGET['err_p95'], f"place error p95 over {TARGET['err_p95']} m"),
                                  ('stutter', r.get('stutter'), lambda v: v > TARGET['stutter'], f"stutter over {TARGET['stutter']}x"),
                                  ('pose_p95', r.get('pose_p95'), lambda v: v > POSE_P95, f"drawn pose p95 over {POSE_P95} m")):
             if v is not None and not (isinstance(v, float) and math.isnan(v)) and bad(v):
@@ -9128,7 +9175,7 @@ def report_motion(i, who, r, names, fail):
     else:
         lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
         print(f"  {tag}: lag {r['lag_ms']} ms{lf}, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
-              f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
+              f"{place_judged(r)}, " + (f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else 'stutter not measured'))
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
@@ -9219,7 +9266,7 @@ def report_motion(i, who, r, names, fail):
         if v is not None and not ok(v):
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): {msg}")
     checks = [('lag_ms', r.get('lag_ms'), lambda v: v <= TARGET['lag_ms'], f"lag over {TARGET['lag_ms']} ms"),
-              ('err_p95', r.get('err_p95') if r.get('lag_ms') is not None else None, lambda v: v <= TARGET['err_p95'], f"error p95 over {TARGET['err_p95']} m"),
+              ('err_judged', r.get('err_judged') if r.get('lag_ms') is not None else None, lambda v: v <= TARGET['err_p95'], f"error p95 over {TARGET['err_p95']} m"),
               ('stutter', r.get('stutter'), lambda v: v <= TARGET['stutter'], f"stutter over {TARGET['stutter']}x"),
               ('cmd_share', cs, lambda v: v >= TARGET['cmd_share'], f"command same under {TARGET['cmd_share'] * 100:.0f} %"),
               ('phase_p95', ph, lambda v: v <= TARGET['phase_p95'], f"phase p95 over {TARGET['phase_p95']} s")]
