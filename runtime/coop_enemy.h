@@ -304,6 +304,7 @@ typedef struct {
     uint8_t ho_arm, ho_on;            // (this game ran it and another game took it) its last own place to be eased from, and the ease under way (coop_enemy_copy.c, "The old owner's ease")
     uint32_t ho_frame; float ho_dp[3], ho_dq[4];   // the ease's first frame, and the offset of its last own place and turn from the stream's first
     uint8_t take_slots;   // (taken over here) its last stated slots (show_slot, show_nslot) are its old owner's, kept for the take-over's start
+    uint8_t take_ak;      // (taken over here, its first own calc still to come) the frame pass states its old owner's animation floats, show_akv (coop_enemy_copy.c ak_take)
     // (a copy: its owner's slot-0 carry at T (EnState pfr0, cseq0, pcmd0) and the last slot-0 change count slots_apply
     // took, with the frame it took it and whether it has one: coop_enemy_copy.c "A command of a frame")
     // (show_c0key: its owner and epoch as one number, a change of either starting the count afresh, c0_key the one taken)

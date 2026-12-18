@@ -500,7 +500,8 @@ tester's pauses in play4; nobody then takes the offer, and the enemy rests until
 
 On a take-over (`en_copy_precalc`) the interrupt graph gets its saved fields back, the body becomes dynamic again, the
 copy and what it holds are drawn again, the AI memory bools are written, and the brain is forced to the owner's verb
-and target for 4 frames. Before its first calc as this game's own, `slots_release` gives each animation slot its
+and target for 4 frames. The old owner's last stated animation-blackboard keys (`ak_keys`) are written before its
+clips, and until that first own calc the frame pass sends those keys rather than the copy's own (`ak_take`). Before its first calc as this game's own, `slots_release` gives each animation slot its
 own rate back (S+0xd0): the rate the owner last stated for the command the slot still plays, or 1.0, the rate the
 game's modules play at, for a slot left at 0 under another command. `slots_apply` writes its bent rate into the slot
 and leaves it: 0 while the owner's clip stands (its game in a menu, its states still coming at one clock), up to 10 %
