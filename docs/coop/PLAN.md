@@ -102,6 +102,13 @@ runs; much of it was only built and read.
 16. "The follow mode camera is randomly going crazy" (2026-12-18). Game 2's follow.jsonl: the pitch follow turned its
     camera away from game 1's, down to -89 degrees at the 90 degree/s cap while game 1's stayed near -10, and there
     the yaw read none, so the yaw follow stopped too. The pitch follow is off (`PITCH_FOLLOW` 0); item 5 is open again.
+17. Not seen in play, from Codex's review of 2026-12-18 (checked against the code, not yet fixed): `coop_destroys.c`
+    notes a delete's reason in `coop_players_placed_delete`, called from `coop_life.c`'s hook before the game answers
+    the request. So (a) a destroy that the game refused followed by an accepted unload leaves `unload` set, which keeps
+    it out of a crowded scan's `gone_d`, yet a scan of four or fewer goers still tells every goer (`gone`) as a break;
+    and (b) an accepted destroy followed by a refused unload sets both flags, so a crowded scan drops a real break.
+    The fix: note the reason the game accepted, by running the request inside the hook and reading its answer, as
+    `coop_ent_id.c` coop_ent_delete_hook does, and leave a known unload out of `gone` too.
 
 ### Where each item stands (2026-12-18: all merged into main and built; none played yet)
 
