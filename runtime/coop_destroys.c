@@ -1340,7 +1340,7 @@ static void destroy_watch(uint64_t me) {
         nsa = tw_struck_n, memcpy(sa, tw_struck_in, sizeof sa), tw_struck_n = 0;
         plat_mutex_unlock(&tw_struck_lk);
         CoopObj dg[TW_STRUCK_N];
-        int ndg = 0;
+        int ndg = 0, ndg_unl = 0;
         for (int i = 0; i < nsa; i++) {
             char nm[48];
             Slot *cs;
@@ -1354,7 +1354,7 @@ static void destroy_watch(uint64_t me) {
             atomic_fetch_add(&n_tw_struck, 1);
             if (st <= 6) { twatch_note(x, nm, key, dtick, sa[i].ns); continue; }
             if (now_ns - sa[i].ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); continue; }
-            if (dnote_unloaded(x, coop_actor_id(x))) continue;   // (struck, then unloaded: no break)
+            if (dnote_unloaded(x, coop_actor_id(x))) { ndg_unl++; continue; }   // (struck, then unloaded: no break; still counted as going for far_quiet)
             int ours = 0;
             for (int k = 0; k < 32; k++) ours |= dsent[k].key == (key & ~COOP_OBJ_KEYED) && dtick - dsent[k].at < 120;
             if (ours) continue;
@@ -1383,7 +1383,7 @@ static void destroy_watch(uint64_t me) {
         }
         // An area going away: more than 4 far ones going in one scan, the struck ones going at the drain among them, or
         // dwatch's own signs (more than 4 near ones going, or the quiet after a warp or a load). None is told then.
-        int far_quiet = nfgo + ndg > 4 || going > 4 || dtick < quiet_until;
+        int far_quiet = nfgo + ndg + ndg_unl > 4 || going > 4 || dtick < quiet_until;
         if (far_quiet) atomic_fetch_add(&n_tw_streamed, (uint32_t)(nf + ndg));
         for (int j = 0; j < ndg && !far_quiet; j++) {
             if (ng >= COOP_OBJS_PER_PACKET) break;
@@ -1397,7 +1397,9 @@ static void destroy_watch(uint64_t me) {
                 if (far_quiet) { tw_del(i); continue; }
                 if (now_ns - twatch[i].struck_ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); tw_del(i); continue; }
                 if (dnote_unloaded(twatch[i].actor, twatch[i].gen)) { tw_del(i); continue; }   // (struck, then unloaded: no break)
-                if (ng < COOP_OBJS_PER_PACKET) {
+                int dup = 0;   // (struck again before it went: the strike ring above may have put it in already; Codex's review)
+                for (int g = 0; g < ng && !dup; g++) dup = gone[g].id == (COOP_OBJ_KEYED | twatch[i].key);
+                if (!dup && ng < COOP_OBJS_PER_PACKET) {
                     CoopObj *o = &gone[ng++];
                     memset(o, 0, sizeof *o);
                     o->id = COOP_OBJ_KEYED | twatch[i].key;
