@@ -15,6 +15,7 @@
 #include "layout.h"
 #include "coop_ctr.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_carry.h"
 #include "coop_enemy_shot.h"
 #include "coop_enemy_zstuck.h"
 #include "coop_ent.h"
@@ -409,6 +410,7 @@ void en_held_rebuild(void) {
             held_put_nl(t, by, hkeep[i].actor, hkeep[i].holder);
     }
     plat_mutex_unlock(&held_mx);
+    en_carry_held_refill();   // (what the enemies carry and drive: in the new table before it is the one asked, coop_enemy_carry.c)
     atomic_store_explicit(&held_cur, to, memory_order_release);
 }
 

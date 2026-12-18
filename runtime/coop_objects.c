@@ -3052,7 +3052,11 @@ static void props_hold(Cpu *c) {
         // (nor one this Link holds or rewinds: held at the other game's last place for 5 s, a grab or a Recall of it in
         // that time was pulled back every tick)
         if (coop_hand_has(key_found[k].actor, RECALL_SITE_HOLD)) continue;
-        if (coop_enemy_holds(key_found[k].actor)) continue;
+        // (an enemy's now: its enemy's owner places it, coop_enemy_carry.c, and the place last reported for it as a loose
+        // object is stale for good. Kept, it was applied in any frame the held set missed it, and at its let-go within
+        // ADOPT_AT: a copy's lifted barrel was put back on the ground where its owner's game had last reported it, four
+        // times a second, coop_enemy_carry.c en_carry_held_refill. A new report sets it again)
+        if (coop_enemy_holds(key_found[k].actor)) { key_found[k].last = 0; continue; }
         set_driven(key_found[k].actor);
         force_to(c, key_found[k].actor, key_found[k].pos, key_found[k].q);
     }
