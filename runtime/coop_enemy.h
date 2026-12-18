@@ -201,6 +201,7 @@ typedef struct {
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
     uint8_t clip_far;                 // (a copy) its last calc took the reduced body with no Link near it: clip_drive leaves its clip to this game (slots_apply)
     uint8_t nd_off[EN_SLOT_N], nd_puts[EN_SLOT_N], nd_fput[EN_SLOT_N]; uint32_t nd_cmd[EN_SLOT_N];   // (a copy) frames running a slot's nodes stood off their owner's, puts of them in the command nd_cmd, and of a play's own nodes at once (nodes_meet)
+    int64_t nd_fsns[EN_SLOT_N]; float nd_feu[EN_SLOT_N]; uint16_t nd_fdef[EN_SLOT_N];   // (a copy) a play's own node first seen off its owner's: the owner's state stamp, how far and its definition (nodes_meet)
     uint32_t bind_fr[EN_SLOT_N], bind_cmd[EN_SLOT_N]; float bind_fall[EN_SLOT_N];   // (a copy) the frame another slot was played again here with this slot's command just after a give, that command and how far that slot's owner's clock fell: a slot its play dragged along is played on its own (slots_apply, "A slot dragged along"); 0 none
     float nd_big[EN_SLOT_N];          // (a copy) its slot's paired node farthest off its owner's in the last compare, signed, clock units (nodes_meet)
     uint8_t bind_run[EN_SLOT_N];      // (a copy) compares running in which a watched slot (bind_fr) trailed its owner's by about bind_fall, none of our writes moving its nodes since (nodes_meet, nodes_follow)

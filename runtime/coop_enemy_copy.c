@@ -413,9 +413,9 @@ static int node_given(uint64_t e) {
 // (clip_far, the far branch of slots_apply, covers only a copy in its own reduced body: these took the full body)
 static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow, int near, int fresh) {
     uint64_t arr = 0;
-    int off = 0, put = 0, moved = 0, fmoved = 0;
+    int off = 0, put = 0, moved = 0, fmoved = 0, fseen = 0;
     float worst = 0, fworst = 0, big = 0;   // (big: the paired node farthest off, signed, for slots_apply's "A slot dragged along")
-    if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = m->nd_fput[slot] = 0;
+    if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = m->nd_fput[slot] = 0, m->nd_fsns[slot] = 0;
     if (!near) m->nd_off[slot] = 0;
     put = near && m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
     uint32_t n = node_list(g, &arr);
@@ -451,11 +451,17 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         if (fabsf(eu) > fabsf(big)) big = eu;
         if (slow < 0.5f && eu < -0.5f * step / sp && eu > -1.5f && !(nf & 0xfd000) && !node_given(coop_rd_ptr(arr + 8ull * k))) __atomic_fetch_or((uint32_t *)(uintptr_t)nd, 8u, __ATOMIC_SEQ_CST);
         // (a play's own node, paired one to one, not in a slow motion, whose bit-3 hold above is its own, within the slot's
-        // ND_FRESH_PUTS: put at once, ND_FRESH_U; fresh is given only with the clock in its band, so no write or cut of the
-        // clock moves it again after this, slots_apply)
+        // ND_FRESH_PUTS: put at once, ND_FRESH_U; fresh is given only after the update that made it and with the clock in
+        // its band, so no write or cut of the clock moves it again after this, slots_apply. And only once two of its owner's
+        // states put it alike, within ND_FRESH_U: a state its owner sent as its AI played may hold the play before's node
+        // with the new clock, and one held on past a late packet is the same state; a review, 2026-12-18)
         int now = near && fresh && same == 1 && osame == 1 && !put && slow >= 0.999f && m->nd_fput[slot] < ND_FRESH_PUTS;
         int far3 = fabsf(eu) >= ND_PUT_U;
         if (fabsf(eu) < (now ? ND_FRESH_U : ND_PUT_U)) continue;
+        if (now && !(m->nd_fsns[slot] && m->nd_fsns[slot] != m->show_sns && m->nd_fdef[slot] == (uint16_t)ix && fabsf(eu - m->nd_feu[slot]) <= ND_FRESH_U)) {
+            if (!fseen) fseen = 1, m->nd_fsns[slot] = m->show_sns ? m->show_sns : 1, m->nd_fdef[slot] = (uint16_t)ix, m->nd_feu[slot] = eu;
+            now = 0;
+        }
         float nt = t + err, tb = 0, np = 0;
         int loops = (nf & 2) && len > 0;
         if (loops) nt = node_wrap(nt, len, 1);
@@ -5642,10 +5648,11 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // (compared, for the motion line; put at its owner's when they stand off, near a Link. Not in a frame that plays: its
         // slot's nodes are still the play before's until the update that follows makes the new one's, and against its owner's
         // new ones they read as off by the distance between two plays, "A play's own nodes" at nodes_meet. A play's own nodes
-        // are put at once only with the clock in its band, so that no write or cut of the clock below moves them again)
+        // are put at once only after an AS update since the play (due_u, when the count reads: before it the slot holds the
+        // play before's nodes) and with the clock in its band, so that no write or cut of the clock below moves them again)
         if (stated && !hold && !played) {
             if (near_lk < 0) near_lk = nodes_near_link(actor);
-            nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow, near_lk, fresh && e >= -band && e <= 0.5f);
+            nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow, near_lk, fresh && (have_d8 ? due_u : 1) && e >= -band && e <= 0.5f);
         }
         else m->nd_off[i] = 0, m->bind_run[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
@@ -8150,7 +8157,9 @@ void en_copy_phase0(Cpu *c) {
                             EnNode nn[EN_ND_N];
                             int nk = 0;
                             for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) if (m->show_nd[j].slot != k) nn[nk++] = m->show_nd[j];
-                            for (int j = 0; j < b->ndn && j < EN_ND_N && nk < EN_ND_N; j++) if (b->nd[j].slot == k) nn[nk++] = b->nd[j];
+                            int nb = 0, bn = b->ndn <= EN_ND_N ? b->ndn : 0;   // (all of b's for the slot, or none: a slot cut short would pair a fade's two as one)
+                            for (int j = 0; j < bn; j++) nb += b->nd[j].slot == k;
+                            if (nk + nb <= EN_ND_N) for (int j = 0; j < bn; j++) if (b->nd[j].slot == k) nn[nk++] = b->nd[j];
                             memcpy(m->show_nd, nn, (size_t)nk * sizeof nn[0]), m->show_ndn = (uint8_t)nk;
                         }
                         for (int j = 0; j < EN_CTRL_N; j++) {
@@ -8529,7 +8538,7 @@ void en_copy_cell_fresh(EnCell *m) {
     m->pinned = 0, m->show_qev = m->qev_asked = 0;
     for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
     m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
-    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = m->nd_fput[k] = 0, m->nd_cmd[k] = 0, m->bind_fr[k] = m->bind_cmd[k] = 0, m->bind_fall[k] = m->nd_big[k] = 0, m->bind_run[k] = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = m->nd_fput[k] = 0, m->nd_fsns[k] = 0, m->nd_feu[k] = 0, m->nd_fdef[k] = 0, m->nd_cmd[k] = 0, m->bind_fr[k] = m->bind_cmd[k] = 0, m->bind_fall[k] = m->nd_big[k] = 0, m->bind_run[k] = 0;
     m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
     m->node_said = 0;
     // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
@@ -8566,7 +8575,7 @@ void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     gm->give_on = gave;
     if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
     else gm->give_frame = 0;   // (a copy period that no give began: slots_apply's "A slot dragged along" reads it alone)
-    for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = gm->nd_fput[k] = 0, gm->nd_cmd[k] = 0, gm->bind_fr[k] = gm->bind_cmd[k] = 0, gm->bind_fall[k] = gm->nd_big[k] = 0, gm->bind_run[k] = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = gm->nd_fput[k] = 0, gm->nd_fsns[k] = 0, gm->nd_feu[k] = 0, gm->nd_fdef[k] = 0, gm->nd_cmd[k] = 0, gm->bind_fr[k] = gm->bind_cmd[k] = 0, gm->bind_fall[k] = gm->nd_big[k] = 0, gm->bind_run[k] = 0;
     gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: slots_apply)
     // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
     // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: "The AI's hide")
