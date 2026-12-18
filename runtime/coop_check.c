@@ -1255,6 +1255,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         int read = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && coop_rd(a + 0x10, &g, 4);
         if (read && g == cen_track[k].gen && COOP_STATE_LIVE(st)) continue;
         if (read && g == cen_track[k].gen) coop_rd(a + COOP_ACTOR_POS, p, 12);
+        if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) p[0] = p[1] = p[2] = 0;   // (an actor going can hold a nan place; printed, it made the line unreadable: an insect's in the enemy tour of 2026-12-18, Zombie_Boss_D)
         int o = snprintf(ln, sizeof ln, "{\"k\":\"rm\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
         put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[%.2f,%.2f,%.2f]}\n", (unsigned long long)a, p[0], p[1], p[2]);
