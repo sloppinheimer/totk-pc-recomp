@@ -23,6 +23,7 @@ def frozen(lines):
 
 
 G = 'Enemy_Zonau_Golem_Dark'
+OWN_L = '[host] coop: en: own: '
 END = 1e12
 # (two enemies of one name, as the record's ids give them, both listed from second 100 to 110: P1 the one a game took
 # over and that stood, P2 the other, still a copy there, frozen from 101 on)
@@ -88,6 +89,19 @@ CASES = [
     ('a copy standing unfrozen while its owner is frozen: held', held(COPY, OWN, [], FZ_OWN) > 0.5, True),
     ('a copy frozen with its owner, the freezes another enemy\'s of its name: held',
      held(COPY, OWN, check.frozen_for({(BJ, K2): FZ_COPY}, P1, BJ, BOTH), check.frozen_for({(BJ, K2): FZ_OWN}, P1, BJ, BOTH)) > 0.5, True),
+    # (a copy standing through its owner's deliberate hold: holds_of, the Gloom tour of 2026-12-18, a hand in B
+    # through A's stand at 9075)
+    ('a hold through a stand, ended',
+     dict(check.holds_of([OWN_L + "MiasmaTentacle 00000000f3f36c04/2147483649 epoch 2 held through this game's stand (one of its hands holds someone) at 9075673126017",
+                          OWN_L + "MiasmaTentacle 00000000f3f36c04/2147483649 epoch 2 stand hold ended (this game runs again) at 9077456409481"])),
+     {'00000000f3f36c04': [(9075.673126017, 9077.456409481, 'one of its hands holds someone')]}),
+    ('a menu hold to the record\'s end',
+     dict(check.holds_of([OWN_L + "Enemy_Golem_A 1111aaaa2222bbbb/1 epoch 1 held through this game's menu (this game's Link stands on or climbs it) at 5000000000"])),
+     {'1111aaaa2222bbbb': [(5.0, float('inf'), "this game's Link stands on or climbs it")]}),
+    ('a stand inside its owner\'s hold: kept', check.hold_covers([(9075.67, 9077.46, 'x')], 9075.0, 9077.5), 'x'),
+    ('a stand past its hold\'s end: judged (Codex\'s review)', check.hold_covers([(95.0, 99.5, 'x')], 100.0, 104.0), None),
+    ('a stand running on 2 s past its hold: judged', check.hold_covers([(95.0, 102.0, 'x')], 100.0, 110.0), None),
+    ('an end with no start: nothing', dict(check.holds_of([OWN_L + "MiasmaSwarm 81b64a1d67fcdf40/1 epoch 2 stand hold ended (this game runs again) at 9077456409481"])), {}),
 ]
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:

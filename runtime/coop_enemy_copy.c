@@ -288,9 +288,23 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
 // entry +0 the id's upper half; an entry's record is as a body node's (node_rec). So in every mode of G+0x150, which the setter
 // does not look at [read: its material loop, main+0x441f74]; the byte picks the list the cheap step steps (main+0x3486c8), and
 // is given as the animation is made (main+0x7f3610). 0: none, or none its own step moves.
-uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops) {
+// A node whose time runs on past the material's own loop: the entry's frame is the node's time wrapped by that loop, not
+// the node's time. Read in the Gloom tour of 2026-12-18 (build/survey-2026-12-18/Gloom, both records' "mph"): the
+// swarm's material 458752 stood at its 131072's frame less whole 120-frame loops in the owner lines read (596.03 and
+// 116.03, 669.05 and 69.05): two entries on one clock, the shorter one wrapped by its own loop. A Gloom hand's 720896 (a 120-frame loop) was never moved on
+// any of the five hands' copies in either game: each kept its own phase, +1.20, -1.35, -0.64 and +1.91 s from its
+// owner's for tens of seconds, changing only where one of the two games stood or slowed [read]; that its node's time is past 120 so is inferred (the
+// record has no node time). So with mloop, the loop both games measured for the entry (over 1 frame), a node whose time
+// is the frame plus a whole number of mloop (within the 1.5 frames above) is taken too: *t is then the frame, *len
+// mloop, *loops 1, and *base the node's time less the frame (the caller moves the node by the frame's step, and only
+// once it has seen the node's time and the frame step alike between two of its looks: one sample's agreement could be
+// a curve that is not one frame a unit, Codex's review).
+// *why (when not 0): 1 no entry of that id and place, 2 its node record not read, 3 the node a fade's leftover or
+// another's (0x808), 4 its time not its frame. 0 on return: none, or none its own step moves.
+uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops, float mloop, float *base, int *why) {
     uint64_t g = coop_anim_player(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
     uint32_t n = 0;
+    *base = 0, *why = 1;
     if (!arr || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;
     for (uint32_t i = 0; i < n; i++) {
         uint64_t e = coop_rd_ptr(arr + 8ull * i);
@@ -301,9 +315,19 @@ uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, i
         int sl = -1, ix = -1;
         uint64_t nd = node_rec(g, e, &sl, &ix);
         if (!nd || !coop_rd(e, &an, 2) || an != id >> 16 || !coop_rd(e + 0x1d, &at, 1) || at != k) continue;
-        if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, t, 4) || !coop_rd(nd + 0x14, len, 4) || !coop_rd(e + 0x10, &f, 4)) return 0;
-        if (!isfinite(*t) || !isfinite(f) || fabsf(*t - f) > 1.5f) return 0;   // (its curve is not one frame a unit: its frames are not its time)
-        *loops = (nf & 2) && *len > 0;
+        *why = 2;
+        if (!coop_rd(nd, &nf, 4) || !coop_rd(nd + 4, t, 4) || !coop_rd(nd + 0x14, len, 4) || !coop_rd(e + 0x10, &f, 4)) return 0;
+        *why = 3;
+        if (nf & 0x808) return 0;
+        *why = 4;
+        if (!isfinite(*t) || !isfinite(f)) return 0;
+        if (fabsf(*t - f) <= 1.5f) { *loops = (nf & 2) && *len > 0; *why = 0; return nd; }
+        // (its time past the material's loop: above. Else its curve is not one frame a unit: its frames are not its time)
+        if (!(mloop > 1.0f) || !(*t > f)) return 0;
+        float laps = roundf((*t - f) / mloop);
+        if (laps < 1.0f || fabsf(*t - f - laps * mloop) > 1.5f) return 0;
+        if (!(*len > 0) || *t + mloop >= *len) return 0;   // (within a loop of its end, or no length: a forward move could pass it, looping or not)
+        *base = *t - f, *t = f, *len = mloop, *loops = 1, *why = 0;
         return nd;
     }
     return 0;

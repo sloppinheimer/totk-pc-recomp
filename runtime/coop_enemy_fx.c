@@ -1675,8 +1675,10 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64_t ns; uint32_t mid[MATPH_N]; float frame[MATPH_N], rate[MATPH_N], loop[MATPH_N]; } MMatPh;
 static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]; float last[MATPH_N], rate[MATPH_N], cand[MATPH_N], loop[MATPH_N]; uint8_t n; } mat_trk[EN_MAP_N];
 static struct { uint64_t actor; uint32_t sent_at; } mat_own[EN_MAP_N];
-static struct { uint64_t actor; uint32_t look; } mat_copy[EN_MAP_N];
-static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_nonode, n_mat_loops, n_mat_forgot;
+// (said: the entries whose reason for no move was logged; nd, nt, fr: each entry's node past its loop, its time and the
+// frame at the last look, for the step test below)
+static struct { uint64_t actor; uint32_t look; uint8_t said; uint64_t nd[MATPH_N]; float nt[MATPH_N], fr[MATPH_N]; } mat_copy[EN_MAP_N];
+static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_nonode, n_mat_loops, n_mat_forgot, n_mat_laps, n_mat_why_said;
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
     uint64_t c8 = coop_actor_comps(actor) ? coop_rd_ptr(coop_actor_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
     // (main+0x2be374 returns the unit's +0x28 when its +0xf0 virtual is the plain one, main+0xb2d7c0; any other is not read)
@@ -1766,7 +1768,7 @@ static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     for (int k = 0; k < np; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_MATPH, 0, &q, sizeof q);
     mat_own[cell].actor = actor, mat_own[cell].sent_at = fr;
     uint32_t ns = atomic_fetch_add_explicit(&n_mat_sent, 1, memory_order_relaxed);
-    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id, %u with no node of their own step; %u loops known, %u forgotten)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other), atomic_load(&n_mat_nonode), atomic_load(&n_mat_loops), atomic_load(&n_mat_forgot)); }
+    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id, %u with no node of their own step, %u found on a node whole loops on; %u loops known, %u forgotten)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other), atomic_load(&n_mat_nonode), atomic_load(&n_mat_laps), atomic_load(&n_mat_loops), atomic_load(&n_mat_forgot)); }
 }
 static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
     int16_t i = atomic_load(&m->en);
@@ -1774,6 +1776,7 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
     mat_track(actor, cell, en_tab[i].gen);
     uint32_t fr = coop_sess_frame_no();
     if (mat_copy[cell].actor == actor && fr - mat_copy[cell].look < 6) return;   // (every 6 frames: the latest slot takes its lock)
+    if (mat_copy[cell].actor != actor) mat_copy[cell].said = 0, memset(mat_copy[cell].nd, 0, sizeof mat_copy[cell].nd);
     mat_copy[cell].actor = actor, mat_copy[cell].look = fr;
     int owner = en_peer_id(en_tab[i].owner);
     MMatPh q;
@@ -1801,10 +1804,33 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
         while (j < q.n && (q.mid[j] != id || (used >> j & 1))) j++;
         if (j >= q.n) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
         used |= (uint8_t)(1u << j);
-        float rt = q.rate[j], L = 0, t = 0;
-        int loops = 0;
-        uint64_t nd = en_mat_node(actor, k, id, &t, &L, &loops);
-        if (!nd) { atomic_fetch_add_explicit(&n_mat_nonode, 1, memory_order_relaxed); continue; }
+        float rt = q.rate[j], L = 0, t = 0, base = 0;
+        int loops = 0, why = 0;
+        // (the loop the owner told, when this game measured the same for its own: a node whose time runs past it,
+        // coop_enemy_copy.c en_mat_node)
+        // (this game's own measure, the owner's agreeing within a frame)
+        float ml = q.loop[j] > 1.0f && q.loop[j] < 100000.0f && k < mat_trk[cell].n && mat_trk[cell].mid[k] == id && fabsf(mat_trk[cell].loop[k] - q.loop[j]) <= 1.0f ? mat_trk[cell].loop[k] : 0.0f;
+        uint64_t nd = en_mat_node(actor, k, id, &t, &L, &loops, ml, &base, &why);
+        if (nd && base > 0.0f) {   // (a node past the loop: moved only once its time stepped as the frame did since the last look)
+            atomic_fetch_add_explicit(&n_mat_laps, 1, memory_order_relaxed);
+            float nt = t + base, dn = nt - mat_copy[cell].nt[k], df = t - mat_copy[cell].fr[k];
+            int unit = k < MATPH_N && mat_copy[cell].nd[k] == nd && df > 1.0f && fabsf(dn - df) <= 0.5f;
+            if (k < MATPH_N) mat_copy[cell].nd[k] = nd, mat_copy[cell].nt[k] = nt, mat_copy[cell].fr[k] = t;
+            if (!unit) continue;
+        } else if (k < MATPH_N) mat_copy[cell].nd[k] = 0;
+        if (!nd) {
+            atomic_fetch_add_explicit(&n_mat_nonode, 1, memory_order_relaxed);
+            // (once an entry, when the loop is known to both games or the cause is another: a loop not yet measured
+            // gives way to the node test alone)
+            if ((ml > 0.0f || why != 4) && !(mat_copy[cell].said >> (k & 7) & 1) && atomic_fetch_add_explicit(&n_mat_why_said, 1, memory_order_relaxed) < 40) {
+                char nm[48];
+                mat_copy[cell].said |= (uint8_t)(1u << (k & 7));
+                rt_log("coop: en: fx: the copy %s %llx: its material animation %u (entry %d) not moved: %s (its frame %.2f, its owner's loop %.1f, its own %.1f)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, id, k,
+                       why == 1 ? "no node entry of that id and place" : why == 2 ? "its node not read" : why == 3 ? "its node a fade's leftover or another's" : "its node's time not its frame, nor whole loops past it",
+                       cur, q.loop[j], k < mat_trk[cell].n ? mat_trk[cell].loop[k] : -1.0f);
+            }
+            continue;
+        }
         if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[j]) || !(L > 1.0f)) continue;
         cur = t;
         float want = q.frame[j] + rt * dt, slack = 0.1f * rt, d;
@@ -1816,7 +1842,8 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
             if (d <= slack || d >= L - slack) continue;   // (in step, or a little ahead: left)
             if (want < cur) atomic_fetch_add_explicit(&n_mat_wrapped, 1, memory_order_relaxed);
         } else if (want < 0.0f || want >= L || (d = want - cur) <= slack) continue;   // (one that does not loop: only moved forward)
-        en_mat_node_put(nd, t, want, loops ? L : 1e9f);
+        if (base > 0.0f) en_mat_node_put(nd, cur + base, cur + base + d, 1e9f);   // (a node past the loop: moved on by the frame's step on its own time, forward as above)
+        else en_mat_node_put(nd, t, want, loops ? L : 1e9f);
         atomic_fetch_add_explicit(&n_mat_moved, 1, memory_order_relaxed);
     }
 }
