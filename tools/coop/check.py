@@ -2637,7 +2637,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             for a in r['a']:
                 p = a[12] if len(a) > 12 and isinstance(a[12], list) and len(a[12]) > 9 else None
                 fr[g][a[0]].append((r['t'], a[1:4], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
-    rows_out, n_ch, bad, n_own_lod = [], 0, defaultdict(int), 0
+    rows_out, n_ch, bad, n_own_lod, n_frz = [], 0, defaultdict(int), 0, 0
     masked = [own_masked_of(d) for d in args]
     frozen = [frozen_of(d) for d in args]
     for i in sorted(role[0]):
@@ -2708,12 +2708,13 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                     if med > 0.05 and sn < 0.2 * med:
                         held += 1
             before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
-            # (its frames frozen by an element in its new owner's game left out of the stand: the game's own freeze
-            # stands it. The survey of 2026-12-18, Chuchu: B took a Zonau_Golem_Dark over at 6979.4 that ice had
-            # frozen in both games since 6954.4 and B thawed at 6984.4, and it "stood" 3 s at one clip moment)
+            after = [r for r in fr[ng][i] if s0 <= r[0] < end]
+            # (its frames frozen by an element in its new owner's game: a stand with 30 frames or fewer outside such a
+            # freeze is the game's own freeze, shown, not counted. The survey of 2026-12-18, Chuchu: B took a
+            # Zonau_Golem_Dark over at 6979.4 that ice had frozen in both games since 6954.4 and B thawed at 6984.4,
+            # and it "stood" 3 s at one clip moment)
             fz = frozen[ng].get(name.get(i, '?'), [])
-            after = [r for r in fr[ng][i] if s0 <= r[0] < end and not any(t0 <= r[0] <= t1 for t0, t1 in fz)]
-            n_fz = sum(1 for r in fr[ng][i] if s0 <= r[0] < end) - len(after)
+            n_fz = sum(1 for r in after if any(t0 <= r[0] <= t1 for t0, t1 in fz))
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
             played_b = len(set((r[2], round(r[3], 1)) for r in before)) > 3
             moved_a = max((math.dist(after[0][1], r[1]) for r in after), default=0)
@@ -2722,8 +2723,6 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
             rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
-            if n_fz:
-                rows_out[-1] += f'; {n_fz} frames of its new owner\'s frozen by an element, left out'
             if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
@@ -2737,13 +2736,17 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             if stand and own_lod:
                 n_own_lod += 1
                 rows_out[-1] += "; its new owner's game leaves it still by its own LOD (the copy's hold moved it before): not counted"
+            elif stand and len(after) - n_fz <= 30:
+                n_frz += 1
+                rows_out[-1] += f"; frozen by an element in its new owner's game {n_fz} of its {len(after)} frames: not counted"
             elif stand:
                 bad['stand'] += 1
                 fail.append(f'{nm}: it stands after a change of owner (moved {moved_a:.2f} m, its clip at {clk_a} moments in {TAKE_WIN_S:g} s)')
     if not n_ch:
         return
     print(f'Changes of owner, each one\'s {TAKE_WIN_S:g} s after (the copy\'s drawn pose, the old owner\'s view, a stand): {n_ch}'
-          + (f'; {n_own_lod} stands by the new owner\'s own LOD, not counted' if n_own_lod else ''))
+          + (f'; {n_own_lod} stands by the new owner\'s own LOD, not counted' if n_own_lod else '')
+          + (f'; {n_frz} stands frozen by an element, not counted' if n_frz else ''))
     for ln in rows_out[:60]:
         print(ln)
     for g, d in enumerate(args):
@@ -6604,6 +6607,7 @@ def main():
             lag_c = (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
             seen_cop_cl = not_frozen_both(seen_cop, frozen[1 - who].get(names.get(i, ''), []), fz, lag_c)
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop_cl, own_ran, lag_c)
+            r['cop_frozen'] = len(seen_cop) - len(seen_cop_cl)
             # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
             # while who ran it, at the copy's delay)
             r['copy_frozen'] = copy_frozen(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
@@ -8841,7 +8845,8 @@ def report_motion(i, who, r, names, fail):
     if cu is not None or ou is not None:
         print(f"      clip steps held or jumped: the copy {cu * 100:.1f} %" if cu is not None else '      clip steps: the copy not measured',
               f", the owner {ou * 100:.1f} %" if ou is not None else ', the owner not measured', f"({r.get('clip_steps', 0)} copy steps)"
-              + (f"; owner frames left out: {r['own_left'][0]} in its own game's stands, {r['own_left'][1]} frozen by an element" if r.get('own_left') and any(r['own_left']) else ''))
+              + (f"; owner frames left out: {r['own_left'][0]} in its own game's stands, {r['own_left'][1]} frozen by an element" if r.get('own_left') and any(r['own_left']) else '')
+              + (f"; copy frames left out: {r['cop_frozen']} frozen by an element in both games" if r.get('cop_frozen') else ''))
         if cu is not None and cu > (ou or 0) + CLIP_UNEVEN:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip held or jumped in {cu * 100:.0f} % of its frame steps, its owner's in {(ou or 0) * 100:.0f} %")
         if ou is not None and ou > CLIP_UNEVEN_OWN:
