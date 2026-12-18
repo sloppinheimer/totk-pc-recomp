@@ -2461,21 +2461,30 @@ int en_track_hook(Cpu *c, uint64_t off) {
 // test found the body at its target, left the warp's put, and the deck would turn back every other frame [inferred from
 // that order; not seen, the change was not run].
 // A target from the stream is checked (rule 7; Codex's review): the pose's model place against its actor is taken up
-// to 1e5 m (pose_whole), and that place goes into model+0x1f8, which main+0x469ba0 is given. A target over BB_REACH_M
-// from the main body or whose turn is not a rotation (its rows not unit and square to each other within 0.01) is not
-// put; the warp's own put stays then. (The fort Talus's deck stands about 2.9 m above its root, coop_enemy_ride.c
-// FORT_DECK; its riders up to 11 m from the deck's middle [seen: the rider lines of build/survey-2026-12-18/Golem_Fort];
-// 50 m leaves room for a Talus's arms, whose reach was not measured.)
+// to 1e5 m (pose_whole), and that place goes into model+0x1f8; main+0x469ba0 takes the bone from the model's unit
+// ([model+0x28], the unit's virtual +0x78) [read: the lifted f_7000469ba0, L_7000469ce0]; that the bone it gets carries
+// the model's matrix into the world is inferred (the bodies follow the place the copy is drawn at). A target over
+// BB_REACH_M from the main body's next transform (main+0xa14d78 on it too: the copy's put of the frame may still be
+// pending) or whose turn is not a rotation (its rows not unit and square to each other within 0.01) is not put, carried
+// or keyframed; the warp's own put stays then. (The fort Talus's deck stands about 2.9 m above its root,
+// coop_enemy_ride.c FORT_DECK; its riders up to 11 m from the deck's middle [seen: the rider lines of
+// build/survey-2026-12-18/Golem_Fort]; 50 m leaves room for a Talus's arms, whose reach was not measured. The Taluses'
+// skeletons have no scaled bone [seen: "scale off 1 by up to 0.000", Golem, Golem_Fort, Golem_Little of that survey].)
 // Not while this game's Link stands on or climbs the copy (en_touched_here, the test en_take_warp_hook makes; Codex's
 // review): there the keyframed bodies stay at the warp's put. A take-over by touch skips the take-over warp for a Link on
 // the enemy (coop_enemy_ride.c "A take-over throws no one"), and the new owner's first own tracking step drives each
 // tracked body from where it stands to its own bone pose by velocity; a deck put at its old owner's look would carry the
-// look's 5 to 35 degrees into that one step, the shape of the take-over that threw a Link at 156 m/s. Left at the warp's
-// put, it starts from the copy's own clip, as before this put. The costs: while this game's Link is on a copy, the
-// deck's collision is at the copy's clip, not where it is drawn, the owner's riders on it off again (two Links on one
-// Talus keep it with its owner); and a Link that lands on a deck put at the look sees it turn back under it in one
-// frame, by teleport (no velocity, no fling) [inferred; not run]. Codex's remedy, a blend from the last put to the new
-// owner's tracking, needs a hook in the velocity drive (main+0x25fd6c) that cannot be checked without a run.
+// look's 5 to 35 degrees into that one step, the shape of the take-over that threw a Link at 156 m/s (nothing at a
+// take-over gives the new owner its old owner's look [read: the looks are written for copies alone, en_pose_phase_in,
+// and the take block of coop_enemy_copy.c writes none]; how far the new
+// owner's own look is from it at once is not known). Left at the warp's put, the deck starts from the copy's own clip, as
+// before this put. The costs [inferred; not run]: while this game's Link is on a copy, the deck's collision is at the
+// copy's clip, not where it is drawn, the owner's riders on it off again (two Links on one Talus keep it with its owner);
+// a Link that lands on a deck put at the look sees it turn back under it in one frame, by teleport (no velocity, no
+// fling), and coop_enemy_ride.c deck_now carries that turn on into the next frame's riders and boards once, as it does
+// when contact ends; a take-over that comes on the very frame of the first contact (an offer, an owner gone) still
+// starts from the look. Codex's remedy, a blend from the last put to the new owner's tracking, needs a hook in the
+// velocity drive (main+0x25fd6c) that cannot be checked without a run.
 static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4 row matrices: the angle between their turns)
     float t = 0;
     for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) t += a[r * 4 + k] * b[r * 4 + k];
@@ -2517,6 +2526,8 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     _Alignas(16) uint8_t qb[64];   // (the QuatN main+0x2922e4 makes; 64 bytes is more than it writes [guess: its size not read])
     memset(qb, 0, sizeof qb);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2922e4, (uint64_t)(uintptr_t)qb, (uint64_t)(uintptr_t)mb, 0, 0);
+    _Alignas(16) float mbn[12];   // (the main body's next transform, for the reach test: the copy's put of this frame may still be pending, like its bodies')
+    coop_guest_call(c, MOD_MAIN_BASE + 0xa14d78, mainb, (uint64_t)(uintptr_t)mbn, 0, 0);
     uint64_t zv = coop_rd_ptr(MOD_MAIN_BASE + 0x395dab0);   // (the zero vector the keyframed branch passes, [main+0x395dab0])
     int fort = bb_cell[cell].kind == 2;
     static _Atomic uint64_t said_ns;
@@ -2560,7 +2571,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             int kf_touched = kf_put && touched;
             if (kf_touched) kf_put = 0, atomic_fetch_add_explicit(&bb_n[4], 1, memory_order_relaxed);
             ok = carried || kf_put || say ? (int)(coop_guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
-            int insane = ok && !bb_target_sane(out, mb);
+            int insane = ok && !bb_target_sane(out, mbn);
             if (insane) ok = 0, atomic_fetch_add_explicit(&bb_n[3], 1, memory_order_relaxed);
             float before = ok ? mat_angle_deg(cur, out) : -1;
             if (kf_put && ok) {   // (only when it stands off the target: at it, the game's own put is left as it is)
