@@ -684,9 +684,9 @@ static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's Ragdol
 static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
 #define ASB_Q 8   // (an owner's step-back words held per copy's cell and slot between the net thread and the copy's pre-calc)
 typedef struct { int32_t fr, was; uint32_t crc; } AsbWord;   // (one word: the frame its owner's record fell to, the frame before, its name's CRC)
-static void asb_take(EnCell *m, AsbWord w[4][ASB_Q], uint8_t n[4]);   // (the same: the step backs its owner told per slot, each its own)
+static void asb_take(EnCell *m, uint64_t owner, uint32_t epoch, AsbWord w[4][ASB_Q], uint8_t n[4]);   // (the same: the step backs its owner told per slot, each its own)
 static void as_took(uint64_t actor, EnCell *m);      // (below, "A carried frame at a change of owner")
-static void asb_drop(int cell);                      // (below: the step backs told for a cell and not taken, dropped)
+static void asb_drop(int cell, uint64_t ida, uint32_t idb, uint64_t owner, uint32_t epoch);   // (below: the step backs told for a cell under an earlier ownership, dropped)
 static void xlreq_send(uint64_t actor, EnCell *m);   // (below, "A copy's request slots")
 void en_fx_owned(uint64_t actor, EnCell *m) {
     en_holdkid_owned(actor, m);
@@ -938,11 +938,15 @@ static uint32_t as_over[EN_MAP_N];   // (the frame a copy's AS frame was held at
 // the same frame as the take-over is given as the forward move it is not, its start triggers not fired]
 static _Atomic uint8_t asb_rebase[EN_MAP_N];   // (per cell: the owner's step-back baselines start again, asb_send)
 static _Atomic uint32_t n_as_settled;
-static uint32_t as_okey(EnCell *m) {   // (its entry's owner and epoch as one number, as show_c0key; 0 no entry)
+static uint32_t as_okey_of(uint64_t owner, uint32_t epoch) { return (uint32_t)owner ^ (uint32_t)(owner >> 32) ^ epoch * 2654435761u; }
+static uint32_t as_okey_own(EnCell *m, uint64_t *owner, uint32_t *epoch) {   // (its entry's owner and epoch, read once, and as one number, as show_c0key; 0 no entry)
     int16_t i = atomic_load(&m->en);
+    *owner = 0, *epoch = 0;
     if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
-    return (uint32_t)en_tab[i].owner ^ (uint32_t)(en_tab[i].owner >> 32) ^ en_tab[i].epoch * 2654435761u;
+    *owner = en_tab[i].owner, *epoch = en_tab[i].epoch;
+    return as_okey_of(*owner, *epoch);
 }
+static uint32_t as_okey(EnCell *m) { uint64_t o; uint32_t e; return as_okey_own(m, &o, &e); }
 static void as_settle(uint64_t actor, int cell, const char *why) {   // (asp_busy held by the caller, asp[cell] this actor's)
     uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), U[2] = {xl ? coop_rd_ptr(xl + 0x70) : 0, xl ? coop_rd_ptr(xl + 0x78) : 0};
     for (int k = 0; k < 4; k++) {
@@ -998,14 +1002,17 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     // 159158aa8, where an insect's copy had been, so its records and last names were the insect's, and its users were
     // given none of its owner's AS[0] commands (Walk, JumpAttack: 0 of its owner's 8 FireAttack, 0 of 7 VoNotice) while its
     // AppearLand came 33 times from the trigger pass; A's copy, at an address of its own, showed its owner's)
-    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed), okey = as_okey(m);
+    uint64_t cur_owner = 0;
+    uint32_t cur_epoch = 0;
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed), okey = as_okey_own(m, &cur_owner, &cur_epoch);   // (one read for the change below and the words taken: asb_take)
     if (asp[cell].actor == actor && asp[cell].gen == agen && asp[cell].okey != okey) {   // (another owner or epoch: "A carried frame at a change of owner")
         if (as_carried(actor, m, cell)) as_settle(actor, cell, "a copy under another owner");
         asp[cell].okey = okey;
         // (nor are an earlier owner's words: one told just before the change, or before this game took it over and kept
-        // through its time run here, would be given against the new owner's frames. Words of the new owner's that came
-        // since the change, at most this frame's, are lost with them; Codex's review of the carry's take-over)
-        asb_drop(cell);
+        // through its time run here, would be given against the new owner's frames. Those still waiting are dropped as
+        // they are taken, by the owner and epoch each was received under (asb_take), so the new owner's words that came
+        // since the change are kept: dropping the whole queue here lost them, Codex's review of 5d4da620 and 1b51c31c;
+        // the words taken before, asbw, were all the earlier owner's)
         for (int k = 0; k < 4; k++) asp[cell].pend[k] = 0, asp[cell].pend_at[k] = 0, asp[cell].renamed_at[k] = 0, asbw[cell][k].n = 0, asbw[cell][k].renamed_crc = 0, memset(&asbw[cell][k].rel, 0, sizeof asbw[cell][k].rel);
     }
     if (asp[cell].actor != actor || asp[cell].gen != agen) {
@@ -1034,7 +1041,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     {   // (its owner's own step backs, ENM_ASBACK: each kept with its name's CRC, used once, kept ASB_WIN frames: asbw)
         AsbWord got[4][ASB_Q];
         uint8_t ng[4] = {0};
-        asb_take(m, got, ng);
+        asb_take(m, cur_owner, cur_epoch, got, ng);
         for (int k = 0; k < 4; k++) {
             asbw_age(cell, k, fno);
             uint32_t lc = ng[k] && asp[cell].last[k][0] ? name_crc(asp[cell].last[k]) : 0;
@@ -2535,12 +2542,12 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
 // the "given its AS slots" line. The slot index and frame are bounded before use.
 typedef struct { Enid id; uint32_t seq; uint8_t k, pad[3]; int32_t frame, was; uint32_t crc; } MAsBack;   // (crc: the record's +0x20, the CRC of the name it stepped back under)
 static struct { uint64_t actor; uint32_t gen, tried, seq, okey; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[EN_MAP_N];   // (okey: the owner and epoch its baselines are of, as_okey)
-// (per copy's cell and slot: the step backs told and not taken, each its own word with the enemy it was told for, a
-// ring the net thread fills (asb_msg, head) and the copy's pre-calc empties (asb_take, tail); a full ring drops the new
-// word, counted)
-static struct { int32_t fr, was; uint32_t crc, idb; uint64_t ida; } asb_q[EN_MAP_N][4][ASB_Q];
+// (per copy's cell and slot: the step backs told and not taken, each its own word with the enemy it was told for and
+// the owner and epoch it was received under, a ring the net thread fills (asb_msg, head) and the copy's pre-calc
+// empties (asb_take, tail); a full ring drops the new word, counted)
+static struct { int32_t fr, was; uint32_t crc, idb, epoch, at; uint64_t ida, owner; uint8_t held; } asb_q[EN_MAP_N][4][ASB_Q];   // (at: the frame it came; held: a take left it, asb_take_ring)
 static _Atomic uint32_t asb_qhead[EN_MAP_N][4], asb_qtail[EN_MAP_N][4];
-static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other, n_asb_full;
+static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other, n_asb_full, n_asb_stale;
 static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
@@ -2551,7 +2558,10 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     // (and of this ownership: a baseline read in an earlier time this game ran it is no step from now; and one that a
     // carried frame given back made (as_settle) starts again: "A carried frame at a change of owner")
     uint32_t okey = as_okey(m);
-    asb_drop(cell);   // (words told for it as a copy and not taken: none is for an enemy run here, asb_msg)
+    // (words told for it as a copy and not taken: none is for an enemy run here, asb_msg. Only those of an ownership
+    // before this one: a word of the next owner's, received as this calc runs on after another game took it, is kept for
+    // the copy's take)
+    asb_drop(cell, en_tab[i].id.a, en_tab[i].id.b, en_tab[i].owner, en_tab[i].epoch);
     int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen || asb_own[cell].okey != okey;
     if (!fresh && atomic_exchange(&asb_rebase[cell], 0)) for (int k = 0; k < 4; k++) asb_own[cell].crc[k] = 0, asb_own[cell].fr[k] = -1;
     int missing = 0;
@@ -2597,9 +2607,44 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         uint32_t s = atomic_fetch_add(&n_asb_sent, 1);
         if (s < 30 || !((s + 1) % 200)) {
             char nm[48];
-            rt_log("coop: en: fx: AS step back: %s %llx (run here) tells its AS[%d] frame %d -> %d under the same name (told %u, taken %u, let through on copies %u, refused %u, for another enemy %u, dropped as the copy's queue was full %u)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, was, fr,
-                   s + 1, atomic_load(&n_asb_taken), atomic_load(&n_asb_used), atomic_load(&n_asb_bad), atomic_load(&n_asb_other), atomic_load(&n_asb_full));
+            rt_log("coop: en: fx: AS step back: %s %llx (run here) tells its AS[%d] frame %d -> %d under the same name (told %u, taken %u, let through on copies %u, refused %u, for another enemy %u, dropped as the copy's queue was full %u, of an earlier owner %u)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, was, fr,
+                   s + 1, atomic_load(&n_asb_taken), atomic_load(&n_asb_used), atomic_load(&n_asb_bad), atomic_load(&n_asb_other), atomic_load(&n_asb_full), atomic_load(&n_asb_stale));
         }
+    }
+}
+// (an ownership's order, as coop_enemy.c en_apply_owner takes a pair: the greater epoch, or at one epoch the greater owner)
+static int asb_own_cmp(uint64_t o1, uint32_t e1, uint64_t o2, uint32_t e2) { return e1 != e2 ? (e1 < e2 ? -1 : 1) : o1 != o2 ? (o1 < o2 ? -1 : 1) : 0; }
+static int asb_push(int c, int k, int32_t fr, int32_t was, uint32_t crc, uint64_t ida, uint32_t idb, uint64_t owner, uint32_t epoch, uint32_t at) {   // (the net thread, the ring's one writer) 0: full
+    uint32_t h = atomic_load_explicit(&asb_qhead[c][k], memory_order_relaxed), t = atomic_load_explicit(&asb_qtail[c][k], memory_order_acquire);
+    if (h - t >= ASB_Q) return 0;
+    asb_q[c][k][h % ASB_Q].fr = fr, asb_q[c][k][h % ASB_Q].was = was, asb_q[c][k][h % ASB_Q].crc = crc;
+    asb_q[c][k][h % ASB_Q].ida = ida, asb_q[c][k][h % ASB_Q].idb = idb;   // (the enemy it was told for: another's on this cell is dropped when taken)
+    asb_q[c][k][h % ASB_Q].owner = owner, asb_q[c][k][h % ASB_Q].epoch = epoch, asb_q[c][k][h % ASB_Q].at = at, asb_q[c][k][h % ASB_Q].held = 0;
+    atomic_store_explicit(&asb_qhead[c][k], h + 1, memory_order_release);
+    return 1;
+}
+// (the copy's pre-calc, the ring's one reader: the words for enemy (ida, idb) under ownership (owner, epoch) given, each
+// slot's in order. A word of another enemy, or of an earlier owner or epoch, is dropped, counted. One of a later
+// ownership than this give read (the change came between the read and the take) is left with those after it for the
+// next take, which reads the change first; ASB_WIN frames after it came it is dropped, so a slot is never held, and so is
+// a word left once and taken under its own ownership only then (Codex's review of this ring: a copy whose pre-calc
+// paused would have given it as new). ok: the cell has an entry. w NULL: the owner's drop, which takes none: a word of
+// this ownership is left as well)
+static void asb_take_ring(int c, int ok, uint64_t ida, uint32_t idb, uint64_t owner, uint32_t epoch, uint32_t fno, AsbWord w[4][ASB_Q], uint8_t n[4]) {
+    for (int k = 0; k < 4; k++) {
+        uint32_t h = atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), t = atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
+        if (n) n[k] = 0;
+        for (; t != h; t++) {
+            const AsbWord e = { asb_q[c][k][t % ASB_Q].fr, asb_q[c][k][t % ASB_Q].was, asb_q[c][k][t % ASB_Q].crc };
+            if (!ok || ida != asb_q[c][k][t % ASB_Q].ida || idb != asb_q[c][k][t % ASB_Q].idb) { atomic_fetch_add(&n_asb_other, 1); continue; }
+            int o = asb_own_cmp(asb_q[c][k][t % ASB_Q].owner, asb_q[c][k][t % ASB_Q].epoch, owner, epoch);
+            int old = fno - asb_q[c][k][t % ASB_Q].at > ASB_WIN;
+            if ((o > 0 || (!w && !o)) && !old) { asb_q[c][k][t % ASB_Q].held = 1; break; }
+            if (o || !w || (asb_q[c][k][t % ASB_Q].held && old)) { atomic_fetch_add(&n_asb_stale, 1); continue; }
+            if (n[k] < ASB_Q) w[k][n[k]++] = e;
+            atomic_fetch_add(&n_asb_used, 1);
+        }
+        atomic_store_explicit(&asb_qtail[c][k], t, memory_order_release);
     }
 }
 static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread) 1: it was one
@@ -2610,38 +2655,24 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
-        int c = en_tab[i].cell & (EN_MAP_N - 1);
-        uint32_t h = atomic_load_explicit(&asb_qhead[c][q->k], memory_order_relaxed), t = atomic_load_explicit(&asb_qtail[c][q->k], memory_order_acquire);
-        if (h - t >= ASB_Q) { atomic_fetch_add(&n_asb_full, 1); break; }
-        asb_q[c][q->k][h % ASB_Q].fr = q->frame, asb_q[c][q->k][h % ASB_Q].was = q->was, asb_q[c][q->k][h % ASB_Q].crc = q->crc;
-        asb_q[c][q->k][h % ASB_Q].ida = q->id.a, asb_q[c][q->k][h % ASB_Q].idb = q->id.b;   // (the enemy it was told for: another's on this cell is dropped when taken)
-        atomic_store_explicit(&asb_qhead[c][q->k], h + 1, memory_order_release);
-        atomic_fetch_add(&n_asb_taken, 1);
+        // (under the owner and epoch it came from: a word of an earlier ownership still waiting when the copy sees a later
+        // one is dropped as it is taken, and one of the ownership the copy has not seen yet waits for it: asb_take_ring)
+        if (asb_push(en_tab[i].cell & (EN_MAP_N - 1), q->k, q->frame, q->was, q->crc, q->id.a, q->id.b, en_tab[i].owner, en_tab[i].epoch, coop_sess_frame_no())) atomic_fetch_add(&n_asb_taken, 1);
+        else atomic_fetch_add(&n_asb_full, 1);
         break;
     }
     return 1;
 }
-static void asb_drop(int cell) {   // (the copy's or the owner's pre-calc, the ring's one reader: every waiting word dropped)
-    int c = cell & (EN_MAP_N - 1);
-    for (int k = 0; k < 4; k++) atomic_store_explicit(&asb_qtail[c][k], atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), memory_order_release);
+static void asb_drop(int cell, uint64_t ida, uint32_t idb, uint64_t owner, uint32_t epoch) {   // (the owner's pre-calc, the ring's one reader: the words of an earlier ownership, or another enemy, dropped)
+    asb_take_ring(cell & (EN_MAP_N - 1), 1, ida, idb, owner, epoch, coop_sess_frame_no(), NULL, NULL);
 }
-static void asb_take(EnCell *m, AsbWord w[4][ASB_Q], uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell)
+static void asb_take(EnCell *m, uint64_t owner, uint32_t epoch, AsbWord w[4][ASB_Q], uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell, under the owner and epoch it read for this give)
     int c = en_cell(m), any = 0;
-    uint32_t hs[4];
-    for (int k = 0; k < 4; k++) n[k] = 0, hs[k] = atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), any |= hs[k] != atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
+    for (int k = 0; k < 4; k++) n[k] = 0, any |= atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire) != atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
     if (!any) return;   // (the enemy table is read only when words wait, as before the words were kept apart)
     int16_t ei = atomic_load(&m->en);
     int ok = ei >= 0 && ei < EN_N && en_tab[ei].used;
-    for (int k = 0; k < 4; k++) {
-        uint32_t h = hs[k], t = atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
-        for (; t != h; t++) {
-            const AsbWord e = { asb_q[c][k][t % ASB_Q].fr, asb_q[c][k][t % ASB_Q].was, asb_q[c][k][t % ASB_Q].crc };
-            if (!ok || en_tab[ei].id.a != asb_q[c][k][t % ASB_Q].ida || en_tab[ei].id.b != asb_q[c][k][t % ASB_Q].idb) { atomic_fetch_add(&n_asb_other, 1); continue; }
-            if (n[k] < ASB_Q) w[k][n[k]++] = e;
-            atomic_fetch_add(&n_asb_used, 1);
-        }
-        atomic_store_explicit(&asb_qtail[c][k], h, memory_order_release);
-    }
+    asb_take_ring(c, ok, ok ? en_tab[ei].id.a : 0, ok ? en_tab[ei].id.b : 0, owner, epoch, coop_sess_frame_no(), w, n);
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t ai = coop_rd_ptr(coop_actor_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;

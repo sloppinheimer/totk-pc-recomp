@@ -370,7 +370,8 @@ typedef struct {
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many
-    uint32_t devon_frame;             // (copy) the frame its device was last switched
+    uint32_t devon_frame, devon_okey; // (copy) the frame its device was last switched; the owner and epoch the tries are for (as coop_enemy_fx.c as_okey)
+    uint64_t devon_dev;               // (copy) the device the tries are for (its slot 0 weapon's attachment)
     uint8_t body_type0;               // its main body's own motion type + 1 when it was made static (0: not saved), given back when it thinks again
     uint32_t pb_since, pb_kick;       // (owned Pebblit) the frame since which it has slept in the air with its body static, 0 not; the frame its body was last given back dynamic (coop_enemy_copy.c "A Pebblit asleep in the air")
     uint64_t why_actor;               // the actor unclaimed_why last told of (coop_enemy.c: once an actor)

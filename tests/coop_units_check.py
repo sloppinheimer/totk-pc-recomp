@@ -22,7 +22,7 @@ TESTS = {
     'coop_switch_test': ('coop_switch.c', []),
     'coop_carry_test': ('coop_enemy_carry.c', ['=CARRY_KID_F', 'carry_leave']),
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
-    'coop_asb_words_test': ('coop_enemy_fx.c', ['=ASB_WIN', '=ASBW_N', '=asbw', 'asbw_find', 'asbw_use', 'asbw_age', 'asbw_add']),
+    'coop_asb_words_test': ('coop_enemy_fx.c', ['=ASB_WIN', '=ASBW_N', '=asbw', 'asbw_find', 'asbw_use', 'asbw_age', 'asbw_add', '=ASB_Q', '=asb_q', '=asb_qhead', 'asb_own_cmp', 'asb_push', 'asb_take_ring']),
     'coop_moon_test': ('coop_enemy.c', ['=MOON_ASK_NS', 'moon_day', 'moon_ask', 'moon_watch', 'en_moon_local']),
     'coop_thrown_test': ('coop_enemy_loot.c', ['=HOLD_F', '=END_AGAIN_F', '=thrown', 'coop_enemy_loot_thrown_hold', 'coop_enemy_loot_thrown_spent', 'thrown_taken_up', 'thrown_end', 'thrown_watch', 'coop_enemy_loot_thrown_tick', 'coop_enemy_loot_thrown_word']),
     # (these three include runtime/coop_ctr.c whole, as SRC)

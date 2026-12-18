@@ -24,8 +24,6 @@ ct_e | set by coop_enemy_copy.c
 ct_frame | set by coop_enemy_copy.c
 ct_path | set by coop_enemy_copy.c
 dc_bits | set by coop_enemy_hit.c
-devon_tries | set by coop_enemy_copy.c
-devon_want | set by coop_enemy_copy.c
 dp_mark | set by coop_enemy_copy.c
 eq_att | set by coop_enemy_copy.c
 eq_state | set by coop_enemy_copy.c
