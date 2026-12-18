@@ -1360,6 +1360,10 @@ state. **read**; **measured** 2026-11-15/17.
   node's TrackBoneName; ExecuteShooterPrepare's virtual +0x118, main+0x24521f8, stores it); the prepare tests its first
   character and the record keeps it at +0x50 while the projectile is held. **read**; **measured** 2026-11-17 (a record
   with no bone name left a Bokoblin's stone unheld: it fell 7.87 m in the 1.3 s between prepare and throw).
+  The prepare first sets +0x50 to a lasting empty text (main+0x1bfa170), then stores the pointer itself, not a copy; the
+  one-shot sleep (main+0x1bfa698, main+0x1bfa7a8) leaves it, so it stays until the record's next prepare. The record copy
+  main+0x1bf7410 (called by the shoot among others) copies the pointer too. The held state's bind (main+0x1d30aa8)
+  copies the text itself. **read** (Ghidra 2026-12-18). Whether the text is read after the hold is **open**.
 - A cell's value is eight bytes for six value types (1, 6, 9, 0xd, 0xe, 0x14). Type 1 is a text: +0x98 points to it,
   and the prepare's actor create (main+0xa6d7f0, its loop over the cells up to the count) copies it through
   main+0x187db28 **read** (Ghidra 2026-11-19). An electric Chuchu's prepare and shoot carry one, `XLinkKey` = `Attack`;

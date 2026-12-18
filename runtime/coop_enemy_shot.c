@@ -17,7 +17,7 @@
 // is held at (the node's TrackBoneName, put there by its virtual +0x118, main+0x24521f8 for ExecuteShooterPrepare). The
 // prepare starts the projectile at the shooter's place when that name is not empty, and the record keeps the pointer
 // (R+0x50) for as long as the projectile is held. So the name is stated whole and the copy's block points at this
-// game's own lasting text of it. (The first version took it for a flag byte and gave the copy one byte: its record
+// game's own text of it (bone_text). (The first version took it for a flag byte and gave the copy one byte: its record
 // named no bone, the stone a Bokoblin's copy was about to throw was not held in its hand and fell for the second
 // before the throw, eight metres, and only the owner's game saw it fly: a play session, 2026-11-17.)
 //
@@ -182,18 +182,38 @@ static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
     return ok;
 }
 
-// This game's lasting text of a bone name (a record keeps the pointer while its projectile is held; the few names in
-// use are kept for the session). NULL when there is no room for a new one.
-static const char *bone_text(const char *s) {
-    static char tab[64][BONE_SZ];
-    static _Atomic int used[64];   // 0 free, 1 being written, 2 set
-    for (int i = 0; i < 64; i++) {
-        int f = 0;
-        if (atomic_compare_exchange_strong(&used[i], &f, 1)) { strncpy(tab[i], s, BONE_SZ - 1); atomic_store(&used[i], 2); return tab[i]; }
-        while (atomic_load(&used[i]) == 1) {}
-        if (!strcmp(tab[i], s)) return tab[i];
+// This game's text of a bone name, for record r's prepare (sender: whose word it is). The prepare puts the pointer in the
+// record (R+0x50), where only the record's next prepare changes it: a shoot and a sleep leave it, and the shoot's record
+// copy (main+0x1bf7410) takes it along [read]. The projectile's held state copies the text to its bind as it begins
+// (main+0x1d30aa8), so the text has to be right while the record is held; whether the game reads it after that is not
+// read. So a row is never freed, only used again, and stays text with an end whoever still points at it: its last byte is
+// always 0. One row a record and name. With none unused, the row longest unused whose record no longer holds by it goes
+// (BONE_NEW old at least, as its prepare may still be on its way, or its record prepared by another name since); with all
+// held, the sender's own oldest, so no other sender's, and with none of its own the oldest. Never refused: a table of 64
+// names kept for the session was filled for good by any 64 names a sender made up (the review of 6c7355b8).
+#define BONE_N 256
+#define BONE_NEW SEC
+static struct { uint64_t rec, ns; int from; char s[BONE_SZ]; } bone_tab[BONE_N];   // (ns 0: never used)
+static PlatMutex bone_lk = PLAT_MUTEX_INIT;
+static const char *bone_text(const char *s, uint64_t r, int sender) {
+    plat_mutex_lock(&bone_lk);
+    uint64_t now = en_now();
+    int at = -1, spent = -1, mine = -1, old = 0;
+    for (int i = 0; i < BONE_N && at < 0; i++)
+        if (!bone_tab[i].ns || (bone_tab[i].rec == r && !strcmp(bone_tab[i].s, s))) at = i;   // (the unused rows are the last ones)
+    for (int i = 0; i < BONE_N && at < 0; i++) {
+        uint8_t rs = 0;
+        int named = coop_rd_ptr(bone_tab[i].rec + 0x50) == (uint64_t)(uintptr_t)bone_tab[i].s;
+        int held = named && coop_rd(bone_tab[i].rec + 0xdf, &rs, 1) && rs == 1;
+        if (!held && (now - bone_tab[i].ns >= BONE_NEW || (bone_tab[i].rec == r && !named)) && (spent < 0 || bone_tab[i].ns < bone_tab[spent].ns)) spent = i;
+        if (bone_tab[i].from == sender && (mine < 0 || bone_tab[i].ns < bone_tab[mine].ns)) mine = i;
+        if (bone_tab[i].ns < bone_tab[old].ns) old = i;
     }
-    return NULL;
+    if (at < 0) at = spent >= 0 ? spent : mine >= 0 ? mine : old;
+    if (!bone_tab[at].ns || strcmp(bone_tab[at].s, s)) strncpy(bone_tab[at].s, s, BONE_SZ - 1);
+    bone_tab[at].rec = r, bone_tab[at].ns = now, bone_tab[at].from = sender;
+    plat_mutex_unlock(&bone_lk);
+    return bone_tab[at].s;
 }
 
 static Shot *shot_take(void) {
@@ -305,7 +325,7 @@ static int slot_grow(Cpu *c, uint64_t s, uint32_t key, int want, int at_bind, ui
 static struct { Enid id; uint32_t key[CNT_K]; uint8_t want[CNT_K]; } cnt_in[EN_MAP_N], cnt_out[EN_MAP_N];   // (for the enemy id: a cell another enemy comes to starts empty)
 static uint32_t cnt_out_frame[EN_MAP_N];
 static void watch_add(uint64_t r, uint32_t key, int copy);
-static const char *block_here(const Shot *h, uint8_t *q, int *co_out);   // (below: the owner's request block rebuilt here)
+static const char *block_here(const Shot *h, uint8_t *q, uint64_t r, int *co_out);   // (below: the owner's request block rebuilt here)
 static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy, unsigned no);
 static void bf_add(uint64_t proj, uint64_t shooter, int copy, const char *bone);   // ("A held shot's bone follow", below)
 // An enemy's equipment: what slot k holds, and what is fused to it (the link at +0xb0 of the weapon's [comps+0x208]).
@@ -1217,7 +1237,7 @@ void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor) {
             static __thread _Alignas(16) uint8_t q[Q_SZ];
             static __thread _Alignas(16) float va[4], vb[4];
             int co = 0;
-            if (block_here(h, q, &co)) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
+            if (block_here(h, q, r, &co)) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
             uint64_t here = (uint64_t)(uintptr_t)q, ret = 0;
             memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
             // (all registers put back after: the update runs next with its own arguments, its float ones in v0-v7, as
@@ -1886,8 +1906,35 @@ static int own_ended(const Shot *h) {   // 1: its old owner ended that prepare's
     plat_mutex_unlock(&own_end_lk);
     return hit;
 }
+// ---- Whose shot it is --------------------------------------------------------------------------------------------------
+// A shot is made on a copy only on the word of the game that runs the enemy (README rule 7), or of one that ran it until
+// up to OWNER_LATE before the shot came: a shot crosses a hand-over both ways. The old owner shoots until the new one's
+// claim reaches it, and its shot comes after the claim here; the new owner's first shot may come before its claim. So each
+// entry's last three earlier owners are kept with when they stopped (looked at every phase 0 and as each shot comes), and
+// a shot of any other game waits up to a second for its claim, then is dropped. A prepare stated again is its owner's only
+// (restate), and a dragon's is checked as it comes (en_shot_msg).
+#define OWNER_LATE (2 * SEC)
+static struct { Enid id; uint64_t owner, was[3], was_ns[3]; } shot_own[EN_N];   // (by the entry in en_tab; under en_lock)
+static _Atomic uint32_t n_not_owner;
+static void shot_own_see(const En *e) {
+    int i = (int)(e - en_tab);
+    if (!enid_eq(shot_own[i].id, e->id)) memset(&shot_own[i], 0, sizeof shot_own[i]), shot_own[i].id = e->id, shot_own[i].owner = e->owner;
+    if (shot_own[i].owner == e->owner) return;
+    for (int k = 2; k > 0; k--) shot_own[i].was[k] = shot_own[i].was[k - 1], shot_own[i].was_ns[k] = shot_own[i].was_ns[k - 1];
+    shot_own[i].was[0] = shot_own[i].owner, shot_own[i].was_ns[0] = en_now(), shot_own[i].owner = e->owner;
+}
+static int shot_owner_ok(const Shot *h, const En *e) {
+    shot_own_see(e);
+    int i = (int)(e - en_tab);
+    if (!h->from) return 0;
+    if (h->from == en_peer_id(e->owner)) return 1;
+    for (int k = 0; k < 3; k++)
+        if (shot_own[i].was[k] && h->from == en_peer_id(shot_own[i].was[k]) && h->taken_ns < shot_own[i].was_ns[k] + OWNER_LATE) return 1;
+    return 0;
+}
 void en_shot_phase0(void) {
     uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) if (en_tab[i].used) shot_own_see(&en_tab[i]);   // ("Whose shot it is")
     cct_vt_report();   // (the character controllers' vtables and the take-overs with none, every 30 s: coop_enemy_copy.c)
     for (int k = 0; k < 16; k++) {   // (prep_hist: the enemies run here that prepared in the last second, their frame done)
         if (!own_shooting[k].cell) continue;
@@ -2011,6 +2058,14 @@ void en_shot_phase0(void) {
             }
             continue;
         }
+        if (!shot_owner_ok(h, e)) {   // ("Whose shot it is": it waits for its sender's claim)
+            if (en_now() - h->taken_ns < SEC) continue;
+            uint32_t n = atomic_fetch_add(&n_not_owner, 1) + 1;
+            atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1);
+            if (n <= 20 || !(n % 100))
+                rt_log("coop: en: shot: player %d's %s of %016llx/%08x (projectile %08x) dropped: player %d runs that enemy (%u so far)", h->from, h->kind == 2 ? "shoot" : "prepare", (unsigned long long)h->id.a, h->id.b, h->key, id, n);
+            continue;
+        }
         if (id && peer_T[id] && peer_T[id] < h->ns && en_now() - h->taken_ns < SEC) continue;
         h->cell = e->cell, h->due_ns = en_now();
         atomic_store(&h->state, 3);
@@ -2054,6 +2109,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     // projectiles in step". Older games refuse it by its kind)
     if (ms->kind == 3 && (ms->via || ms->sub || ms->id.b == EN_DRAGON_B)) { atomic_fetch_add(&n_hs_refused, 1); return 1; }
     if (ms->kind == 2 && ms->sub != 1 && ms->id.b != EN_DRAGON_B) own_end_put(ms->id, m->from, FN_SHOOT, ms->key, ms->idx, ms->via, ms->seq);   // (it ends its record's hold: "A prepare at a hand-over"; before a slot is asked for, as none may be free)
+    if (ms->id.b != EN_DRAGON_B) { const En *se = en_find(ms->id); if (se) shot_own_see(se); }   // ("Whose shot it is")
     Shot *h = shot_take();
     if (!h) { atomic_fetch_add(&n_full_take, 1); return 1; }   // (no free slot: counted apart from a shot with no copy here)
     memset(h->q, 0, Q_SZ);
@@ -2090,18 +2146,18 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
 static int shoot_table(uint64_t vt) {
     return vt == MOD_MAIN_BASE + 0x361e9a8 || vt == MOD_MAIN_BASE + 0x3672380 || vt == MOD_MAIN_BASE + 0x3672538 || vt == MOD_MAIN_BASE + 0x3672590;
 }
-// The owner's request block rebuilt in q, for this game's call. NULL when it is ready, else why the call is not made.
+// The owner's request block rebuilt in q, for this game's call on record r. NULL when it is ready, else why the call is not made.
 // Pointers into the block go where the block is now. What the game follows is written here or checked, never taken from
 // the message (README rule 7) [read, Ghidra 2026-12-18: main+0x1bf9af8, main+0x1bfbc44, and main+0xc37960, which copies the
 // parameters]:
 //   - the parameters' header (capacity, pointer, count) and each cell's name pointer and capacity: the copy writes a 0 at
 //     the pointer + the capacity - 1 of each cell. A block not laid out as known is refused (cells_at answers 0). A shoot
 //     whose flags say it has no parameters gets an empty header;
-//   - a prepare's Q+8, the track bone's name, read whatever it holds: this game's lasting text of it;
+//   - a prepare's Q+8, the track bone's name, read whatever it holds: this game's text of it, kept for record r (bone_text);
 //   - a shoot's Q+0, its vtable, called at +0 and +0x30: refused unless it is one of the game's own (shoot_table);
 //   - the text cells: texts_foreign.
 // Cell types 6, 9, 0xd, 0xe and 0x14 hold eight bytes not known to be an address or not: passed on as they are.
-static const char *block_here(const Shot *h, uint8_t *q, int *co_out) {
+static const char *block_here(const Shot *h, uint8_t *q, uint64_t r, int *co_out) {
     *co_out = 0;
     if (h->q_addr < 0x10000 || h->q_addr >> 47 || (h->q_addr & 7)) return "its block stood at no possible address";
     int hdr = h->kind == 2 ? 8 : 0x18, co = cells_at(h->q, h->q_addr, h->kind), rd = params_read(h);
@@ -2128,9 +2184,8 @@ static const char *block_here(const Shot *h, uint8_t *q, int *co_out) {
         uint64_t vt;
         memcpy(&vt, q, 8);
         if (!shoot_table(vt)) return "its block is none of the game's shoot requests";
-    } else {   // (last: only a block that is made takes room for its bone's name)
-        uint64_t bone = (uint64_t)(uintptr_t)bone_text(h->bone);
-        if (!bone) return "no room for its bone's name";
+    } else {   // (last: only a block that is made takes a row for its bone's name)
+        uint64_t bone = (uint64_t)(uintptr_t)bone_text(h->bone, r, h->from);
         memcpy(q + 8, &bone, 8);
     }
     *co_out = co;
@@ -2193,8 +2248,8 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
 }
 
 // ---- A dropped shoot ends its hold (build/survey-2026-12-18/Giant_Bone, the Stalnox's chin) -----------------------------
-// A shoot the copy does not make (due while its world stood, or over a second past due: en_shot_phase0 and
-// en_shot_precalc) left its record as its prepare had: state +0xdf 1, its projectile held at its shooter's bone for good,
+// A shoot the copy does not make (due while its world stood, over a second past due, or its block refused by block_here:
+// en_shot_phase0 and en_shot_precalc) left its record as its prepare had: state +0xdf 1, its projectile held at its shooter's bone for good,
 // while its owner's flew, landed and went to sleep. There game B stood from about 12661.7 to 12668.0 as game A's Stalnox
 // threw its chin (90b932f4/0, number 11, shot at 12662.22); B dropped the shoot at 12663.5; the chin, a part the
 // relation keys, was placed at its owner's place by the copy's state while B stood, pulled back to the hand by its bone
@@ -2271,7 +2326,7 @@ void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                           !rp || !coop_rd(rp + COOP_ACTOR_STATE, &ps, 4) || !COOP_STATE_ASLEEP(ps) ? "its projectile not asleep here" : NULL;
         static __thread _Alignas(16) uint8_t q[Q_SZ];
         int co = 0;
-        if (!why) why = block_here(h, q, &co);
+        if (!why) why = block_here(h, q, r, &co);
         if (!why && own_ended(h)) why = "its old owner ended it meanwhile";
         if (!why) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
@@ -2402,12 +2457,13 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint64_t here = (uint64_t)(uintptr_t)q;
                 int co = 0;
                 {   // (a block this game's call could crash on: not made)
-                    const char *bad = block_here(h, q, &co);
+                    const char *bad = block_here(h, q, r, &co);
                     if (bad) {
                         static _Atomic int said;
                         if (atomic_fetch_add(&said, 1) < 10)
                             rt_log("coop: en: shot: the copy %llx's %s of %08x/%d: %s: not made", (unsigned long long)actor, h->kind == 2 ? "shoot" : "prepare", h->key, h->idx, bad);
                         atomic_fetch_add(h->restate ? &n_hs_rs_other : &n_miss, 1);
+                        drop_unhold(c, actor, m, h);   // (a shoot: what its prepare holds is let go, as a dropped one's is)
                         atomic_store(&h->state, 0);
                         continue;
                     }

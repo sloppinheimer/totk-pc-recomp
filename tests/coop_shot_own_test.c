@@ -1,7 +1,9 @@
 // A host test of runtime/coop_enemy_shot.c's prepare at a hand-over and its rebuilt request block (tests/coop_units_check.py),
 // the real functions taken out by name: a malformed block reaches no call, in a prepare or a shoot; the old owner's sleep ends
 // a prepare that comes after it, by record, by name or all; and a sleep that comes while the slot is being made stops
-// the call and leaves the slot to its maker. One thread: the sleep is sent from inside the maker's own look at the record.
+// the call and leaves the slot to its maker. Also the copy's replay (en_shot_precalc): a refused shoot leaves nothing held,
+// the bones' names never run out and a held record's stays, and whose shot is taken around a change of owner. One thread: the sleep is sent from inside the maker's own look at the record.
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -9,7 +11,7 @@
 #include <string.h>
 typedef struct { uint64_t x[31], sp, pc; } Cpu;
 typedef struct { uint64_t a; uint32_t b, c; } Enid;
-typedef struct { _Atomic int state; } EnCell;
+typedef struct { _Atomic int state; _Atomic int16_t en; } EnCell;
 typedef struct { int used, cell, take_from; uint32_t epoch; uint64_t owner; Enid id; } En;
 #define Q_SZ 0x1980
 #define BONE_SZ 48
@@ -34,6 +36,9 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 #define HS_FN 0x1bfb2bc
 #define FN_PREPARE 0x1bf9af8
 #define FN_SHOOT 0x1bfbc44
+#define FN_SLEEP 0x1bfa698
+#define TGT_WAIT 3
+#define COOP_STATE_LIVE(st) ((st) >= 2 && (st) <= 6)
 #define TABLE 0x3672380   // (a shoot request's vtable)
 #define COOP_ACTOR_STATE 0x24
 #define COOP_STATE_ASLEEP(st) ((st) == 3 || (st) == 6)
@@ -60,11 +65,11 @@ static __thread int tl_replay;
 static uint64_t now_ns = 100 * SEC;
 static uint32_t frame = 1000;
 static _Alignas(16) uint8_t rec[0xf8], proj[64];
-static int calls;
+static int calls, replaying;   // (replaying: a prepare made leaves its record held)
 static void (*at_look)(void);
 #define FOREIGN 0x362dfd578ull   // (an address of another game's memory: nothing is there here)
 static int coop_rd(uint64_t a, void *o, size_t n) { if (a < 0x10000 || a >> 32 == 3) return 0; memcpy(o, (void *)(uintptr_t)a, n); return 1; }
-static uint64_t coop_rd_ptr(uint64_t a) { return a == 0x1000 + 0x448 ? 0x2000 : 0; }
+static uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; return a == 0x1000 + 0x448 ? 0x2000 : coop_rd(a, &v, 8) ? v : 0; }
 static uint64_t coop_actor_comps(uint64_t a) { (void)a; return 0x1000; }
 static uint64_t via_actor(uint64_t a, uint8_t v) { (void)v; return a; }
 static uint64_t rec_at(uint64_t s, uint32_t key, int32_t i) { (void)s, (void)key, (void)i; if (at_look) { void (*f)(void) = at_look; at_look = NULL; f(); } return ADDR(rec); }
@@ -84,7 +89,48 @@ static void hs_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void en_reserve_prepared(uint64_t a) { (void)a; }
 static void bf_add(uint64_t p, uint64_t s, int c, const char *b) { (void)p, (void)s, (void)c, (void)b; }
 static void hc_keep(Shot *h, uint64_t a, int here) { (void)h, (void)a, (void)here; }
-static uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) { (void)c, (void)n; if (fn == MOD_MAIN_BASE + FN_PREPARE) calls++; return 1; }
+static int shoots, sleeps;
+static uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) {   // (the record's state and its bone's name, as the game's prepare and shoot leave them)
+    va_list ap;
+    va_start(ap, n);
+    uint64_t s = va_arg(ap, uint64_t), r = va_arg(ap, uint64_t), a = va_arg(ap, uint64_t), qq = fn == MOD_MAIN_BASE + FN_PREPARE ? va_arg(ap, uint64_t) : a;
+    va_end(ap);
+    (void)c, (void)s;
+    if (fn == MOD_MAIN_BASE + FN_PREPARE) { calls++; if (replaying) ((uint8_t *)(uintptr_t)r)[0xdf] = 1, memcpy((void *)(uintptr_t)(r + 0x50), (void *)(uintptr_t)(qq + 8), 8); }
+    if (fn == MOD_MAIN_BASE + FN_SHOOT) shoots++, ((uint8_t *)(uintptr_t)r)[0xdf] = 2;
+    return 1;
+}
+static uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a, uint64_t b, uint64_t d, uint64_t e) { (void)c, (void)a, (void)b, (void)d, (void)e; if (fn == MOD_MAIN_BASE + FN_SLEEP) sleeps++, rec[0xdf] = 0; return 1; }
+// (what else the copy's replay calls, none of it asked about here)
+static _Atomic uint32_t n_stood_drop, n_late_drop, n_shs_passed, n_sub_noproj, n_fruit_arrow, n_miss, n_hs_rs_other, n_eu_bare, n_tgt_waited, n_shoot_req, n_shoot_req_ok, n_shoot_req_none, n_res_late, n_res_bound, n_res_made, n_res_refused, n_res_none, n_sub_done, n_hs_rs_made, n_done, n_unhold, n_unhold_prep;
+static uint32_t copy_prep_frame[EN_MAP_N];
+static _Atomic uint8_t fr_used[64];
+static int coop_runs_for_ms(void) { return 1000; }
+static uint64_t coop_sess_frame_pc_ns(void) { return now_ns; }
+static int restate_due(uint64_t a, EnCell *m, Shot *h, int i) { return 1; }
+static int shs_make(Cpu *c, uint64_t a, EnCell *m, uint16_t q, int b) { return 0; }
+static void shs_own_over(int cell) {}
+static int coop_actor_live(uint64_t a) { return 1; }
+static uint64_t fruit_of_arrow(uint64_t a, uint32_t k, int32_t i, int *kk, uint64_t p) { return 0; }
+static const char *coop_actor_name(uint64_t a, char *b, size_t n) { return ""; }
+static void en_held_add(uint64_t a, uint64_t h) {}
+static int lie_sleep(Cpu *c, uint64_t o, uint64_t r, Shot *h) { return 0; }
+static const char *eu_ready(uint64_t a, char *b, int n, int *k) { return ""; }
+static void fruit_noted(EnCell *m, uint32_t k, int32_t i, char *o, int n) {}
+static int eu_prep_copy(Cpu *c, uint64_t a, EnCell *m, uint64_t s, Shot *h, uint64_t *r) { return 0; }
+static void rain_before(Cpu *c, uint64_t p, uint64_t s, uint32_t k, int cell, int64_t ns) {}
+static void rain_after(Cpu *c, uint64_t p, const uint8_t *q, int co) {}
+static int tgt_give(Cpu *c, uint64_t r, uint8_t w, int l) { return 0; }
+static int slot_grow(Cpu *c, uint64_t s, uint32_t k, int w, int b, uint64_t a) { return 0; }
+static void bind_fix(Cpu *c, uint64_t r, uint32_t k, uint64_t s) {}
+static void held_clear(Cpu *c, uint64_t r) {}
+static void start_give(Cpu *c, uint64_t r, const float *a) {}
+static uint64_t coop_enemy_rel_key(uint64_t a) { return 0; }
+static void arrow_say(EnCell *m, uint32_t k, int32_t i, int c, const char *a, int b) {}
+static void fruit_flies(uint64_t a) {}
+static void watch_add(uint64_t r, uint32_t k, int c) {}
+static void jw_add(uint64_t e, uint64_t r, uint32_t k, int32_t i, int c, unsigned n) {}
+static void rec_say(int c, const char *w, uint64_t r) {}
 #define rt_log(...) ((void)0)
 #include SRC
 static int bad;
@@ -99,7 +145,7 @@ static int ready(Shot *h) {
 #ifdef OLD
     return block_here(h, q, &co) < 0;
 #else
-    return !block_here(h, q, &co);
+    return !block_here(h, q, ADDR(rec), &co);
 #endif
 }
 static void block(Shot *h, int kind) {   // (a whole block of one float and one text parameter, the text in it)
@@ -142,6 +188,15 @@ static void shoot_msg(uint16_t seq) {
     m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = 1, memcpy(m.d, &s, offsetof(MShot, z));
     en_shot_msg(&m, 1);
 }
+#ifndef OLD
+static void put_shot(int i, int kind, uint16_t seq) { block(&shots[i], kind), shots[i].seq = seq, shots[i].due_ns = now_ns, shots[i].state = 3; }
+static _Alignas(16) uint8_t recs[4 * BONE_N][0xf8];
+static const char *named(int k, const char *name, int sender, int hold) {   // (record k prepared by that name: held, or spent at once)
+    const char *t = bone_text(name, ADDR(recs[k]), sender);
+    put64(recs[k] + 0x50, ADDR(t)), recs[k][0xdf] = (uint8_t)(hold ? 1 : 2);
+    return t;
+}
+#endif
 static void sleep_late(void) { now_ns += 1000, sleep_from(0x1bfa698, 7, 1, 5, 1); }
 int main(void) {
     static Shot h;
@@ -227,12 +282,62 @@ int main(void) {
     want(!made(), "a prepare older than what is kept of its end, after a stall, is not made");
     now_ns += 10 * SEC, own_end_put(id, 1, FN_SHOOT, 7, 1, 0, 4), own();
     want(made() == 1, "an earlier shoot of the record does not");
-    // (last: the names are kept for good)
+    // a copy's replay: enemy 77 run by game 1
+    en_tab[0].owner = 1, en_tab[0].take_from = 0, replaying = 1;
+    put_shot(0, 1, 10), put_shot(1, 2, 11);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(shoots == 1 && !sleeps && rec[0xdf] == 2 && !shots[0].state && !shots[1].state, "a good prepare and shoot are both made");
+    put_shot(0, 1, 12), put_shot(1, 2, 13), put64(shots[1].q, FOREIGN);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(shoots == 1 && sleeps == 1 && rec[0xdf] == 0 && !shots[0].state && !shots[1].state, "a refused shoot after a good prepare leaves nothing held");
+    put_shot(0, 1, 14);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    put_shot(1, 2, 15), shots[1].from = 3, put64(shots[1].q, FOREIGN);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(sleeps == 1 && rec[0xdf] == 1 && !shots[1].state, "one of a game that does not run the enemy ends no hold");
+    put_shot(0, 1, 16), put64(shots[0].q + 0x20, FOREIGN);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(sleeps == 1 && rec[0xdf] == 1 && !shots[0].state, "nor a refused prepare");
+    rec[0xdf] = 0, replaying = 0;
+    // whose shot it is
+    En *e = &en_tab[0];
+    h.from = 1, h.taken_ns = now_ns;
+    want(shot_owner_ok(&h, e), "the owner's shot is taken");
+    h.from = 3;
+    want(!shot_owner_ok(&h, e), "another game's is not");
+    now_ns += SEC / 10, e->owner = 3;
+    want(shot_owner_ok(&h, e), "until its claim comes");
+    h.from = 1, h.taken_ns = now_ns + SEC;
+    want(shot_owner_ok(&h, e), "its old owner's is, a second after the change");
+    h.taken_ns = now_ns + 3 * SEC;
+    want(!shot_owner_ok(&h, e), "and not three");
+    h.taken_ns = now_ns, now_ns += SEC / 10, shot_owner_ok(&h, e), e->owner = 4;
+    want(shot_owner_ok(&h, e), "two quick changes lose neither old owner");
+    e->id.a = 78, h.from = 3;
+    want(!shot_owner_ok(&h, e), "another enemy in the entry has no old owners of it");
+    e->id.a = 77, e->owner = 1, h.from = 0;
+    want(!shot_owner_ok(&h, e), "a shot of no player is not taken");
+    // the bones' names
+    now_ns += 10 * SEC;
+    block(&h, 1), strcpy(h.bone, "Weapon_L"), ready(&h);
+    char nm[BONE_SZ];
+    int right = 1, n0 = 0;
     for (int i = 0; i < 100; i++) block(&h, 1), snprintf(h.bone, sizeof h.bone, "Bad_%d", i), put64(h.q + 0x30 + 0xc8 + 0x98, FOREIGN), ready(&h);
-    block(&h, 1), strcpy(h.bone, "Weapon_L");
-    want(ready(&h) && !strcmp((char *)(uintptr_t)get64(q + 8), "Weapon_L"), "refused blocks take no room for their bones' names");
-    for (int i = 0; i < 100; i++) block(&h, 1), snprintf(h.bone, sizeof h.bone, "Bone_%d", i), ready(&h);
-    want(!ready(&h), "and with no room left a new name is refused, not emptied");
+    for (int i = 0; i < BONE_N; i++) n0 += !strncmp(bone_tab[i].s, "Bad_", 4);
+    want(!n0, "refused blocks take no row for their bones' names");
+    for (int i = 0; i < 1000; i++) now_ns += SEC / 50, block(&h, 1), snprintf(h.bone, sizeof h.bone, "Bone_%d", i), right &= ready(&h) && !strcmp((char *)(uintptr_t)get64(q + 8), h.bone);
+    want(right, "a thousand names over time are all given");
+    const char *kept = named(0, "Weapon_R", 1, 1);
+    want(named(0, "Weapon_R", 1, 1) == kept, "a record's same name is the same text");
+    right = 1;
+    for (int i = 1; i < 3 * BONE_N; i++) now_ns += SEC / 50, snprintf(nm, sizeof nm, "Spent_%d", i), right &= !strcmp(named(i, nm, 1, 0), nm);
+    want(right && !strcmp(kept, "Weapon_R"), "a held record keeps its own through three tables of spent ones");
+    now_ns += 2 * SEC, right = 1;
+    for (int i = 1; i < 4 * BONE_N; i++) snprintf(nm, sizeof nm, "Flood_%d", i), right &= !strcmp(named(i, nm, 3, 1), nm);
+    want(right && !strcmp(kept, "Weapon_R"), "and through another sender's flood of held ones, each given its name");
+    memset(nm, 'x', sizeof nm), nm[sizeof nm - 1] = 0;
+    want(!strcmp(named(1, nm, 3, 1), nm) && strlen(bone_text("y", ADDR(recs[1]), 3)) == 1, "a long name is whole, and a short one after it");
+    en_tab[0].owner = 2, en_tab[0].take_from = 1;
 #endif
     now_ns += 10 * SEC, own(), at_look = cancel_now;
     want(!made(), "a sleep while the prepare is being made stops its call");
