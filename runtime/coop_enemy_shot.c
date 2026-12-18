@@ -2834,7 +2834,7 @@ static int shs_make(Cpu *c, uint64_t actor, EnCell *m, const Shot *before) {
                 if (shsq[k].seq) atomic_fetch_add(&n_shs_seq_none, 1), shsq[k].seq = 0;
                 for (int i = 0; i < SHOT_N && !wait; i++) {
                     int st = atomic_load_explicit(&shots[i].state, memory_order_relaxed);
-                    wait = (st == 2 || st == 3) && !shots[i].actor && shots[i].from == from && enid_eq(shots[i].id, shsq[k].id) && shots[i].ns <= shsq[k].ns;
+                    wait = (st == 2 || st == 3) && !shots[i].actor && enid_eq(shots[i].id, shsq[k].id) && shots[i].ns <= shsq[k].ns;
                 }
                 if (wait) { atomic_fetch_add(&n_shs_waited, 1); held++; continue; }
             }

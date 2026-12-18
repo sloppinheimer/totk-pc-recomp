@@ -374,6 +374,12 @@ int main(void) {
     sleep_from(0x1bfa698, 7, 1, 3, 1), sleeps = 0, shs_make(&cpu, 0x5000, &cellv, NULL);
     want(!sleeps, "a sleep still waits for its own sender's shot");
     for (int i = 0; i < SHSQ; i++) shsq[i].cell = 0;
+    e->epoch++, en_shot_claimed(e->id, 3, e->epoch);
+    put_shot(0, 1, 2), shots[0].from = 1, shots[0].ns = -5, shots[0].state = 2, sleep_from(0x1bfa698, 7, 1, 9, 3), shs_make(&cpu, 0x5000, &cellv, NULL);
+    want(!sleeps, "a new owner's sleep before its first shot waits for the old owner's earlier prepare");
+    shots[0].state = 0, shs_make(&cpu, 0x5000, &cellv, NULL);
+    want(sleeps == 1, "and is made after it");
+    for (int i = 0; i < SHSQ; i++) shsq[i].cell = 0;
     replaying = 0, rec[0xdf] = 0, early_of(0), e->owner = 1, e->epoch++, en_shot_claimed(e->id, 1, e->epoch);
     early_of(0);
     for (int i = 0; i < SHOT_N + 8; i++) shoot_of(3, 1000 + (uint64_t)i, 1);
