@@ -22,6 +22,16 @@ Nothing here was run for this page.
 - **Colgera** (Enemy_DungeonBoss_Rito, rematch Rito_Underground): its thorns, tornadoes and spread bullets get the same
   relation keys in both games (survey-bossshots2) **[seen]**. Never judged as a fight: both Links fell off the rematch
   place in both runs **[seen]**. Gaps: #4 (weak points), #2 (Tulin), #1.
+  - Its warp and flight effects (2026-12-18): its AI nodes emit WarpBall, WarpBall_Disappear, RushAttack and the Fly_00 to
+    Fly_02 loops by keys written in the code **[read]**, and a copy runs no AI, so none came in the other game **[seen:
+    the enemy tour of that day]**. Now carried (coop_enemy_physfx.c PHX_RITO_WARP, PHX_RITO_FLY), the
+    warp's with their place. Built, not run. Open: a carried loop is stopped after 30 s (PHX_HELD_MAX_NS), and one begun
+    before the other game had its copy is not made there, so the Fly loops can be missing from a copy.
+  - Its copy's "place error" in that tour (p95 0.36 and 0.40 m) is time, not place: against its owner's path the copy was
+    0.01 to 0.03 m off, 66 to 86 ms behind where the checker judges it at one fixed 80 ms, and the boss flies at 30 to
+    64 m/s **[measured: check.jsonl]**. The warp itself was taken in one frame. The stutter (1.43x) is the same moment:
+    its owner's game has no frame record for about 150 ms at the warp, and the copy stood at the newest state
+    **[measured]**; so that game hitched there **[inferred]**, why is not known. Neither is changed.
 - **Marbled Gohma** (DungeonBoss_Goron, rematch Goron_Underground): the body copies near-perfectly and its shockwaves land
   in both games **[seen]**. Its shots are not enemy names, so the shot replay does not cover them **[read]**. That run
   contradicts facts/enemies.md, which lists no child rows for it **[seen]**. Gaps: #4 (its weak point, Yunobo's legs), #2.

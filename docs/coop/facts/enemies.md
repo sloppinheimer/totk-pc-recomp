@@ -1752,6 +1752,14 @@ only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); 
   (33 cm moving), practice construct 99.7 %, Kohga's construct 100 %; a baby Frox 91 to 94 % (25 cm off its pose). A
   Yiga footsoldier's blinks were not followed well. Not fought: these families' attacks, parts and special moves.
   (was: spec B.19, B.24, B.29, B.32)
+- Colgera's effect keys in the code, 2026-12-18. The update main+0x22af76c (class ExecuteDungeonBossRitoWarpEffect, name
+  getter main+0x22afc4c; that they belong together is **inferred** from where they lie) emits WarpBall and RushAttack by
+  main+0x2b7b4dc and WarpBall_Disappear by main+0x6d24a4, and places each in the world at its node's +0x24
+  (main+0x28e33e8), a matrix of unit axes and a point its graph gives.
+  main+0x22a0cb4 (ExecuteDungeonBossRitoFlySound) holds the sounds Fly_00, Fly_01 and Fly_02 while the body shapes
+  Spine_5, Spine_12 and Spine_19 hold. main+0x2b7b4dc (XLink, key, handle pair, which: 0 effect, 1 sound, 2 both) calls
+  searchAndHold main+0x4db2c0 per user, whose call of main+0x340b94 returns to main+0x4db480. **read** (Ghidra and
+  the disassembly)
 - A far cliff guard plays the game's far-wait clip (`WaitBattleLODMgr_Wait`) where the game running it in range plays
   another. **measured** 2026-11-17.
 - The Bokoblin line's graphs (**read**, data: the AI graphs of the extracted RomFS through research enemy/gaps/R19's
