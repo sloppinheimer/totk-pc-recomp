@@ -1947,8 +1947,13 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
                        nm, first, sqrtf(d2), dco < 1e17f ? sqrtf(dco) : -1.0f, coop_actor_placed(a), copy_pending_near(p), ps->n_cand);
         }
     } else {
-        // (a noted drop seen before it was taken, or taken and not made yet: a candidate again)
-        if (loot && !props[e].made && ps->n_cand < 32) ps->cand_loot[ps->n_cand] = 1, ps->cand[ps->n_cand++] = e;
+        // (a noted drop seen before it was taken, or taken and not made yet: a candidate again. And one made already as
+        // this Link's before its note took it: report_props tells the note its number. A reserved drop's note takes its
+        // actor only once it has run 70 frames past its bind (coop_enemy_loot.c pend_tick), and in the tour of
+        // 2026-12-18, game B, a Fire Chuchu's jelly woke within that, about 1 m from this Link, and was made as object 1 by the
+        // first-seen rule; its note was taken at the release and, with this entry made, never told, so it was given up
+        // as "taken by the object mirror and never made" though game A had the copy)
+        if (loot && (!props[e].made || !props[e].loot) && ps->n_cand < 32) ps->cand_loot[ps->n_cand] = 1, ps->cand[ps->n_cand++] = e;
         float dx = p[0] - props[e].last[0], dy = p[1] - props[e].last[1], dz = p[2] - props[e].last[2];
         if (dx * dx + dy * dy + dz * dz > 1e-4f) {
             props[e].moved = prop_tick, memcpy(props[e].last, p, 12);
