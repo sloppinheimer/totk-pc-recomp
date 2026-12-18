@@ -1257,9 +1257,13 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
 // what ak_write last put on it; a copy the LOD manager kept out of its calc (copy_lod_wake) got no ak_write at all, and
 // held its values from long before. The new owner's AI starts from that blackboard and the frame pass states it to the
 // other game (ak_of), whose copy then wrote those stale values. Until its first own calc, which writes the old owner's
-// floats here (ak_put) before its clips, the frame pass states the old owner's instead of reading the blackboard. No
-// time limit, unlike the clips (whose old owner has since moved on): the floats have no clock, and no AI ran on them
-// here since. The same per-key checks as ak_write's: another game's numbers.
+// floats here (ak_put) before its clips, the frame pass states the old owner's instead of reading the blackboard
+// (take_ak, set with take_slots at the change of owner). A copy taken over while it still thought (not switched off)
+// has its own AI's floats: its first own calc only clears take_ak, as it applies no clips either. No time limit,
+// unlike the clips (whose old owner has since moved on): the floats have no clock, and no AI ran on them here since.
+// The same per-key checks as ak_write's: another game's numbers. [not handled: a claim by a third game between the
+// first own calc's read and its write puts the old owner's floats on what is a copy again, until its next ak_write; and
+// they are the floats of the state shown at the copy's delay, as the clips are, not the newest received]
 static void ak_take(const EnCell *m, EnState *s) {
     s->akm = 0;
     for (int k = 0; k < EN_AK_N; k++) {
@@ -6269,6 +6273,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->ai_bit = 0;
             if (st != EM_OWNED || !ai_hidden(m)) __atomic_fetch_or((uint32_t *)(uintptr_t)(actor + 0x444), 0x800000u, __ATOMIC_SEQ_CST);
         }
+        if (st == EM_OWNED) m->take_ak = 0;   // (taken over while it still thought as a copy: its blackboard is its own AI's, ak_take)
         if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
         if (st == EM_OWNED && m->tex_keep) tex_step(c, actor, m, 0);   // (the ground's texture on a Talus taken over)
         else atomic_store(&m->two_choice, 0);   // (a choice is the owner's only, and none is kept past a change of role)
@@ -6325,7 +6330,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (its old owner's node-written animation floats first, as a copy's before its clips, and with no time limit:
             // ak_take. Its AI starts from them, and the frame pass, which stated them until now, reads them back after)
             if (ton) ak_put(c, actor, m, takm, takv, 0);
-            m->take_slots = 0;
+            m->take_slots = 0, m->take_ak = 0;
             // (only on a first own calc within 0.5 s of the change of owner: one later starts from clips its old owner
             // has since left; the lead's review of 77816a86)
             if (ton && tn > 0 && en_now() - m->take_ns > 500000000ull) {
@@ -7398,7 +7403,7 @@ void en_copy_phase0(Cpu *c) {
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
                 s->cdw = coop_enemy_cnd_bits(e->actor);   // (its Condition slots' touch bits: en_cond_phase)
                 s->kst = en_swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: en_swarm_follow)
-                if (m && m->take_slots) ak_take(m, s);   // (taken over, its first own calc still to come: its old owner's, ak_take)
+                if (m && m->take_ak) ak_take(m, s);   // (taken over, its first own calc still to come: its old owner's, ak_take)
                 else ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 en_sweep_state(e->actor, e->name, s);   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
@@ -8288,6 +8293,7 @@ void en_copy_cell_fresh(EnCell *m) {
     atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0;
     m->born_frame = coop_sess_frame_no();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
+    m->take_ak = 0;   // (no other actor's take-over floats stated for this one: ak_take)
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
     atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
     for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
@@ -8328,6 +8334,7 @@ void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns) {
     if (mine) atomic_store(&gm->own_live_ns, owner_ns);
     // (nothing of the earlier owner is shown; the copy's last stated slots are kept for the take-over's start)
     gm->take_slots = mine ? gm->show_on : 0, gm->take_ns = en_now();
+    gm->take_ak = gm->take_slots;   // (its old owner's animation floats stated until its first own calc: ak_take)
     gm->show_on = 0, gm->show_rag = 0;
 }
 void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
