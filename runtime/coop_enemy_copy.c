@@ -1308,7 +1308,9 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     // DirectionAngle blend of Move_Normal and its sides; Disappear's root, node 230, plays Disappear_Back under the tag
     // set {LeanBack}, else Disappear [read: the ASB's bytes; what node 230's type tests is inferred]. Its writer is the
     // hand's AI action main+0x2371bc4, which eases it toward a 0 to 1 reach and sets it by the AS blackboard's float
-    // setter by name (vt+0xa8) [read: Ghidra], so a copy kept its own stale value. In the enemy tour of 2026-12-18 the
+    // setter by name (vt+0xa8) [read: Ghidra], so a copy keeps the value its own AI or ak_write left, not its owner's
+    // now [inferred]: over the six Gloom logs the copies' record held Move_Back in 392 pairs of foot lines running, the
+    // owners' in 34 [seen]. In the enemy tour of 2026-12-18 the
     // two copies whose game never made their owner's Die (Gloom-hands 539aede2, Gloom-hold e4782937, both in B) held
     // Move_Back on their effect user's node record before Disappear and then Disappear_Back (CRC 61772161), which no
     // ELink action names, so its frame-0 Die never came; their owners and the four other Disappears in Gloom, Gloom-hands
