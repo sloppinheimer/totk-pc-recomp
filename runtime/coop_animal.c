@@ -250,11 +250,13 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     // now, with its velocity of about 0, under the same cap as a run-off. Without it the rule below sent nothing until a
     // second after the last state, and the copy, its newest state still moving, ran on along that velocity for 0.25 s,
     // then held its place and its clips (coop_enemy_copy.c pass 2, "hold") while its owner's clip ran on, and caught up
-    // at the next state. A fish darts a few centimetres and rests, under RUN_OFF_M, and is 45 to 60 m from the other
-    // Link in the enemy tour's Gloom places: its copy's swim clip stood 0.3 to 0.75 s after each dart and jumped about
-    // 20 units, its place stepped back from the run-on at each hold, about half its acceleration's squared sum
-    // (build/survey-2026-12-18 Gloom, Gloom-hands, Gloom-hold: Animal_Fish_L and Animal_Fish_A, phase p95 0.39 to
-    // 0.60 s, stutter up to 1.82x; 1.02 to 1.19x without the samples within 50 ms of a hold's start). The wolf
+    // at the next state. A fish darts a few centimetres and rests, under RUN_OFF_M; in the enemy tour's Gloom places it
+    // swam about the 45 m line (41 to 50 m from the copy's Link in the seconds its copy held, by the record's
+    // once-a-second places; tier 1 in its owner's "an: tiers" lines): its copy's swim clip stood 0.3 to 0.75 s after
+    // each dart and jumped about 20 units, and its place stepped back from the run-on at each hold, about half its
+    // acceleration's squared sum (build/survey-2026-12-18 Gloom, Gloom-hands, Gloom-hold: Animal_Fish_L and
+    // Animal_Fish_A, phase p95 0.18 to 0.60 s, stutter up to 1.82x; 1.02 to 1.19x without the samples within 50 ms of
+    // a hold's start). The wolf
     // of the sixth wolf run (below) was the same fault, mended for a near idle one alone.
     if (t && t < 3 && d2 <= 1e-6f && sent_st_ns[i]) {
         const float *sv = sent_vel[i], *v = e->cur.s.vel;

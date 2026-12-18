@@ -8966,7 +8966,8 @@ def report_motion(i, who, r, names, fail):
         else:
             # (no copy frame had its owner's frames on both sides within 0.25 s (at()), so there is no error to give: the
             # coverage pass's Bubbulfrog, run by A, printed "error p95 nan m". Said with what the record had instead)
-            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag" + (f" (stutter {st:.2f}x)" if st is not None else " and stutter")
+                  + f"; no copy frame paired with its owner's "
                   f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
         lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
