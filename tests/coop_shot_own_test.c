@@ -84,8 +84,6 @@ static int en_peer_id(uint64_t inc) { return (int)inc; }
 static int enid_eq(Enid a, Enid b) { return a.a == b.a && a.b == b.b; }
 static En *en_find(Enid id) { return enid_eq(en_tab[0].id, id) ? &en_tab[0] : NULL; }
 static int en_cell(const EnCell *m) { (void)m; return 0; }
-static int numbered;
-static void cseq_taken(Enid id, uint64_t o, uint16_t seq) { (void)id, (void)o, (void)seq; numbered++; }
 static int coop_dragon_copy_peer(int i) { (void)i; return 0; }
 static void charge_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void hs_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
@@ -111,7 +109,8 @@ static _Atomic uint8_t fr_used[64];
 static int coop_runs_for_ms(void) { return 1000; }
 static uint64_t coop_sess_frame_pc_ns(void) { return now_ns; }
 static int restate_due(uint64_t a, EnCell *m, Shot *h, int i) { return 1; }
-static int shs_make(Cpu *c, uint64_t a, EnCell *m, uint16_t q, int b) { return 0; }
+static int64_t peer_T[COOP_MAX_PLAYERS + 1];
+static _Atomic uint32_t n_shs_waited, n_shs_seq_waited, n_shs_seq_none, n_shs_before;
 static void shs_own_over(int cell) {}
 static int coop_actor_live(uint64_t a) { return 1; }
 static uint64_t fruit_of_arrow(uint64_t a, uint32_t k, int32_t i, int *kk, uint64_t p) { return 0; }
@@ -185,11 +184,17 @@ static void cancel_now(void) {
     took_it = t == &shots[0];
     if (t) t->state = 0;
 }
-static void shoot_msg(uint16_t seq) {
+static void shoot_of(uint64_t from, uint64_t id, uint16_t seq) {
     static CoopCtrMsg m;
-    MShot s = { .id = {77, 1, 0}, .kind = 2, .key = 7, .idx = 1, .seq = seq };
-    m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = 1, memcpy(m.d, &s, offsetof(MShot, z));
-    en_shot_msg(&m, 1);
+    MShot s = { .id = {id, 1, 0}, .kind = 2, .key = 7, .idx = 1, .seq = seq };
+    m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = from, memcpy(m.d, &s, offsetof(MShot, z));
+    en_shot_msg(&m, (int)from);
+}
+static void shoot_msg(uint16_t seq) { shoot_of(1, 77, seq); }
+static int early_of(int from) {   // (its early shots waiting; every slot freed)
+    int n = 0;
+    for (int i = 0; i < SHOT_N; i++) n += shots[i].state == 2 && shots[i].early && shots[i].from == from, shots[i].state = 0, shots[i].early = 0;
+    return n;
 }
 #ifndef OLD
 static void put_shot(int i, int kind, uint16_t seq) { block(&shots[i], kind), shots[i].seq = seq, shots[i].due_ns = now_ns, shots[i].state = 3; }
@@ -326,16 +331,60 @@ int main(void) {
     e->id.a = 78, h.from = 3;
     want(!shot_owner_ok(h.from, h.taken_ns, e), "another enemy in the entry has no old owners of it");
     h.from = 5, h.taken_ns = now_ns, e->epoch += 2, e->owner = 1;
-    want(shot_owner_ok(h.from, h.taken_ns, e), "with an owner passed unseen, its late shot is taken");
-    h.taken_ns = now_ns + 3 * SEC;
-    want(!shot_owner_ok(h.from, h.taken_ns, e), "but not three seconds later");
-    e->id.a = 77, now_ns += 10 * SEC, numbered = 0;
-    for (int i = 0; i < SHOT_N + 8; i++) { static CoopCtrMsg m; MShot ms = { .id = {77, 1, 0}, .kind = 2, .key = 7, .idx = 1, .seq = 9 }; m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = 3, memcpy(m.d, &ms, offsetof(MShot, z)); en_shot_msg(&m, 3); }
-    int n3 = 0;
-    for (int i = 0; i < SHOT_N; i++) n3 += shots[i].state == 2 && shots[i].early;
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "with an owner passed unseen, a game that never claimed the enemy is not taken");
+    en_shot_claimed(e->id, 6, e->epoch), h.from = 6;
+    want(shot_owner_ok(h.from, h.taken_ns, e), "the passed owner's late shot is, its claim refused as older");
+    h.from = 5;
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "and still not the other's");
+    h.from = 6, h.taken_ns = now_ns + 3 * SEC;
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "nor the passed owner's three seconds later");
+    now_ns += 10 * SEC, e->owner = 3, en_shot_claimed(e->id, 3, e->epoch), e->owner = 4, en_shot_claimed(e->id, 4, e->epoch), h.from = 3, h.taken_ns = now_ns;
+    want(shot_owner_ok(h.from, h.taken_ns, e), "two claims taken between two looks hide neither owner");
+    h.from = 1;
+    want(shot_owner_ok(h.from, h.taken_ns, e), "nor the one before them");
+    // the numbers, and the share of the slots
+    uint16_t tk = 0;
+    e->id.a = 77, e->owner = 1, now_ns += 10 * SEC, shot_own_see(e), early_of(0);
     shoot_msg(9);
-    want(n3 == EARLY_N && numbered == 1, "another game's flood takes its share of the slots and no number, and the owner's shot is taken");
-    for (int i = 0; i < SHOT_N; i++) shots[i].state = 0, shots[i].early = 0;
+    for (int i = 0; i < SHOT_N + 8; i++) shoot_of(3, 77, 900);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 9 && !cseq_get(0, e->id, 3, &tk), "another game's flood takes no number");
+    shoot_msg(10);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 10 && early_of(3) == EARLY_N, "and its share of the slots only, the owner's next shot taken");
+    e->owner = 3, e->epoch++, en_shot_claimed(e->id, 3, e->epoch), shoot_of(3, 77, 500), shoot_msg(11);
+    want(cseq_get(0, e->id, 3, &tk) && tk == 500, "the old owner's late shot moves no number of the new one's");
+    want(cseq_get(0, e->id, 1, &tk) && tk == 11, "and counts in its own");
+    e->owner = 1, e->epoch++, en_shot_claimed(e->id, 1, e->epoch);
+    want(!cseq_get(0, e->id, 1, &tk), "an owner that takes the enemy again has no number until it shoots");
+    shoot_msg(4), shoot_of(3, 77, 501);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 4 && cseq_get(0, e->id, 3, &tk) && tk == 501, "then counts anew, from below too");
+    e->owner = 3, e->epoch++, en_shot_claimed(e->id, 3, e->epoch), e->owner = 1, e->epoch++, en_shot_claimed(e->id, 1, e->epoch);
+    e->owner = 3, e->epoch++, en_shot_claimed(e->id, 3, e->epoch), shoot_msg(2);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 2, "also when its first shot comes after the next owner's claim");
+    en_shot_claimed(e->id, 1, e->epoch - 1);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 2, "and the same claim stated again leaves its number");
+    // an old owner's sleep and the new owner's prepare
+    early_of(0);
+    for (int i = 0; i < SHSQ; i++) shsq[i].cell = 0;
+    for (int two = 0; two < 2; two++) {   // (the prepare still waiting for its time, then due in the same frame)
+        replaying = 1, rec[0xdf] = 0, sleeps = 0, sleep_from(0x1bfa698, 7, 1, 2, 1);
+        put_shot(0, 1, 1), shots[0].from = 3, shots[0].ns = -5, shots[0].state = two ? 3 : 2;
+        if (two) en_shot_precalc(&cpu, 0x5000, &cellv); else shs_make(&cpu, 0x5000, &cellv, NULL);
+        want(sleeps == 1 && rec[0xdf] == two, two ? "nor put to sleep the prepare it holds" : "the old owner's sleep does not wait for the new owner's prepare");
+    }
+    sleep_from(0x1bfa698, 7, 1, 3, 1), sleeps = 0, shs_make(&cpu, 0x5000, &cellv, NULL);
+    want(!sleeps, "a sleep still waits for its own sender's shot");
+    for (int i = 0; i < SHSQ; i++) shsq[i].cell = 0;
+    e->epoch++, en_shot_claimed(e->id, 3, e->epoch);
+    put_shot(0, 1, 2), shots[0].from = 1, shots[0].ns = -5, shots[0].state = 2, sleep_from(0x1bfa698, 7, 1, 9, 3), shs_make(&cpu, 0x5000, &cellv, NULL);
+    want(!sleeps, "a new owner's sleep before its first shot waits for the old owner's earlier prepare");
+    shots[0].state = 0, shs_make(&cpu, 0x5000, &cellv, NULL);
+    want(sleeps == 1, "and is made after it");
+    for (int i = 0; i < SHSQ; i++) shsq[i].cell = 0;
+    replaying = 0, rec[0xdf] = 0, early_of(0), e->owner = 1, e->epoch++, en_shot_claimed(e->id, 1, e->epoch);
+    early_of(0);
+    for (int i = 0; i < SHOT_N + 8; i++) shoot_of(3, 1000 + (uint64_t)i, 1);
+    shoot_msg(12);
+    want(cseq_get(0, e->id, 1, &tk) && tk == 12 && early_of(3) == EARLY_N, "a flood for enemies not known here takes the same share, and the owner's shot is taken");
     h.from = 0;
     want(!shot_owner_ok(h.from, h.taken_ns, e), "a shot of no player is not taken");
     // the bones' names

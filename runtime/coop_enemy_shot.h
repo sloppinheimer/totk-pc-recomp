@@ -25,6 +25,7 @@ void en_eu_force(Cpu *c);
 int coop_enemy_arrow_fruit(uint64_t a);
 uint64_t coop_enemy_fruit_maker(uint64_t a);
 int en_shot_msg(const CoopCtrMsg *m, int from);
+void en_shot_claimed(Enid id, int from, uint32_t epoch);   // a player's claim of an enemy has come, taken or not
 int en_shs_hook(Cpu *c, uint64_t off);
 // a prepare or a shoot of an enemy this game runs: made here and captured
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m);
