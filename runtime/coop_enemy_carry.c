@@ -152,6 +152,7 @@ static struct {
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t kid; uint32_t kid_at;   // (copies) an item its owner holds, alone, and when it was first this one (carry_leave)
     int m_peer, hn, hw; struct { int64_t ns; int n; uint32_t okey[CARRY_N]; float p[CARRY_N][3], q[CARRY_N][4]; } h[CARRY_HIST];   // (copies) m's sender, and its owner's messages kept (part_at)
+    uint64_t held_prev[CARRY_N];   // (copies) the parts held at the last tick: one of them out of the held set at the next is counted (n_unheld)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
@@ -167,7 +168,7 @@ static int slot_of(int cell, int make) {
     return free;
 }
 static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_gone_told, n_gone_applied, n_gone_missing, n_held_destroy,
-                        n_far_speed, n_put_still, n_all;
+                        n_far_speed, n_put_still, n_all, n_unheld;
 // (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
@@ -350,6 +351,7 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 #define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
 #define CARRY_SNAP_RAD 0.35f
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
+#define CARRY_SNAP_S 0.05f    // and CARRY_SNAP_M is more by the distance its target goes in this time (its speed at most CARRY_PUT_MPS)
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
 #define CARRY_ALL_M 0.2f      // the root this far below its place: the whole build moved with it, not the root alone
@@ -519,8 +521,12 @@ void coop_enemy_carry_tick(Cpu *c) {
             float lp[3], lr[9];
             part_at(s, i, T, lp, lr);
             from_local(P, R, lp, lr, tp[i], tr[i]);
-            if (cs[s].part[i]) en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
+            if (cs[s].part[i]) {   // (a part held at the last tick and out of the held set now: what en_carry_held_refill is for, counted)
+                if (cs[s].held_prev[i] == cs[s].part[i] && !coop_enemy_holds(cs[s].part[i])) atomic_fetch_add(&n_unheld, 1);
+                en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
+            }
         }
+        memcpy(cs[s].held_prev, cs[s].part, sizeof cs[s].held_prev);
         for (int i = 1; i < cs[s].m.n; i++)   // (a part not glued to this game's build: on its own)
             if (cs[s].part[i] && cs[s].nl && !in_local(s, cs[s].part[i])) coop_players_follow_pose(c, cs[s].part[i], tp[i], tr[i]), atomic_fetch_add(&n_put, 1);
         if (cs[s].n_put && !cs[s].put_checked && fr - cs[s].put_at >= 1) {   // (a frame on: each put body's "teleported last step" bit 26 of body+0x68 together, R79)
@@ -541,8 +547,18 @@ void coop_enemy_carry_tick(Cpu *c) {
         if (cs[s].lt_us == now) continue;   // (the tick runs twice at one world time: once a frame)
         float off[3] = {rp[0] - tp[0][0], rp[1] - tp[0][1], rp[2] - tp[0][2]}, turn[3];
         coop_rot_delta(tr[0], rr, turn);   // (the turn from where the root is to its target)
-        float gap = len3(off), tgap = len3(turn);
-        if ((gap > CARRY_SNAP_M || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
+        float gap = len3(off), tgap = len3(turn), snap_m = CARRY_SNAP_M;
+        // (a root driven by speed follows a fast target a frame or two behind: its speed takes at the next physics step.
+        // In the enemy tour of 2026-12-18 (build/survey-2026-12-18/Bokoblin_Boss) a lifted BarrelBomb2 swung up at 0.3 to
+        // 0.4 m a frame in its owner's game; each copy's lagged 0.51 to 0.55 m at the swing and was put at once, a step 0.37
+        // to 0.55 m past its owner's (check.py "carried": game A's one jump, two of game B's eight). So the distance that
+        // puts it grows with its target's own speed, by CARRY_SNAP_S of it: 0.85 m more at that swing's 17 m/s. A target that
+        // jumps (a hand-over, a new grip) counts as CARRY_PUT_MPS at most, and stands still at its next step: put then)
+        if (cs[s].lt_us > 0 && now > cs[s].lt_us && now - cs[s].lt_us <= 500000) {
+            float d[3] = {tp[0][0] - cs[s].lt_p[0], tp[0][1] - cs[s].lt_p[1], tp[0][2] - cs[s].lt_p[2]};
+            snap_m += fminf(len3(d) / ((float)(now - cs[s].lt_us) / 1e6f), CARRY_PUT_MPS) * CARRY_SNAP_S;
+        }
+        if ((gap > snap_m || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
             // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
             // out would stay behind its glue)
             int far = coop_far_from_players(rp), nput = 0;
@@ -628,6 +644,7 @@ void coop_enemy_carry_tick(Cpu *c) {
     static uint32_t said;
     if (fr - said >= 600) {
         said = fr | 1;
+        if (atomic_load(&n_unheld)) rt_log("coop: en: carry: a copy's carried part found out of the held set at its next tick %llu times (en_carry_held_refill)", (unsigned long long)atomic_load(&n_unheld));
         if (atomic_load(&n_all)) rt_log("coop: en: carry: the root alone did not hold a build: its other parts moved with it %llu times", (unsigned long long)atomic_load(&n_all));
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
             rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than %.1f m %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a part held here %llu",
@@ -655,6 +672,35 @@ int coop_carry_held_run_here(uint64_t a) {   // 1: a held part whose holder this
     int here = st == EM_OWNED || st == EM_OWN;
     if (here) atomic_fetch_add(&n_held_destroy, 1);
     return here;
+}
+// ---- What the enemies carry, kept in the held set across its rebuild ------------------------------------------------------
+// coop_enemy_held.c en_held_rebuild makes the held set anew four times a second (frame % 15 at phase 0) from the enemies'
+// equipment slots, and swaps it in. What an enemy carries or drives is in no slot: it came back into the set only at this
+// file's next en_held_add, which for a copy's parts is coop_enemy_carry_tick, in the object sync's tick after its reports
+// (coop_players.c). So in every fifteenth frame a copy's carried part was nobody's to the object sync, and props_hold
+// (coop_objects.c) put it at the last place the owner's game had reported for it as a loose object. In the enemy tour of
+// 2026-12-18 (build/survey-2026-12-18/Bokoblin_Boss, game B) a Bokoblin_Guard_Middle's lifted BarrelBomb2, reported by
+// game A as moved just before the lift, went 1.7 to 2.7 m down to that spot on the ground at frames 9196, 9211, 9226 and
+// 9241, one past each rebuild, and this file put it back twice (2.08 m and 2.79 m off): six of the copy's eight jumps,
+// most of its travel past its owner's (159%) [read: the record and both logs; that props_hold was the writer is inferred
+// from the period, the spot and the order of the calls]. So every part this file holds goes into the new set before the
+// swap: the owner's build, a copy's parts matched for its owner's message and its own rider's build, each still the
+// actor it was.
+void en_carry_held_refill(void) {
+    uint32_t fr = coop_sess_frame_no();
+    for (int s = 0; s < CARRY_SLOTS; s++) {
+        if (!cs[s].gen || fr - cs[s].at > 30) continue;
+        EnCell *em = &en_map[cs[s].cell];
+        uint64_t enemy = atomic_load(&em->actor);
+        if (enemy <= 1 || atomic_load(&em->gen) != cs[s].gen) continue;
+        for (int i = 0; i < cs[s].no && i < CARRY_HOLD; i++)
+            if (cs[s].own[i] && coop_actor_live(cs[s].own[i]) && part_key(cs[s].own[i]) == cs[s].own_key[i]) en_held_add(cs[s].own[i], enemy);
+        int copy = atomic_load(&em->state) == EM_COPY && cs[s].have_m;   // (a copy's matched parts only while it is one: as coop_enemy_carry_tick holds them)
+        for (int i = 0; copy && i < cs[s].n && i < CARRY_N; i++)
+            if (cs[s].part[i] && part_live(cs[s].part[i], cs[s].pkey[i])) en_held_add(cs[s].part[i], enemy);
+        for (int i = 0; i < cs[s].nl && i < CARRY_HOLD; i++)
+            if (cs[s].local[i] && coop_actor_live(cs[s].local[i])) en_held_add(cs[s].local[i], enemy);
+    }
 }
 // The checker's record (coop_check.c): the build's first four parts in an order both games agree on
 // (by name, then by place in the enemy's frame across and along: a run-time build's world keys differ between
