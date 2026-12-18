@@ -521,7 +521,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
     mirrored shot. The owner's game breaks its own and tells it.
   - The breakables are coop_obj_breakable: a tree, a crate (Kibako*), a barrel (a name with Barrel), an ore deposit
-    (Obj_Mineral*) and a breakable boulder (Obj_RockBroken*), read from the RomFS's actor packs. A copy's blow on
+    (Obj_Mineral*), a breakable boulder (Obj_RockBroken*) and a cracked cave wall (WallCrack, added 2026-12-18), read
+    from the RomFS's actor packs. A copy's blow on
     anything else (a switch, crystal, door, Korok target or NPC) is kept, as before.
   - None of those names falls under deny_prefix, deny_name's substrings or prop_skip's fixed names, checked against
     every actor pack name. So each passes destroy_apply and glog_name_ok on arrival [read]. A live destroy needs the

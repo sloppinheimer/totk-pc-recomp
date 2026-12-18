@@ -81,7 +81,7 @@ move said nothing).
 | a pulled tree's trunk (Obj_Tree*_Trunk_Aligned: firewood) | Hinox, Stalnox, Moblin | yes: held or thrown by a copy, or set off |
 | a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; when both break it by themselves, the drops of the higher player number's game are taken back |
 | a lifted rock (AsbObj_RockParts_C_S_01, _05) | carried | the same |
-| an ore deposit, a breakable boulder (Obj_Mineral*, Obj_RockBroken*) | struck by any of them | the same |
+| an ore deposit, a breakable boulder, a cracked cave wall (Obj_Mineral*, Obj_RockBroken*, WallCrack) | struck by any of them | the same |
 | a shot rock or bomb (Giant_Rock_Weapon, Giant_Bomb_Weapon, Horablin_Rock_Weapon, Bokoblin_Boss_Rock_Weapon) | Hinox, Horriblin, Boss Bokoblin | has no drop table |
 
 **A thing both games break by themselves** before either hears of the other's break. Seen: two crates at 43387 and 43399

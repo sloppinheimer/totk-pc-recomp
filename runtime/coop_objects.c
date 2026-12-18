@@ -2371,11 +2371,19 @@ static int my_report(uint64_t a) {   // this game sends a as moved
 }
 // A placed object that breaks under a blow and that destroy_watch tells: a tree, a crate (Kibako*), a barrel (any name
 // with Barrel: Barrel, BarrelBomb*, DgnObj_*Barrel*), an ore deposit (Obj_Mineral*), a breakable boulder
-// (Obj_RockBroken*). The families were read from the RomFS's actor packs; none falls under deny_name, deny_prefix or
-// prop_skip's fixed names, so each passes destroy_apply and glog_name_ok on arrival. Not a switch, crystal, door, Korok
-// target or NPC: a copy's blow on those is kept, as before (the lead's review of d655a261d).
+// (Obj_RockBroken*), a cracked cave wall that a bomb opens (WallCrack, that name alone: the Hyrule Castle tower's
+// TwnObj_HyruleCity_Tower_WallCrack_A_01 is another actor, not read). The families were read from the RomFS's actor
+// packs; none falls under deny_name, deny_prefix or prop_skip's fixed names, so each passes destroy_apply and
+// glog_name_ok on arrival. Not a switch, crystal, door, Korok target or NPC: a copy's blow on those is kept, as before
+// (the lead's review of d655a261d).
+// WallCrack (the tester's play, 2026-12-17): game 1's bomb broke one 23.5 m from its Link and game 2's stayed whole. Its
+// death made its drops through coop_enemy_loot.c's drop hook, which hands the dropper to coop_players_broke, and that told
+// nothing for a name not on this list; the watch of placed objects reaches 20 m. On the list it is told from the drop
+// however far, a copy's blow on it is refused (coop_contact.c contacts_filter), and a blast set off here on another
+// game's word leaves it to that game (coop_contact.c blast_breakables), as for a boulder.
 int coop_obj_breakable(const char *nm) {
-    return nm && (tree_whole(nm) || !strncmp(nm, "Kibako", 6) || strstr(nm, "Barrel") || !strncmp(nm, "Obj_Mineral", 11) || !strncmp(nm, "Obj_RockBroken", 14));
+    return nm && (tree_whole(nm) || !strncmp(nm, "Kibako", 6) || strstr(nm, "Barrel") || !strncmp(nm, "Obj_Mineral", 11) || !strncmp(nm, "Obj_RockBroken", 14) ||
+                  !strcmp(nm, "WallCrack"));
 }
 static void fuse_off_seen(uint64_t a, uint32_t kind);   // ("A fused material going off", below)
 void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a death request's or a death component's hook)
@@ -2383,6 +2391,7 @@ void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a de
     if (!a) return;
     if (kind == 1 || kind == 8 || kind == 16) fuse_off_seen(a, kind);
     if (kind == 7) fuse_source_died(a);
+    placed_death_note(a, kind);   // (a placed thing's death: coop_destroys.c "A placed thing's death seen here")
     for (int e = 0; e < PROPS_N; e++) {
         if (props[e].actor != a || !props[e].made || !props[e].id || props[e].gen != coop_actor_id(a)) continue;
         if (coop_fuse_mine(a)) {   // (this Link's Fuse ends it, its replacement is what is fused: a destroy notice would set the copies off)

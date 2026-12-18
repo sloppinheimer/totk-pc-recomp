@@ -149,6 +149,7 @@ int cut_piece_made(uint64_t a);
 void setoff_put(uint64_t a);
 void mdied_put(const CoopObj *o);
 void fuse_source_died(uint64_t a);
+void placed_death_note(uint64_t a, uint32_t kind);
 void glog_took(void);
 int obj_finite(const CoopObj *o);
 void glog_add(const CoopObj *o, int here, int from);
