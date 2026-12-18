@@ -1,5 +1,5 @@
 r"""Cases for tools/coop/check.py's element freezes: frozen_of (when an enemy in a game was frozen, from coop_elem.c's
-condition lines) and not_frozen_both with clip_uneven (a copy's clip standing in a freeze its owner's game had too is not
+condition lines), frozen_for (whose they are, by the enemy's key) and not_frozen_both with clip_uneven (a copy's clip standing in a freeze its owner's game had too is not
 "held"), on made-up records (no game data). The case behind them is the survey of 2026-12-18, Chuchu: a
 Zonau_Golem_Dark frozen 30 s in both games across a change of owner.
 Run: .venv\Scripts\python.exe tests\coop_check_freeze.py"""
@@ -10,8 +10,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import check  # noqa: E402
 
 
-def cond(nm, a, b, role, ms, extra=''):
-    return f'[host] coop: elem: enemy {nm} condition {a:x} -> {b:x} (burn 1, shock 2, wet 4, frozen 8; {role}{extra}), at {ms} ms\n'
+def cond(nm, a, b, role, ms, extra='', key=None):
+    k = f' {key}' if key else ''
+    return f'[host] coop: elem: enemy {nm}{k} condition {a:x} -> {b:x} (burn 1, shock 2, wet 4, frozen 8; {role}{extra}), at {ms} ms\n'
 
 
 def frozen(lines):
@@ -23,6 +24,12 @@ def frozen(lines):
 
 G = 'Enemy_Zonau_Golem_Dark'
 END = 1e12
+# (two enemies of one name, as the record's ids give them, both listed from second 100 to 110: P1 the one a game took
+# over and that stood, P2 the other, still a copy there, frozen from 101 on)
+BJ, K1, K2 = 'Enemy_Bokoblin_Junior', '1111aaaa2222bbbb', '3333cccc4444dddd'
+P1, P2 = 'p' + K1, 'p' + K2
+BOTH = {BJ: {P1: list(range(100, 111)), P2: list(range(100, 111))}}
+ALONE = {BJ: {P1: list(range(100, 111))}}
 
 
 def clip(t0, n, steps, cmd='66bbee92', clock=0.0):
@@ -50,17 +57,37 @@ def held(cop, own, fz_copy, fz_own):
 
 CASES = [
     ('frozen as owner, thawed as a copy (game A of the survey)',
-     frozen([cond(G, 0, 8, 'mine', 6954358), cond(G, 8, 0, 'a copy', 6984509)]), {G: [(6954.358, 6984.509)]}),
+     frozen([cond(G, 0, 8, 'mine', 6954358), cond(G, 8, 0, 'a copy', 6984509)]), {(G, None): [(6954.358, 6984.509)]}),
     ('frozen as a copy, thawed as owner (game B of the survey)',
-     frozen([cond(G, 0, 8, 'a copy', 6954419), cond(G, 8, 0, 'mine', 6984418)]), {G: [(6954.419, 6984.418)]}),
+     frozen([cond(G, 0, 8, 'a copy', 6954419), cond(G, 8, 0, 'mine', 6984418)]), {(G, None): [(6954.419, 6984.418)]}),
     ('frozen and wet (c), shock taken off: read in hex, the suffix kept apart',
-     frozen([cond(G, 0, 0xc, 'mine', 1000, ', shock taken off'), cond(G, 0xc, 4, 'mine', 3000)]), {G: [(1.0, 3.0)]}),
-    ('frozen to the record\'s end', frozen([cond(G, 2, 0xa, 'mine', 5000)]), {G: [(5.0, END)]}),
+     frozen([cond(G, 0, 0xc, 'mine', 1000, ', shock taken off'), cond(G, 0xc, 4, 'mine', 3000)]), {(G, None): [(1.0, 3.0)]}),
+    ('frozen to the record\'s end', frozen([cond(G, 2, 0xa, 'mine', 5000)]), {(G, None): [(5.0, END)]}),
+    ('two of one name with keys: each its own freeze',
+     frozen([cond(BJ, 0, 8, 'a copy', 101000, key=K2), cond(BJ, 0, 8, 'mine', 102000, key=K1), cond(BJ, 8, 0, 'mine', 103000, key=K1)]),
+     {(BJ, K1): [(102.0, 103.0)], (BJ, K2): [(101.0, END)]}),
+    # (the regression of Codex's review, 2026-12-18: the other one's freeze exempted the stood one by name)
+    ('two of one name, the other one frozen (keyed): none for this one',
+     check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 101000, key=K2)]), P1, BJ, BOTH), []),
+    ('two of one name, the other one frozen (keyed): its own for it',
+     check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 101000, key=K2)]), P2, BJ, BOTH), [(101.0, END)]),
+    ('two of one name listed, a freeze line with no key (older build): not used',
+     check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 101000)]), P1, BJ, BOTH), []),
+    ('one of that name listed, a freeze line with no key: used',
+     check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 101000)]), P1, BJ, ALONE), [(101.0, END)]),
+    ('the other of that name listed only before the freeze: used',
+     check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 105500), cond(BJ, 8, 0, 'a copy', 108000)]), P1, BJ,
+                      {BJ: {P1: list(range(100, 111)), P2: list(range(100, 105))}}), [(105.5, 108.0)]),
+    ('two of one name: the stood one\'s 180 frames stay judged (the take-over stand\'s count)',
+     sum(1 for k in range(180) if any(t0 <= 102 + k / 60 <= t1 for t0, t1 in
+         check.frozen_for(frozen([cond(BJ, 0, 8, 'a copy', 101000, key=K2)]), P1, BJ, BOTH))), 0),
     ('wet alone is no freeze', frozen([cond(G, 0, 4, 'mine', 1000), cond(G, 4, 0, 'mine', 2000)]), {}),
     ('a copy frozen midway with its owner: not held', held(COPY, OWN, FZ_COPY, FZ_OWN), 0.0),
     ('the same, no freeze lines: held (the survey\'s 44.9 %)', held(COPY, OWN, [], []) > 0.5, True),
     ('a copy frozen while its owner is not: held', held(COPY, OWN_RUNS, FZ_COPY, []) > 0.5, True),
     ('a copy standing unfrozen while its owner is frozen: held', held(COPY, OWN, [], FZ_OWN) > 0.5, True),
+    ('a copy frozen with its owner, the freezes another enemy\'s of its name: held',
+     held(COPY, OWN, check.frozen_for({(BJ, K2): FZ_COPY}, P1, BJ, BOTH), check.frozen_for({(BJ, K2): FZ_OWN}, P1, BJ, BOTH)) > 0.5, True),
 ]
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:

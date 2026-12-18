@@ -681,6 +681,15 @@ int en_owner_id_of(uint64_t actor) {
     int16_t ei = atomic_load(&m->en);
     return ei >= 0 && en_tab[ei].used ? en_peer_id(en_tab[ei].owner) : 0;
 }
+// The key of the enemy this actor is, run here or a copy (its Enid's first half, the 16 hex the "coop: en:" lines and
+// the record's enemy ids print), 0 when it is in no table row. For log lines that must tell two enemies of one name
+// apart (coop_elem.c's condition lines, which check.py's frozen_of reads by enemy).
+uint64_t en_key_of(uint64_t actor) {
+    EnCell *m = actor ? en_cell_of(actor) : NULL;
+    if (!m) return 0;
+    int16_t ei = atomic_load(&m->en);
+    return ei >= 0 && en_tab[ei].used ? en_tab[ei].id.a : 0;
+}
 int en_peer_id(uint64_t inc) {
     for (int id = 1; inc && id <= COOP_MAX_PLAYERS; id++) if (peer[id].inc == inc) return id;
     return 0;

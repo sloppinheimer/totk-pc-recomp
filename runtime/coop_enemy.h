@@ -503,6 +503,7 @@ int en_tombed(uint64_t hash);
 void en_creator_deleted(uint64_t a);
 // ("Gone: ended or offered", below)
 int en_owner_id_of(uint64_t actor);
+uint64_t en_key_of(uint64_t actor);
 int coop_enemy_cell_runs(EnCell *m);
 void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off);
 int en_touched_here(const En *e);

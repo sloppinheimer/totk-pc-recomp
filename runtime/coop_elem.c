@@ -832,8 +832,11 @@ static int comp_hook(Cpu *c) {
     if (burn_kept) burn_hold(actor);
     if (shock_set) shock_write(actor, shock_set > 0), atomic_fetch_add(&n_req, 1);
     if (cond_said) {
-        char nm[48];
-        rt_log("coop: elem: enemy %s condition %x -> %x (burn 1, shock 2, wet 4, frozen 8; %s%s), at %llu ms", coop_actor_name(actor, nm, sizeof nm), cond_was, cond_is,
+        // (with the enemy's key when it has a table row: two enemies of one name are told apart by it, check.py frozen_of)
+        char nm[48], key[20] = "";
+        uint64_t ek = en_key_of(actor);
+        if (ek) snprintf(key, sizeof key, " %016llx", (unsigned long long)ek);
+        rt_log("coop: elem: enemy %s%s condition %x -> %x (burn 1, shock 2, wet 4, frozen 8; %s%s), at %llu ms", coop_actor_name(actor, nm, sizeof nm), key, cond_was, cond_is,
                es == EM_COPY ? "a copy" : "mine", shock_set ? shock_set > 0 ? ", shock written" : ", shock taken off" : "", (unsigned long long)(plat_now_ns() / 1000000));
     }
     for (int i = 0; i < n; i++) if ((changed | link_changed) >> i & 1) thing_said(actor, i, before[i], cur[i], copy);
