@@ -6,9 +6,11 @@
 //    its own (coop_follow_orbit_yaw, called at the free camera's final angles: mouse_direct.c orbit_angles). With the
 //    two cameras at one yaw, the same stick moves both Links the same way, so the follower's Link walks, runs and
 //    animates by its own input, as the leader's does.
-//  - the Link: what drift is left (frame timing, a stumble, a press one game took and the other did not) is put right
-//    by a put (ForceSetMatrix) at the leader's place and facing, once it is over CORR_M; a gap over FAR_M (a fast
-//    travel, a fall) is closed by a put there too.
+//  - the Link: it walks SIDE_M to the leader's right (the side, picked from the leader's camera at a put and kept in
+//    the world until the next, so turning the camera moves neither Link). What drift is left (frame timing, a stumble,
+//    a press one game took and the other did not) is put right by a put (ForceSetMatrix) at that spot, at the
+//    leader's facing, once it is over SIDE_CORR_M (CORR_M while the side is off). A gap over FAR_M (a fast travel, a
+//    fall) is closed by a put onto the leader's own place, and the side waits until the leader walks SIDE_BACK_M on.
 // Both cameras are read the same way: each game's own camera query, as coop_cam_pack sends it (NetState.cam_dirz),
 // so whether the query's direction is the view's or its back cancels. The leader is predicted to this frame from its
 // last two states (on one PC both games' frame stamps are the one performance counter, coop_sess_frame_ns).
@@ -18,7 +20,8 @@
 // While it follows, the follower's Link takes no hit (coop_follow_shields), and
 // a camera far off the leader's is turned there in one step (SNAP_DEG). The leader only records and hides its
 // follower's stand-in.
-// Each game hides the other's stand-in while it stands within HIDE_M of its own Link: the two Links are one place.
+// Each game hides the other's stand-in while it stands within HIDE_M of its own Link (the side off: the two Links one
+// place). Beside each other, both are shown (the tester, 2026-12-17: "see both links ... a bit off to the side").
 // With TOTK_COOP_DEBUG=1 each game writes logs/follow.jsonl ten times a second (its Link, its camera as the
 // PlayerCamera actor has it, the counts), which tools/coop/follow_check.py pairs between the two games.
 // Unset, nothing here runs: play is as before.
@@ -34,6 +37,7 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "input.h"
+#include "input_map.h"
 #include "layout.h"
 #include "platform/platform.h"
 #include "coop_follow.h"
@@ -45,7 +49,12 @@
 #define CORR_M 0.25f        // a follower's Link this far (level) from the leader's is put on it
 #define CORR_UP_M 1.5f      // or this far above or below it
 #define FAR_M 6.0f          // a gap this large is closed by a put too, with a pause after (a load may follow)
-#define HIDE_M 3.0f         // the other's stand-in hidden while within this of this game's Link
+#define HIDE_M 0.4f         // the other's stand-in hidden while within this of this game's Link (one place; beside, the
+                            // follower drifts up to SIDE_CORR_M off its spot, so as near as 0.5 m, and stays shown)
+#define SIDE_M 1.5f         // the follower's Link stands this far to the leader's right
+#define SIDE_CORR_M 1.0f    // and is put back there once this far (level) off that spot
+#define SIDE_LIFT_M 0.3f    // put this far above the higher of the two Links' heights there (the spot's ground is not read)
+#define SIDE_BACK_M 3.0f    // a side turned off (a long put, puts there that did not stay) waits until the leader is this far on
 #define CAM_GAIN 0.5f       // the share of the camera's yaw error put right each frame
 #define CAM_RATE_DEG_S 180.0f   // and at most this fast: a wrong sign or a bad state then turns it slowly, never spins it
                                 // (the first run, turned 20 degrees a frame the wrong way, spun it 1200 degrees a second)
@@ -163,6 +172,81 @@ float coop_follow_orbit_yaw(void) {
     return d;
 }
 
+// ---- The camera's pitch (the tester, 2026-12-18: in follow mode game 2's camera looked nearly straight down at the
+// Links while game 1's looked level; until then only the yaw was kept). The follower's free camera is tilted by
+// CAM_GAIN of the pitch between the two cameras each step, at most PITCH_RATE_DEG_S. The pitch of each camera is read
+// from the same camera query as its yaw (NetState.cam_dirz, its rise), so whether that direction is the view's or its
+// back is one unknown, and which way the free camera's final pitch turns the view is another. Neither is read, so the
+// follower learns their product from its own camera (pitch_learn): the hook's final pitch and this game's query moving
+// together or against each other. Nothing is tilted until it has.
+#define PITCH_RATE_DEG_S 90.0f
+#define ZL_HOLD_NS 300000000ull   // the camera left to this game's own lock-on while ZL is held and this long after
+static float pitch_pend;         // under cam_lk: degrees of the free camera's pitch still to turn, as the last tick measured
+static uint64_t pitch_pend_ns;   // under cam_lk: when (plat_now_ns), 0 none
+static _Atomic uint32_t orb_pitch_bits;   // the free camera's final pitch at the hook's last call (its bits), and when
+static _Atomic uint64_t orb_pitch_ns;
+static int pitch_sign;           // (the tick's thread) +1: the final pitch and the query's rise grow together; -1 against; 0 not learned
+// pitch: the free camera's final pitch now; low, high its limits. Returns the degrees to add to it (0 none).
+float coop_follow_orbit_pitch(float pitch, float low, float high) {
+    if (role != ROLE_FOLLOW || !isfinite(pitch)) return 0;
+    uint32_t bits;
+    memcpy(&bits, &pitch, 4);
+    atomic_store(&orb_pitch_bits, bits), atomic_store(&orb_pitch_ns, plat_now_ns());
+    float d = 0;
+    plat_mutex_lock(&cam_lk);
+    static uint64_t last_ns;
+    uint64_t now = plat_now_ns();
+    double dt = last_ns ? (double)(now - last_ns) / 1e9 : 1.0 / 60;
+    last_ns = now;
+    if (dt < 1.0 / 240) dt = 1.0 / 240;
+    if (dt > 1.0 / 20) dt = 1.0 / 20;
+    float cap = (float)(PITCH_RATE_DEG_S * dt);
+    if (pitch_pend_ns && now - pitch_pend_ns < 150000000ull) {
+        d = pitch_pend * CAM_GAIN;
+        if (d > cap) d = cap;
+        if (d < -cap) d = -cap;
+        if (pitch + d > high) d = high - pitch;   // (the camera's own limits: what is left past them is not turned)
+        if (pitch + d < low) d = low - pitch;
+        pitch_pend -= d;
+    }
+    plat_mutex_unlock(&cam_lk);
+    return d;
+}
+// The rise of a direction, in degrees (-1000 none)
+static float pitch_of(const float d[3]) {
+    if (!finite3(d)) return -1000;
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(l > 0.5f && l < 2.0f)) return -1000;
+    float y = d[1] / l;
+    return asinf(y < -1 ? -1 : y > 1 ? 1 : y) * 180.0f / PI_F;
+}
+// Learns pitch_sign from this game's own camera: between two of the hook's calls a tick apart, the final pitch and the
+// query's rise each moving 0.3 to 30 degrees, in step or against. Four in one sense and four times as many as in the
+// other decide it (the two are read on different threads a few ms apart, so one pair may disagree). mine: this game's
+// query's rise this tick.
+static void pitch_learn(float mine, uint64_t now) {
+    static float last_op, last_mp;
+    static uint64_t last_on;
+    static int agree, against;
+    if (pitch_sign || mine < -999) return;
+    uint64_t on = atomic_load(&orb_pitch_ns);
+    uint32_t bits = atomic_load(&orb_pitch_bits);
+    float op;
+    memcpy(&op, &bits, 4);
+    if (!on || on == last_on || now - on > 100000000ull) return;
+    if (last_on && on - last_on < 100000000ull) {
+        float dop = op - last_op, dmp = mine - last_mp;
+        if (fabsf(dop) > 0.3f && fabsf(dop) < 30 && fabsf(dmp) > 0.3f && fabsf(dmp) < 30) {
+            if (dop * dmp > 0) agree++;
+            else against++;
+        }
+    }
+    last_op = op, last_mp = mine, last_on = on;
+    if (agree >= 4 && agree >= 4 * against) pitch_sign = 1;
+    else if (against >= 4 && against >= 4 * agree) pitch_sign = -1;
+    if (pitch_sign) rt_log("coop: follow: the camera's pitch: the free camera's final pitch and this game's camera query %s (%d in step, %d against): the pitch is kept at the leader's from now", pitch_sign > 0 ? "move together" : "move against each other", agree, against);
+}
+
 // ---- the stand-ins (coop_players.c standin_eaten_hide asks for each one, on the players tick)
 // (no lock: my_pos is written by coop_follow_tick and read by standin_eaten_hide, both in coop_players_tick, one thread)
 static float my_pos[3];
@@ -188,8 +272,8 @@ int coop_follow_hides(int net_id, uint64_t standin) {
 // enemy's blow struck both, and each game threw its own Link its own way: in every camp fight recorded the two stood over
 // 1 m apart for 15 to 48 % of the time, and in the walk, where nothing hits them, never (tools/coop/follow_together.py).
 // The leader's Link is the one that is fought. Hits on this one are taken out of its own lists, as a stand-in's are
-// (coop_contact.c contacts_filter, blasts_filter; the hit update's thread), and ZL out of its pad (input.c), whose
-// lock-on held this game's camera on a target of its own. Neither while it waits (a menu, an event, F9).
+// (coop_contact.c contacts_filter, blasts_filter; the hit update's thread). Not while it waits (a menu, an event, F9).
+// (Its pad's ZL was taken out too until 2026-12-18; now its camera is left alone while ZL is held: "ZL" in the tick.)
 static _Atomic uint64_t following_ns;   // the last tick that followed (plat_now_ns), 0 none
 int coop_follow_shields(void) {
     uint64_t at = atomic_load(&following_ns);
@@ -382,6 +466,28 @@ static void put_link(Cpu *c, uint64_t me, const float rot[9], const float at[3],
     put_matrix(m, rot, at, lift);
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
 }
+// ---- the side (SIDE_M to the leader's right). Its vector is picked at a put and kept in the world, so a camera turn
+// moves neither Link. It is turned off (the follower stands on the leader, as before) by a long put, and by puts at the
+// spot that did not stay (a wall, a ledge: the spot's ground is not read), until the leader has walked SIDE_BACK_M on
+// from where that was, so a spot off a cliff is not tried again on every tick.
+static struct { int on, from_ok, said, up; float v[2], from[3]; } side;   // (up: puts in a row for the height alone)
+// The leader's right, level, SIDE_M long: from its camera's eye to its Link (the view's forward, whichever way the
+// camera query's direction points), or the Link's own front (its rotation's third column) when the eye is not sent or
+// stands over it. Right of a forward (x, z) is (-z, x): yaw_of's 0 faces -Z and grows turning left (measured, its
+// comment), towards -X, so facing -Z the right is +X.
+static int side_pick(const NetState *L) {
+    float fx = 0, fz = 0, l = 0;
+    if (L->cam_have & 1) fx = L->pos[0] - L->cam_pos[0], fz = L->pos[2] - L->cam_pos[2], l = sqrtf(fx * fx + fz * fz);
+    if (!(l > 0.5f && l < 50.0f)) fx = L->rot[2], fz = L->rot[8], l = sqrtf(fx * fx + fz * fz);
+    if (!(l > 0.1f && l < 50.0f)) return 0;
+    side.v[0] = -fz / l * SIDE_M, side.v[1] = fx / l * SIDE_M;
+    return 1;
+}
+static void side_off(const float at[3], const char *why) {
+    if (side.on && side.said++ < 50) rt_log("coop: follow: the side is off (%s): this Link stands on the leader's until it walks %.0f m on", why, SIDE_BACK_M);
+    side.on = 0, side.from_ok = 1, side.up = 0;
+    memcpy(side.from, at, 12);
+}
 static void far_put(Cpu *c, uint64_t me, const float rot[9], const float at[3], uint64_t now) {
     far_hold.made_ns = far_hold.put_ns = now, far_hold.last_w = frame_step_world_us();
     far_hold.near = far_hold.puts = 0, far_hold.on = 1, far_hold.gated_ns = 0;
@@ -478,7 +584,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         static NetState L;
         static struct { uint64_t f; float pos[3], yaw; int yaw_ok; } prev, last;   // the leader's last two states
         static uint32_t r_puts, r_far, r_blocked;
-        static float worst, cam_err_worst;
+        static float worst, cam_err_worst, pitch_worst;
         static uint64_t report_ns;
         uint64_t age = 0, now = plat_now_ns();
         const char *why = NULL;
@@ -531,6 +637,15 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             float lead_vy = moving ? (float)((last.pos[1] - prev.pos[1]) / span) : 0;
             int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
             if (!far) travel_ns = 0, ragdoll_ns = 0;
+            // The spot beside the leader (the side): back on once the leader is SIDE_BACK_M from where it went off
+            if (!side.on && !far_hold.on) {
+                float bx = want[0] - side.from[0], bz = want[2] - side.from[2];
+                if ((!side.from_ok || bx * bx + bz * bz > SIDE_BACK_M * SIDE_BACK_M) && side_pick(&L)) side.on = 1;
+            }
+            float spot[3] = {want[0], want[1], want[2]};
+            if (side.on) spot[0] += side.v[0], spot[2] += side.v[1];
+            float sx = spot[0] - st->pos[0], sz = spot[2] - st->pos[2], slevel = sqrtf(sx * sx + sz * sz);
+            int off_spot = side.on ? (slevel > SIDE_CORR_M || fabsf(dy) > 2 * CORR_UP_M) : (level > CORR_M || fabsf(dy) > CORR_UP_M);
             if (far && travel_ns && now - travel_ns < TRAVEL_HOLD_NS) far = 2;   // (the leader's place is from before this game's own travel)
             // This Link's own speed (level, and up or down), from its places on the last two ticks (fresh), none (0) on
             // a tick without such a sample: while a put has not shown yet, and on the tick it showed on (its jump is no
@@ -582,7 +697,8 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     int half = !took && both && ++small.both < 2;
                     if (took || !both) small.both = 0;
                     if (!small.air && took) small.fails = 0, small.backoff_ns = 0;
-                    else if (!small.air && !half && ++small.fails >= PUT_FAILS) {
+                    else if (!small.air && !half && ++small.fails >= PUT_FAILS && side.on) side_off(want, "it does not stay beside it"), small.fails = 0;
+                    else if (!small.air && !half && small.fails >= PUT_FAILS) {
                         small.backoff_ns = small.backoff_ns ? (small.backoff_ns * 2 > 2000000000ull ? 2000000000ull : small.backoff_ns * 2) : 250000000ull;
                         hold_until = now + small.backoff_ns, r_blocked++;
                         if (small.backoff_ns >= 2000000000ull && !small.said++)
@@ -594,23 +710,46 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 int before = far_hold.puts;
                 far_keep(c, me, st, L.rot, want, lead_vy, now);
                 if (far_hold.puts != before) quiet_ns = now + PUT_SHOW_NS;
-            } else if (far != 2 && now >= hold_until && now >= far_hold.cool_until && (level > CORR_M || fabsf(dy) > CORR_UP_M) && !(far && fabsf(lead_vy) > LAND_VY) && (far || fresh) && !(far && ragdoll_waits(c, me, now))) {
+            } else if (far != 2 && now >= hold_until && now >= far_hold.cool_until && (far || off_spot) && !(far && fabsf(lead_vy) > LAND_VY) && (far || fresh) && !(far && ragdoll_waits(c, me, now))) {
                 if (far) {
                     far_put(c, me, L.rot, want, now);
                     quiet_ns = now + PUT_SHOW_NS;
                     n_far++, r_far++;
+                    side_off(want, "a long put");
                     rt_log("coop: follow: %.1f m from the leader's Link (%.1f up): moved onto it, held until it stands (world %.2f s)", level, dy, frame_step_world_us() / 1e6);
                 } else {
-                    put_link(c, me, L.rot, want, 0);
+                    // A put beside the leader for the height alone (level within SIDE_CORR_M) twice in a row: the spot is off a
+                    // ledge, a put there in the air reads as taken, and this Link would fall and be put back on every tick
+                    if (side.on && slevel <= SIDE_CORR_M && ++side.up >= 2) side_off(want, "it falls from the spot"), memcpy(spot, want, 12);
+                    else if (side.on && slevel > SIDE_CORR_M) side.up = 0;
+                    if (side.on && side_pick(&L)) {   // (picked again: the spot is the leader's right as the camera stands now)
+                        spot[0] = want[0] + side.v[0], spot[2] = want[2] + side.v[1];
+                        spot[1] = fmaxf(want[1], st->pos[1]) + SIDE_LIFT_M;
+                    }
+                    put_link(c, me, L.rot, spot, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;
-                    small.pending = 1, small.put_ns = now, memcpy(small.v, my_v, 8), memcpy(small.to, want, 12), memcpy(small.from, st->pos, 12);
+                    small.pending = 1, small.put_ns = now, memcpy(small.v, my_v, 8), memcpy(small.to, spot, 12), memcpy(small.from, st->pos, 12);
                     small.air = fabsf(my_vy) > LAND_VY;
                 }
+            }
+            // ZL (the tester, 2026-12-18: "follow mode doesn't copy ZL presses"). The follower's pad keeps ZL now, so its
+            // Link shields, strafes and side-hops as the leader's does. Its lock-on aims its camera at a target of its
+            // own (the two games' targets are not shared), and the follow swept that camera back while it was held, the
+            // whip (above: "Hits"). So while ZL is held here and ZL_HOLD_NS after, neither the yaw nor the pitch is turned
+            // and no snap is made or judged; then the follow takes the camera back as after any wait.
+            static uint64_t zl_ns;
+            if (input_buttons_last() >> B_ZL & 1) zl_ns = now;
+            int zl = zl_ns && now - zl_ns < ZL_HOLD_NS;
+            if (zl) {
+                plat_mutex_lock(&cam_lk);
+                cam_pend_ns = 0, pitch_pend_ns = 0, cam_snap = 0, cam_big = 0, cam_big_f = 0, snap_ns = 0;
+                plat_mutex_unlock(&cam_lk);
             }
             // The camera: the yaw between the leader's camera, carried on at its turn rate, and this game's
             float my = (st->cam_have & 1) ? yaw_of(st->cam_dirz) : -1000;
             static int said_cam;
-            if (last.yaw_ok && my > -999) {
+            if (zl) {
+            } else if (last.yaw_ok && my > -999) {
                 float lyaw = last.yaw, lrate = 0;
                 if (moving && prev.yaw_ok) {
                     float rate = wrap_deg(last.yaw - prev.yaw) / (float)span;
@@ -652,6 +791,18 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     rt_log("coop: follow: the camera, %.0f degrees off the leader's, turned there in one step: %s (now %.1f off; this camera's mode %u, the leader's %u)",
                            took_deg, judged > 0 ? "it stays" : "it did not stay, tried again later", err, (st->flags >> FL_CAM_SHIFT) & 15, (L.flags >> FL_CAM_SHIFT) & 15);
             } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together", last.yaw_ok ? "this game" : "the leader");
+            // The pitch: the leader's camera's rise against this one's, in the free camera's sense once learned
+            {
+                float mp = (st->cam_have & 1) ? pitch_of(st->cam_dirz) : -1000, lp = (L.cam_have & 1) ? pitch_of(L.cam_dirz) : -1000;
+                pitch_learn(mp, now);
+                if (!zl && pitch_sign && mp > -999 && lp > -999) {
+                    float perr = lp - mp;
+                    if (fabsf(perr) > pitch_worst) pitch_worst = fabsf(perr);
+                    plat_mutex_lock(&cam_lk);
+                    pitch_pend = pitch_sign * perr, pitch_pend_ns = now;
+                    plat_mutex_unlock(&cam_lk);
+                }
+            }
         } else {
             say(why);
             atomic_store(&following_ns, by ? now : 0);   // (standing by it takes no hit: coop_follow_shields)
@@ -660,16 +811,16 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             small.pending = 0, small.fails = 0, small.both = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
             if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
             plat_mutex_lock(&cam_lk);
-            cam_pend_ns = 0, cam_snap = 0, cam_big = 0, cam_big_f = 0, snap_ns = 0, snap_misses = 0, no_snap_until = 0;
+            cam_pend_ns = 0, cam_snap = 0, cam_big = 0, cam_big_f = 0, snap_ns = 0, snap_misses = 0, no_snap_until = 0, pitch_pend_ns = 0;
             plat_mutex_unlock(&cam_lk);
             life_forget();
         }
         if (now - report_ns > 5000000000ull) {   // (every 5 s while anything happened)
             if (report_ns && (r_puts || r_far || worst > 0))
                 rt_log("coop: follow: the last 5 s: %u corrections (%u backed off: it did not stay) and %u long ones of this Link, the largest gap before one %.2f m; "
-                       "the camera's largest yaw error %.1f degrees, turned %.1f degrees in all; %u contacts of this Link with a stand-in refused so far",
-                       r_puts, r_blocked, r_far, worst, cam_err_worst, cam_fixed_sum, coop_life_veto_follow_count());
-            report_ns = now, r_puts = r_far = r_blocked = 0, worst = cam_err_worst = 0;
+                       "the camera's largest yaw error %.1f degrees, turned %.1f degrees in all; its largest pitch error %.1f degrees%s; %u contacts of this Link with a stand-in refused so far",
+                       r_puts, r_blocked, r_far, worst, cam_err_worst, cam_fixed_sum, pitch_worst, pitch_sign ? "" : " (not kept yet: its sense not learned)", coop_life_veto_follow_count());
+            report_ns = now, r_puts = r_far = r_blocked = 0, worst = cam_err_worst = pitch_worst = 0;
             plat_mutex_lock(&cam_lk);
             cam_fixed_sum = 0;
             plat_mutex_unlock(&cam_lk);

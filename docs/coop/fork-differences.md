@@ -48,8 +48,7 @@ Checked against upstream's `main` at the last merge base (a08476d1, 2026-12-05) 
 | `runtime/restbl.c`, `runtime/restbl.h` | `restbl_hash`, `restbl_each`, `restbl_empty` | the size-table entries `coop_chars.c` adds to the game's copy |
 | `runtime/boot.c` | `rt_mark_shot()` and its save in `rt_frame_presented` | the tester's mark (Home or numpad 0, `coop_ent_log.c`) saves a picture |
 | `runtime/input.h`, `runtime/input_win.c` | `input_mark_key()` | the mark key, read in any window |
-| `runtime/mouse_direct.c` | in `orbit_angles`, after the mouse's part, `coop_follow_orbit_yaw()` added to the free camera's final yaw and its kept yaw (+0x120) | follow mode (`coop_follow.c`, `docs/coop/follow-mode.md`): the follower's camera kept at the leader's yaw |
-| `runtime/input.c` | in `poll_merged`, ZL out while `coop_follow_shields()` | follow mode: the follower's camera has no lock-on of its own (`coop_follow.c`) |
+| `runtime/mouse_direct.c` | in `orbit_angles`, after the mouse's part, `coop_follow_orbit_yaw()` added to the free camera's final yaw and its kept yaw (+0x120), and `coop_follow_orbit_pitch()` to its final pitch and its filtered pitch (+0x108), within its limits (+0xf8, +0xfc) | follow mode (`coop_follow.c`, `docs/coop/follow-mode.md`): the follower's camera kept at the leader's yaw and pitch |
 | `runtime/input.c` | in `poll_merged`, the left stick and every button but Plus and Minus out while `coop_follow_stands_by()` | follow mode: the follower stands by while the leader rides a mount (`coop_follow.c`) |
 | `runtime/input.c` | `input_pad_focus_only()`, which reads `pad_focus_gate`'s mode | follow mode waits while the pad moves only the game in focus |
 | `runtime/input.c` | in `script_apply_to`, the world clock through `coop_test_script_us` | a test (`TOTK_COOP_TEST_SCRIPT_SYNC=1`, `coop_sess.c`): both games' timed script lines start at one moment, so a pair's two scripts run in step; without it the world clock as it is |

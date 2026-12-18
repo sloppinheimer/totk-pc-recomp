@@ -605,6 +605,7 @@ static void orbit_angles(Cpu *c) {
         orbit.object = 0;
     }
     { float coop_follow_orbit_yaw(void), fy = coop_follow_orbit_yaw(); if (fy) guest_float_store(yaw_at, wrap_degrees(guest_float(yaw_at) + fy)), guest_float_store(object + 0x120, wrap_degrees(guest_float(object + 0x120) + fy)); }   // (co-op follow mode: this camera kept at the leader's yaw, coop_follow.c)
+    { float coop_follow_orbit_pitch(float, float, float), lo = fmaxf(-89.9f, guest_float(object + 0xf8)), hi = fminf(89.9f, guest_float(object + 0xfc)), fp = isfinite(lo) && isfinite(hi) && lo < hi ? coop_follow_orbit_pitch(guest_float(pitch_at), lo, hi) : 0; if (fp) guest_float_store(pitch_at, guest_float(pitch_at) + fp), guest_float_store(object + 0x108, wrap_degrees(guest_float(pitch_at) - orbit_pitch_offset(object))); }   // (and at its pitch, as the mouse's part keeps it)
     uint32_t bits;
     memcpy(&bits, (const void *)(uintptr_t)pitch_at, sizeof bits);
     c->v[ml->orbit_reg] = bits;   // displaced ldr s12, [sp, #0x44] (1.2.1 ldr s13, [sp, #0x3c])

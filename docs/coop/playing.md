@@ -90,8 +90,8 @@ Double-click `Play co-op (two pads).vbs` in the repo folder (or run `tools\coop\
   in any window, switches to moving only the game whose window has the focus, and back.
 - **One gamepad, kept together**: `tools\coop\play_two.ps1 -Follow`. With one gamepad alone the two Links drift apart
   within seconds (each camera stands at its own angle, so one push walks each Link its own way). With `-Follow` game 2
-  keeps with game 1: its camera is turned to game 1's yaw every frame, and its Link is put on game 1's when it drifts
-  0.25 m off. Each window hides the other player's stand-in while it stands on its own Link. F9 (the pad to one game)
+  keeps with game 1: its camera is turned to game 1's yaw every frame, and its Link walks 1.5 m to game 1's right and
+  is put back there when it drifts 1 m off. Both Links show in both windows. F9 (the pad to one game)
   pauses it, so game 2 can be walked alone; pressed again, game 2 is brought back to game 1. How it works and what is
   measured: [follow-mode.md](follow-mode.md).
 - **Two gamepads**: run `tools\coop\play_two.ps1 -TwoPads`. Window 1 reads the first connected gamepad, window 2 the

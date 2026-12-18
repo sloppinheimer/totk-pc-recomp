@@ -123,8 +123,23 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   Links stood 0.68 m apart, two capsules' width (follow-ready1: game A's Link, standing with no input, moved at each of
   B's puts onto it; the small puts' check called them misses, rightly, and backed off). The 20 ms puts before the
   check hid it (follow-on4).
-- Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
-  `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
+- **The pitch** (the tester, 2026-12-18: game 2's camera looked nearly straight down while game 1's looked level).
+  The follower's free camera is tilted towards the leader's pitch too, by half the difference a frame, at most 90
+  degrees a second, within the camera's own limits (`coop_follow_orbit_pitch`, the same hook as the yaw). Both
+  pitches are read from the camera query, as the yaw is. Which way the free camera's pitch tilts that reading is not
+  read from the game: the follower learns it from its own camera (four moves in step or four against, four to one),
+  logs it once, and tilts nothing before. Not yet played.
+- **Side by side** (the tester, 2026-12-17: see both Links, the second a bit off to the side). The follower's Link
+  stands 1.5 m to the leader's right: the right as the leader's camera looks (from its eye to the leader's Link), picked
+  at each put and kept in the world until the next, so turning the camera moves neither Link. It is put back there once
+  1 m off (level) or 3 m up or down, 0.3 m above the higher of the two Links' heights, since the spot's ground is not
+  read. A long put still goes onto the leader's own place; after it, and after puts beside it that did not stay (a wall,
+  a ledge), and after two puts in a row for the height alone (the spot off a ledge: a put into the air reads as
+  taken), the side is off and the follower stands on the leader as before, until the leader has walked 3 m on. The
+  first put after a camera turn moves the follower to the new right, up to 3 m across. Not yet played.
+- Each game hides the other player's stand-in only while it stands within 0.4 m of its own Link (`coop_players.c`
+  `standin_eaten_hide`): with the side off the two Links are one place, and the stand-in would show a second Link in
+  the first. Beside each other, both Links and their names are shown.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
 
 ## Two open items read (2026-11-28; Ghidra and the hit runs' records, no runs)
@@ -366,8 +381,10 @@ drawn while its stand-in is hidden (since 2026-12-01; `coop_players.c` `players_
 
 This replaces the hit pauses, the 10 s net and the long put after a reaction described above: they are out of the code.
 While it follows, the follower's Link takes no contact and no blast (`coop_follow_shields`; `coop_contact.c`
-`contacts_filter`, `blasts_filter`) and its pad has no ZL (`input.c`), so no lock-on and no raised shield. The leader's
-Link is the one hit. Nothing of this acts while it waits (a menu, a load, an event, F9) or with follow mode off.
+`contacts_filter`, `blasts_filter`). The leader's Link is the one hit. Its pad had no ZL either until 2026-12-18; now it
+keeps ZL (the tester: "follow mode doesn't copy ZL presses"), so it shields, strafes and locks on, and while ZL is held
+and 0.3 s after, the follow turns neither its camera's yaw nor its pitch (`coop_follow.c`, `ZL_HOLD_NS`). Not yet
+played. Nothing of this acts while it waits (a menu, a load, an event, F9) or with follow mode off.
 
 `follow_test.ps1 -Hit` is judged by `tools/coop/follow_together.py`: how far apart the Links and cameras were. The old
 `follow_check.py --hit` judged the pauses and passed follow-hit-new6, where the Links stood over 1 m apart for 48 % of
