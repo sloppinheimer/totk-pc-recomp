@@ -1858,10 +1858,14 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 //   so a dropped end never leaves a copy holding its reaction, its frame moved, until the next start. Counted in the
 // "ragdoll reaction" lines.
 #define RAG_RETRY 30
-#define RAG_DEAD_NEAR 30   // (frames: a carried start this close before the death was heard is the death's, en_rag_hook)
-typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
+// - A start told while the owner's death has begun (its death component's word valid and in a phase, as coop_enemy_hit.c
+//   reads it for ENM_DEATH) is marked as its death's (dead). The owner's death begins before it tells its death reaction:
+//   build/v143play's logs, an Enemy_Moriblin_Senior "dying (its death began in this game)" then its 'FullDynamic_', an
+//   Enemy_Bokoblin_Junior's then its '追撃' [seen]. The name alone does not tell a death's: 'FullDynamic_' and '追撃' are
+//   also told by enemies that live on after them [seen, the same logs].
+typedef struct { Enid id; uint32_t seq; uint8_t start, dead, pad[2]; int32_t frame; char action[40]; } MRagXl;   // (dead: told while its owner's death had begun)
 static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; uint8_t rose; } rag_own[EN_MAP_N];   // (the owner's: its record's last name and frame)
-static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint32_t named_fno; uint8_t held, yield, dead_told, dying_seen; char action[40]; } rag_copy[EN_MAP_N];   // (the copy's: the name this carry gave its record; named_fno: the frame of its last carried start; dead_told: a start carried with its death or within RAG_DEAD_NEAR frames before it was stated, en_rag_hook)
+static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint32_t dead_crc; uint8_t held, yield, dying_seen; char action[40]; } rag_copy[EN_MAP_N];   // (the copy's: the name this carry gave its record; dead_crc: the name's CRC of the reaction its owner told as its death's, this death's, 0 none: en_rag_hook; dying_seen: this death heard, so its end, a recovery, is seen)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
 static const char rag_none[] = "no action";
@@ -1935,13 +1939,16 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         q.start = q.action[0] != 0;
         coop_rd(rec + 0x24, &q.frame, 4);
     }
+    uint64_t dc = coop_rd_ptr(coop_actor_comps(actor) + 0x1c8);   // (the death component, coop_enemy_hit.c dc_of)
+    uint32_t dw = 0;
+    q.dead = q.start && dc > 0x10000 && coop_rd(dc + 0x20, &dw, 4) && (dw & 1) && (dw & 0xe);
     q.id = en_tab[i].id, q.seq = ++rag_own[cell].seq;
     coop_lock_wait(&en_lock);   // (an actor's update thread: the outbox is the co-op tick's)
     en_send_all(ENM_RAGXL, &q, sizeof q);
     plat_mutex_unlock(&en_lock);
     atomic_fetch_add(&n_rag_sent, 1);
     char nm[48];
-    rag_line(q.start ? "(run here) tells its reaction" : "(run here) tells its reaction's end", coop_actor_name(actor, nm, sizeof nm), actor, q.start ? q.action : rag_none);
+    rag_line(q.dead ? "(run here) tells its death's reaction" : q.start ? "(run here) tells its reaction" : "(run here) tells its reaction's end", coop_actor_name(actor, nm, sizeof nm), actor, q.start ? q.action : rag_none);
 }
 static int rag_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread) 1: it was one
     if (m->type != ENM_RAGXL) return 0;
@@ -2069,8 +2076,10 @@ int en_liftxl_hook(Cpu *c, int name) {
 // +0x34 and +0x38, its records at +0x48), its actor at +0x70 (main+0x254d10 reads +0x70's +0x228, the actor's component
 // table) [read]. The part returns nothing. 1: refused, a copy's.
 // A copy whose owner's actor is gone, its own death ending here (coop_enemy_hit.c "A copy ends as its owner did": a
-// copy of no entry until the death removes it), names the slot itself again, unless its owner carried a reaction
-// with the death or just before it was stated (copy_rag, RAG_DEAD_NEAR). A drowned enemy's last reaction is named in its owner's last frame, after its
+// copy of no entry until the death removes it), names the slot itself again, unless its owner told a reaction as this
+// death's (MRagXl.dead, copy_rag's dead_crc). Reactions told before its death began (a blow just before it drowned)
+// are not its death's and do not keep the refusal (Codex's review of 3e764a87: a 30-frame window had taken them as
+// the death's). A drowned enemy's last reaction is named in its owner's last frame, after its
 // Death_Disappear: its ragdoll state went 0 -> 3 and Vo_Die came from the naming (main+0x2890c0) 8 ms after, the
 // actor gone that frame, so no pre-calc of its owner read the record again (rag_send) and its copy never heard it.
 // The tester's follow play of 2026-12-18 (Enemy_Bokoblin_Guard_Middle pad908, 70054.42) and the one before it
@@ -2084,7 +2093,7 @@ int en_rag_hook(Cpu *c) {
     if (m->end_hold && atomic_load_explicit(&m->en, memory_order_relaxed) < 0) {
         int cell = en_cell(m);
         uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);
-        if (!(rag_copy[cell].actor == actor && rag_copy[cell].gen == agen && rag_copy[cell].dead_told)) {
+        if (!(rag_copy[cell].actor == actor && rag_copy[cell].gen == agen && rag_copy[cell].dead_crc)) {
             static _Atomic uint32_t n_rag_end_own;
             uint32_t k = atomic_fetch_add_explicit(&n_rag_end_own, 1, memory_order_relaxed);
             if (k < 5 || !((k + 1) % 2000)) { char nm[48]; rt_log("coop: en: fx: ragdoll reaction: the copy %s %llx, its owner's actor gone: its own naming of the slot let through as its death ends (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1); }
@@ -2251,12 +2260,12 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
         rag_copy[cell].actor = actor, rag_copy[cell].gen = agen, rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
     } else if (rag_copy[cell].rec < 0 && fno - rag_copy[cell].tried >= RAG_RETRY)   // (its users' slots not there yet when first looked)
         rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
-    // (a start carried just before this game heard the death is the death's own reaction too: the owner names it in
-    // the frame its death begins and tells it at its next pre-calc, its DEATH going on its own way; en_rag_hook)
-    if (!rag_copy[cell].dying_seen && atomic_load_explicit(&en_map[cell].dying, memory_order_relaxed)) {
-        rag_copy[cell].dying_seen = 1;
-        if (rag_copy[cell].named_fno && fno - rag_copy[cell].named_fno <= RAG_DEAD_NEAR) rag_copy[cell].dead_told = 1;
-    }
+    // (its death's reaction is kept for this death only: a death heard and then undone, a holder or reserve child woken
+    // for its next use (coop_enemy_hit.c, ENM_DEATH_END with woke), forgets it. A death's reaction may come before its
+    // DEATH, which goes its own way, so only an end of a death heard here clears it, not "not dying"; en_rag_hook)
+    int dying = atomic_load_explicit(&en_map[cell].dying, memory_order_relaxed);
+    if (dying) rag_copy[cell].dying_seen = 1;
+    else if (rag_copy[cell].dying_seen) rag_copy[cell].dying_seen = 0, rag_copy[cell].dead_crc = 0;
     int r = rag_copy[cell].rec;
     for (;;) {   // (what its owner told, in the order told)
         int best = -1;
@@ -2280,8 +2289,7 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
             memcpy(rag_copy[cell].action, q.action, sizeof q.action);   // (kept: the users are given this name)
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)rag_copy[cell].action, 0, (uint64_t)(uint32_t)r);
             rag_copy[cell].named = want, rag_copy[cell].frame = 0, rag_copy[cell].held = 1, rag_copy[cell].yield = 0;
-            rag_copy[cell].named_fno = fno ? fno : 1;
-            if (atomic_load_explicit(&en_map[cell].dying, memory_order_relaxed)) rag_copy[cell].dead_told = 1;   // (its death's reaction came from its owner: en_rag_hook)
+            if (q.dead) rag_copy[cell].dead_crc = want ? want : 1;   // (its death's reaction came from its owner: en_rag_hook)
             atomic_fetch_add(&n_rag_named, 1);
             rag_line("(copy) given its owner's reaction", coop_actor_name(actor, nm, sizeof nm), actor, q.action);
         } else if (rag_copy[cell].held) {

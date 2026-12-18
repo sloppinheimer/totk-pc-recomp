@@ -53,7 +53,7 @@ enum {
 #define ENM_FLUXSHOT 119
 // ENM_RAGXL (120), reliable: a change of an enemy's XLink RagdollReaction slot (a reaction's start by its name, or its
 // end), from its owner to the copies' games, which name their copy's slot so its triggers fire (coop_enemy_fx.c "A
-// copy's RagdollReaction slot").
+// copy's RagdollReaction slot"). A start told while the owner's death has begun is marked as its death's.
 #define ENM_RAGXL 120
 // ENM_DYNBODY (121), retired: was a death's dynamic pieces, owner to copies; the copy now draws its owner's pose
 // instead (coop_enemy_pose.c dynb_own). The number stays reserved.
