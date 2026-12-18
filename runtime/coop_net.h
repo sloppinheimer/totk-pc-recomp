@@ -18,7 +18,8 @@ extern "C" {
                               // which of the others' pose keys it holds, the deltas told against those;
                               // 56: the fused materials' names whole (COOP_FUSE_NAME), an object with what is fused
                               // to it and its lives, eight objects to a packet; 60: bundles of arrows sent as made
-                              // objects, and the Link's Ultrahand beam, ENM_BEAM)
+                              // objects, and the Link's Ultrahand beam, ENM_BEAM; 63: a SPAWN, a
+                              // GONE and their answer name their sender's run, SpawnPacket.inc)
 // The packet header (COOP_PKT_HEADER bytes): "TKCO", COOP_NET_VERSION, kind, the sender's id, the addressee (0 all).
 // The relay (coop_relay.c, server/coop_relay.py) reads it and the kinds below; server/coop_relay.py keeps its own copy.
 enum { COOP_PKT_HELLO = 1, COOP_PKT_WELCOME = 2, COOP_PKT_STATE = 3, COOP_PKT_LEAVE = 4, COOP_PKT_BYE = 5, COOP_PKT_WORLD = 6,
