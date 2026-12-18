@@ -2332,7 +2332,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
         }
         o->flags = coop_actor_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (its copy taken apart by accident is made again: arrow_copies)
         if (props[e].made && props[e].drop) o->flags |= COOP_OBJ_DROP;
-        else if (props[e].made && !props[e].loot && put_item(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !strstr(o->name, "Arrow")) o->flags |= COOP_OBJ_STAYS;
+        else if (props[e].made && !props[e].loot && put_item(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !shot_arrow(o->name)) o->flags |= COOP_OBJ_STAYS;
         // The paraglider: sent in its Link's frame, so the other games hold it over the proxy as they show it (sent as
         // a world place it would trail the proxy, as a nocked arrow did).
         float lp[3], lr[9];

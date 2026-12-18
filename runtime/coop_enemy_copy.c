@@ -2190,7 +2190,7 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // and a link is resolved in the parallel update only to an actor joined by such edges or with no job of its own
 // (facts/engine.md 2.2). So the edge is asked again (main+0x5b811c(the actor system, parent, child), in the order it was
 // read) once the copy head sleeps again: by the put back below at once, else at this body's next pass, before any wake;
-// an add the queue refuses (main+0x5b811c gives 0 when full) is asked again each pass, five times at most. The state is
+// an add the queue refuses (main+0x5b811c gives 0 when full) is asked again each pass while the pair holds. The state is
 // the pair's: a cell that holds another body or head starts it afresh and gives nothing back to the new pair. The game's
 // own carry back also puts the head to sleep from its body's calc with the edge only queued (main+0x1b11c84).
 typedef struct {
@@ -2219,12 +2219,13 @@ static void stal_head_dep_back(Cpu *c, StalDep *d) {   // (the edges not queued 
     if (!sys || !gone) return;
     if ((gone & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->body, d->head, 0) & 1)) left |= 1;
     if ((gone & 2) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->head, d->body, 0) & 1)) left |= 2;
-    d->gone = left && ++d->back_tries < 5 ? left : 0;
-    if (!d->gone) d->back_tries = 0;
+    d->gone = left;   // (asked again at every pass while the pair is the same, never given up: Codex's review of 2026-12-18)
+    if (left) d->back_tries++;
+    else d->back_tries = 0;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: stal head: the copy head %llx asleep again: its update dependency on its body %llx asked back (%s): %s", (unsigned long long)d->head, (unsigned long long)d->body,
-               gone == 3 ? "both ways" : gone & 1 ? "body on head" : "head on body", !left ? "queued" : d->gone ? "refused, asked again at the next pass" : "refused five times, given up");
+               gone == 3 ? "both ways" : gone & 1 ? "body on head" : "head on body", !left ? "queued" : "refused, asked again at the next pass");
 }
 static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     const char *const *kind = (m->show_mat & 0x80) ? mat_kind(name) : NULL;
@@ -4635,7 +4636,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     // NoCalcSkipUtility (the return main+0x429490) and slot 51 its PostSensorUtility (main+0x19508ec), where no brain, action
     // or Utility graph runs. A Lynel, Hinox, Talus or Gleeok has them and read as run for ever: skipped by its owner's LOD, out of
     // its camera's view past 50 m, it stood still and was offered to nobody (history/PLAN.md D117). Run, one is marked by its Utility)
-    if (!(off == 0x50b404 && (c->x[30] == MOD_MAIN_BASE + 0x429490 || c->x[30] == MOD_MAIN_BASE + 0x19508ec)))
+    int skip_util = off == 0x50b404 && (c->x[30] == MOD_MAIN_BASE + 0x429490 || c->x[30] == MOD_MAIN_BASE + 0x19508ec);
+    if (!skip_util)
         atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (tl_ev_actor && tl_ev_actor == actor && (off == 0x42e0c8 || off == 0x2beb80 || off == 0x50b404) && ev_c90(actor) && c->x[0] == coop_rd_ptr(ev_c90(actor) + 0x48))
         return 0;   // (inside its own event controller's run, that controller only: "A copy in a story event")
@@ -4662,7 +4664,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) ||
         (!atomic_load_explicit(&m->warm, memory_order_relaxed) && (warm_fallback(m)))) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
-        atomic_store_explicit(&m->ai_frame, coop_sess_frame_no(), memory_order_relaxed);   // (its AI runs: "A vanish left entered")
+        if (!skip_util) atomic_store_explicit(&m->ai_frame, coop_sess_frame_no(), memory_order_relaxed);   // (its AI runs: "A vanish left entered"; not the two graphs of a skipped calc, as run_frame, Codex's review of 2026-12-18)
         return 0;
     }
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) atomic_fetch_add_explicit(&m->warm_turned, 1, memory_order_relaxed);

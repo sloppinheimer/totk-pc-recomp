@@ -262,9 +262,14 @@ void coop_beam_standins_tick(Cpu *c) {
     static uint64_t inc_of[COOP_MAX_PLAYERS + 1];
     static int64_t newest[COOP_MAX_PLAYERS + 1];
     static MBeam last[COOP_MAX_PLAYERS + 1];
+    // (when the report drawn was taken, by this PC's counter: it ends 0.3 s after, whatever arrives later. An older or a
+    // repeated packet refreshed the slot's age while the report drawn stayed the old one, so an ended beam could be
+    // drawn again: Codex's review of 2026-12-18)
+    static uint64_t taken_ns[COOP_MAX_PLAYERS + 1];
+    uint64_t now_ns = plat_now_ns();
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         uint64_t inc = coop_ctr_incarnation(id);
-        if (inc != inc_of[id]) inc_of[id] = inc, newest[id] = 0, memset(&last[id], 0, sizeof last[id]);
+        if (inc != inc_of[id]) inc_of[id] = inc, newest[id] = 0, taken_ns[id] = 0, memset(&last[id], 0, sizeof last[id]);
         int si = coop_players_standin_of(id);
         if (si < 0 || si >= COOP_MAX_PLAYERS || coop_player_unshown(id)) continue;   // (its owner in another map or a cutscene: nothing drawn)
         uint64_t age = 0;
@@ -275,8 +280,8 @@ void coop_beam_standins_tick(Cpu *c) {
             if (k < 5) rt_log("coop: beam: player %d's beam refused: its length, state or numbers are out of range", id);
             continue;
         }
-        if (m.ns >= newest[id]) newest[id] = m.ns, last[id] = m;   // (an older one than taken: the newer one stands)
-        if (!last[id].state) continue;
+        if (m.ns > newest[id]) newest[id] = m.ns, last[id] = m, taken_ns[id] = now_ns;   // (an older or the same one: the newer one stands, its time unchanged)
+        if (!last[id].state || now_ns - taken_ns[id] > 300000000ull) continue;
         want[si] = 1, got[si] = last[id], actor[si] = coop_players_standin_live(si);
     }
     int any = 0;

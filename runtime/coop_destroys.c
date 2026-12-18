@@ -695,9 +695,13 @@ void coop_players_placed_delete(uint64_t a, uint32_t reason) {   // (any thread:
     uint32_t no = coop_actor_id(a);
     plat_mutex_lock(&dnote_lk);
     for (int i = 0; i < DNOTE_N; i++)
-        if (dnote[i].used && dnote[i].a == a && dnote[i].no == no) {   // (the first answered one decides: a second ask after an
-            if (reason) dnote[i].unload |= !dnote[i].del0;              // accepted delete is refused, facts/engine.md 4.1)
-            else dnote[i].del0 |= !dnote[i].unload;
+        if (dnote[i].used && dnote[i].a == a && dnote[i].no == no) {
+            // (any unload's ask makes it no break. The hook runs before the game answers, and a destroy's ask can be
+            // refused while a lane of its lock is held (facts/engine.md 4.1); counting the first ask, a refused destroy
+            // and then an accepted unload told the others a break of a thing that only unloaded here (Codex's review of
+            // 2026-12-18). Missing a break this way is the lesser fault: a wrong one is applied in every other game)
+            if (reason) dnote[i].unload = 1;
+            else dnote[i].del0 = 1;
         }
     plat_mutex_unlock(&dnote_lk);
 }

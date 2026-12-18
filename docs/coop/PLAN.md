@@ -115,7 +115,8 @@ runs; much of it was only built and read.
   what they hold is still missing (what draws it is not found). Check: hold something in one window, watch the other.
 - 9, skeleton camp copies vanishing and coming back after a head came off: a head's link back to its body re-keyed
   the body, so the other game was told the skeletons were gone; fixed. Still open: a skeleton riding a skeleton horse
-  drawn 4 m off its horse in the other game.
+  drawn 4 m off its horse in the other game; and a body taken over by this game while its head is off keeps the copy's
+  dropped update dependency (Codex's review of the merge: the give-back runs for copies only).
 - 10, drops missing: arrow bundles are sent now (the "Arrow" rule caught them), and a copy no longer takes another
   drop's note. The pipe was the game deleting it itself.
 - 11, weather: a false alarm of the audit; fixed there.
