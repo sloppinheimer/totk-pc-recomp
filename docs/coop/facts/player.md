@@ -482,7 +482,8 @@ in the Link's frame), and back on its back after.
 - Carried (coop_standin_beam.c, 2026-12-18, built, not run): the owner reads the hand and end from the pool's first
   and last points after its draw, in its Link's frame, with the seven floats; the other games make the three effects at
   the stand-in with handles of their own, by the steps above.
-- **The held object's green glow** [open]: what turns it on is still not found; it is not on the object. Ruled out or read so far
+- **The held object's green glow** [open]: what turns it on is still not found; none of the object's words measured
+  turns it on. Ruled out or read so far
   [read 2026-12-18, Ghidra and the lifted C, unless marked]:
   - **The UltraHandVoxel renderer draws glue, not the held object** [inferred]. It is made by main+0xb75d08 (vtable
     main+0x36ba240) and set up by main+0xb907b0, and kept at `[[[main+0x395dc78]]+0x128]+0xb08` (the same graphics
@@ -513,7 +514,7 @@ in the Link's frame), and back on its back after.
     (floats, 1.0 by default) and the flag words +0xac (dirty bits) and +0xb4. Whether the glow is one of its fields
     was not found: main+0x1b2220c (the Fuse attachment's, by its +0x320 and +0x428 [inferred]) and main+0x2e27b0 set
     +0xb4 bit 16; who reads it was not followed.
-  - **Not the object's flags, not UltraHand_Grab** [measured 2026-12-18, tools/coop/glow_test.ps1 with
+  - **Not the object's flag words, not UltraHand_Grab** [measured 2026-12-18, tools/coop/glow_test.ps1 with
     runtime/coop_glow_test.c, the bench's fan scene; build/glow-test, its pictures every 0.5 s]. The fan's words in the
     holder's game (flag words checked every co-op tick): at rest SPR +0x20 0x2, +0x150 0x80, comps+0xb0 +0x90 0x8000;
     while the hand aims at it (from 22.8 s) SPR +0x20 0x4002 / 0xc002 and +0x90 0x8002 / 0x8004, alternating within
@@ -531,7 +532,7 @@ in the Link's frame), and back on its back after.
       logged ended five times, then not alive): the fan glowed green on to the release [seen]. The fan also glows
       green from the aim on, before the grab makes that effect, and the unheld fans glow orange with none. Not the
       glow.
-  - **Component 80 (comps+0x280) +0xa0 marks the aim and the hold, and does not draw the glow either** [measured
+  - **Component 80 (comps+0x280) +0xa0 marks the aim and the hold; set alone on the copy it draws nothing** [measured
     2026-12-18, second run, build/glow-test-2; its block of 0x120 bytes for every fan four times a second]. In the
     holder's game the fan's +0xa0 is 0x10049 at rest, 0x10059 from the aim (bit 4, when the green starts), 0x10079 in
     the grab's frame and 0x10069 while held (bit 5), 0x10049 again at the release; the two fans lit orange keep
@@ -539,10 +540,19 @@ in the Link's frame), and back on its back after.
     Set there by hand (0x20 from 1.5 s into the hold, 0x10 too from 4.5 s, with the SPR bits and request 3 from 10.5
     s), the words stayed as set and the copy, in view while carried, showed no glow in any picture [seen]. The code
     that sets these bits was not found in the lifted C by its store (an OR of 0x10 or 0x20 stored at +0xa0, plain or
-    exclusive): it may write the word whole.
-  - **What is left** [inferred]: a renderer that the Ultrahand ability feeds each frame with the actors to outline,
-    green for the one aimed at or held, orange for attach targets: nothing measured on the object (SPR, comps+0xb0,
-    component 80) differs for the orange fans, and the holder's words copied onto the other game's copy draw nothing.
+    exclusive, nor a clear of 0x10 or 0x30): it may write the word whole. Not tried: setting component 80's dirty
+    bits (+0xac, which main+0x9e72d0 sets with each field it changes) with it, so the game may not have applied the
+    poke.
+  - **The outline is the local player's Ultrahand mode** [seen, second run, the holder's pictures]: with Ultrahand
+    out and nothing aimed at (21.5 s) all three fans glow orange; the one aimed at turns green (23.5 s) and stays
+    green while held; with Ultrahand put away after the release (39 s) none glows. In the other game, whose Link has
+    no ability out, nothing is outlined at all.
+  - **What is left** [inferred]: a renderer that outlines every object Ultrahand can take while this game's Link has
+    it out, the focused one (aimed at or held) green, the rest orange; nothing measured on the object (SPR,
+    comps+0xb0, component 80) differs for the orange fans. A per-ability focus link (main+0x1d55414 keeps the
+    focused actor at +0xb8 of its holder and plays UltraHand_FocusOn / FocusOff through main+0x2057384; called from
+    main+0x2416138) may be what picks the green one. Showing the other player's held object green would then mean
+    outlining one object in a game whose Link has no Ultrahand out, which the mode may not allow.
     Next step [proposed]: a frame dump (TOTK_DUMP) of the holder's game at a held frame and at one before the aim,
     to find the pass that draws the outline and from it the list it reads. A parameter table of outline, focus-outline and
     scrolling-highlight colours ("OutlineColor", "FocusOutlineColor", "ScrollHighlightColor", "FinalModelColor"; its
