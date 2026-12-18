@@ -1258,6 +1258,13 @@ The entries are in section 4. Facts about them (**read**; **measured** where sai
 - A dying enemy's weapon is released by its Die action's node, not by the death tick.
 - A drop or throw by an enemy happens at main+0x1b738e4 or main+0x1b73be4. **measured** 2026-11-17 (a Bokoblin's sword
   noted at main+0x1b738e4).
+- The drop request does not always release the thing. A Yiga rider (Enemy_Assassin_Junior_Rider) puts its bow away on
+  its vehicle (slot 3, visible byte 0); the bow goes to sleep and stays where it was put away while the rider moves. When
+  the rider fell 35 m off its vehicle and died, its death made the drop request on slot 3, yet the slot still listed the
+  bow after it, the bow never woke or moved (30 m up, at the vehicle's place), and it went away with the rider at the
+  death's end, about 40 frames later. **measured** 2026-12-18 in both games of the enemy tour
+  (build/survey-2026-12-18/Assassin_Rider, the census's "sl" and "rm" lines). Whether the game without co-op does the
+  same, and why the request leaves a put-away bow (the request's handling in the equipment user's calc), is **open**.
 - The pick-up search is the perception module EnemyCommonSearchmemoryequipmentModule; the pick itself is
   main+0x1d71dfc (callers include a node-class function at main+0x238fe98); main+0x4f3834 is also reached by item
   creation, so it is no clean "pick-up" point. **read** (research enemy/gaps/R16)

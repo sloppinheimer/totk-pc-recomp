@@ -40,8 +40,8 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               reason: its name never sent, no object of it seen, ...); one made as an object but not sent within 5 s
               while a Link was within 100 m of it (one the other game showed within those 5 s was sent); one sent in 3
               snapshots or more with no copy of it in the other game while it was sent or 10 s after (not while that
-              game's Link was over 200 m off). A reserved drop whose item went while it slept ("unreleased") was never in
-              the world: counted and printed, not judged, as is a reserved one ("resv") still waiting at the record's end. Counted
+              game's Link was over 200 m off). A reserved drop whose item went while it slept, or a let-go weapon that went
+              away still in its enemy's slot, unmoved ("unreleased"), was never in the world: counted and printed, not judged, as is a reserved one ("resv") still waiting at the record's end. Counted
               at once. Only drops whose dropper is an Enemy_, a horse or an animal (synced_dropper); the others (a
               tree's, a pot's) are counted and printed. An older record without "loot" is judged by counts from the two
               logs beside the records (totk.log): each name asked for by a drop against the objects of that name the
@@ -368,7 +368,10 @@ def loot_drops(A, B, add, logs):
         # ("unreleased": a reserved drop, made asleep, whose item went while it slept: never in the world, so no loss;
         # coop_enemy_loot.c "Reserved drops". A Kokko reserves its egg when it loads, the tester's play of 2026-12-18)
         ends = {e['n'] for _, e in evs if e['ev'] in ('made', 'lost', 'unreleased')}
-        unreleased = sum(1 for _, e in evs if e['ev'] == 'unreleased')
+        # (and a let-go weapon that went away still in its enemy's slot, unmoved, where the drop request left it: a Yiga
+        # rider's bow put away on its vehicle, the enemy tour of 2026-12-18; coop_enemy_loot.c "A let-go never released")
+        unreleased = sum(1 for _, e in evs if e['ev'] == 'unreleased' and not e.get('letgo'))
+        unreleased_lg = [e for _, e in evs if e['ev'] == 'unreleased' and e.get('letgo')]
         asleep = 0   # (reserved notes with no end: their item may sleep as long as its dropper is there)
         held = {e['id'] for _, e in evs if e['ev'] == 'held'}   # (made drops an enemy held again: their numbers)
         others = 0
@@ -433,6 +436,9 @@ def loot_drops(A, B, add, logs):
             _loot_notes.append(f"player {xid}: {asleep} reserved drop(s) still waiting at the record's end, their item asleep or never bound (not judged)")
         if unreleased:
             _loot_notes.append(f"player {xid}: {unreleased} reserved drop(s) whose item went before it was released (never in the world, not judged)")
+        for e in unreleased_lg:
+            _loot_notes.append(f"player {xid}'s {e['by']} let go of {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f}, which went "
+                               f"away still in its slot ({e.get('why', '?')}): never in the world, not judged")
 
 
 ASK_RE = re.compile(r"coop: en: loot: (?:a dying enemy's drop|(\S+)'s drop) asks for (\S+?)[: ]")
