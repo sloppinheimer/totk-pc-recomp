@@ -4751,6 +4751,52 @@ static void four_writes(uint64_t actor, EnCell *m) {
 // Pebblits alone wait for the ground to wake (a Gibdo's sleep asks it for its slope fit, its body dynamic); an Evermean's WasteTime and an Octorok's utility make a body static
 // too (the graphs), and their waking asks for no ground.
 static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 - 1 : 2; }   // (its own type from before it was made static here; a static one dynamic: above)
+// A Pebblit asleep in the air (the enemy tour of 2026-12-18, Golem_Little: Enemy_Golem_Little 80c0251601b45b3a slept
+// on with a Link 1.2 m from it in A, which had taken it over, and in B, which had claimed it at its load: in both its
+// body static, its controller in state 1 with contact 0, check.py's "asleep"). The guards above do not reach it: the
+// take-over and the claim give its body back dynamic before the warp of its first own frame, so that warp is made
+// [read: both logs, "tracked bodies teleported ... its first own frame", and B's "warp skipped: its main body is
+// static ... frame 1", slot 0 SleepForward_A]. Then, by the facts above [inferred from the order, not watched frame by
+// frame]: its step lands the dynamic body (state 0), the warp clears the contact after that step with the state left
+// at 0, the next frame its Sleep makes the body static on that state, and the result pass takes the state to 1, the
+// contact never looked for again. A Link within its 10 m in that one frame wakes it (B's take-over at 3984: GetUp at
+// frame 1, the Links 1.1 m off); the Links were 13 m off at the claim and at A's take-over.
+// So, whatever put it there: an owned Pebblit in a Sleep clip whose body is static, its state 1 and its contact 0 for
+// PB_FRAMES is given its body back dynamic, as its Sleep's Leave would. In the air's state its Sleep does not make it
+// static again; it lands, its state goes to the ground's with a contact, its Sleep makes it static on it, and its sleep
+// graph looks for a target again. Not more often than every PB_AGAIN frames. Pebblits alone: an Evermean's and an
+// Octorok's static bodies do not wait for the ground to wake, and a Pebblit's InterruptFall (static too) is not a Sleep clip.
+#define PB_FRAMES 10
+#define PB_AGAIN 60
+static void pebblit_air_sleep(Cpu *c, uint64_t actor, EnCell *m) {
+    char nm[48];
+    if (!en_pebblit(coop_actor_name(actor, nm, sizeof nm))) return;
+    uint32_t gr[3], f = coop_sess_frame_no();
+    char cmd[EN_SLOT_N][40];
+    float clk[EN_SLOT_N];
+    if (m->pb_kick && f - m->pb_kick == 30) {   // (half a second after: whether it landed, for the run that checks this; whatever its body)
+        int ok = en_act_ground_read(actor, gr), sl = en_read_anim(actor, cmd, clk) && !strncmp(cmd[0], "Sleep", 5);
+        static _Atomic int said_w;
+        if (atomic_fetch_add(&said_w, 1) < 40)
+            rt_log("coop: en: sleep: %s %llx 30 frames after its body was given back dynamic: %s, state %d, contact %d, body type %d", nm, (unsigned long long)actor,
+                   sl ? "asleep" : "awake or another clip", ok ? (int)gr[0] : -1, ok ? (int)gr[1] : -1, ok ? (int)gr[2] : -1);
+    }
+    if (!en_act_ground_read(actor, gr) || gr[2] != 0 || gr[0] != 1 || gr[1] != 0) { m->pb_since = 0; return; }
+    if (!en_read_anim(actor, cmd, clk) || strncmp(cmd[0], "Sleep", 5)) { m->pb_since = 0; return; }
+    if (!m->pb_since) { m->pb_since = f ? f : 1; return; }
+    if (f - m->pb_since < PB_FRAMES || (m->pb_kick && f - m->pb_kick < PB_AGAIN)) return;
+    uint64_t body = coop_main_body(actor);
+    if (!body) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    __uint128_t v[8];
+    memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_MOTION_TYPE, body, 2, 0, 0);
+    memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: sleep: %s %llx asleep in the air %u frames (body static, state 1, contact 0, slot 0 %s): its body given back dynamic to land", nm, (unsigned long long)actor, f - m->pb_since, cmd[0]);
+    m->pb_kick = f ? f : 1, m->pb_since = 0;
+}
 // ---- The old owner's ease (cause D; history/PLAN.md "The take-over resumes the owner's step") ---------------------------------
 // A copy shows its owner of about 80 ms before (its lag). So when another game takes an enemy over, this game, which
 // ran it, goes from its own place to the stream's, its new owner's of 80 ms before: back by 80 ms of motion, and held
@@ -6094,6 +6140,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED) pebblit_air_sleep(c, actor, m);   // ("A Pebblit asleep in the air")
+    else m->pb_since = 0;
     if (st == EM_OWNED) m->eq_seen = 0xff;   // (what it holds is this game's own doing: no start's difference as a copy later)
     if (st == EM_OWNED) { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_fx_owned_late(c, actor, m); memcpy(c->v, v, sizeof v); }   // (its old owner's last emits: coop_enemy_fx.c)
     if (st == EM_OWNED) { en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
@@ -8269,6 +8317,7 @@ void en_copy_cell_fresh(EnCell *m) {
     atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0;
     m->born_frame = coop_sess_frame_no();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
+    m->pb_since = m->pb_kick = 0;
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
     atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
     for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
