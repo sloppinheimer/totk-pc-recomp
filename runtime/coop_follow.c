@@ -184,6 +184,11 @@ float coop_follow_orbit_yaw(void) {
 // probed again. (A first build learned it from the hook's final pitch and the query moving together; Codex's review of
 // 2026-12-18: two threads' samples a frame apart could vote the wrong way, and a camera standing still never learned.)
 #define PITCH_RATE_DEG_S 90.0f
+// Off since the tester's play of 2026-12-18 (02:4x, game 2's follow.jsonl): the probe kept a sense that turned game 2's
+// camera away from game 1's, at the rate cap down to its -89 degree limit while game 1's stayed near -10, where its
+// yaw reads none and the yaw follow stopped too ("the camera randomly going crazy"); a sense dropped was soon probed
+// and kept wrong again. Until the pitch is read in one convention in both games, it is not followed.
+#define PITCH_FOLLOW 0
 #define ZL_HOLD_NS 300000000ull   // the camera left to this game's own lock-on while ZL is held and this long after
 #define PROBE_NS 400000000ull     // a probe's length
 #define PROBE_MIN_DEG 5.0f        // no probe for an error under this
@@ -804,7 +809,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // The pitch: the leader's camera's rise against this one's, in the free camera's sense once learned
             {
                 float mp = (st->cam_have & 1) ? pitch_of(st->cam_dirz) : -1000, lp = (L.cam_have & 1) ? pitch_of(L.cam_dirz) : -1000;
-                if (!zl && mp > -999 && lp > -999) {
+                if (PITCH_FOLLOW && !zl && mp > -999 && lp > -999) {
                     float perr = lp - mp;
                     int sense = pitch_probe(perr, now);
                     if (fabsf(perr) > pitch_worst) pitch_worst = fabsf(perr);

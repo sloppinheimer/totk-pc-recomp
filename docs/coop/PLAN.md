@@ -95,6 +95,13 @@ runs; much of it was only built and read.
     escape) that turns its hit and lock-on bodies off, and never gets it back.
 5. Seen in the pictures of item 4, not reported: in follow mode game 2's camera looked nearly straight down while
    game 1's looked level. The follow keeps the two cameras' yaw only, not their pitch.
+15. "I bombed an armored bokoblin and its armor didn't break" (2026-12-18, follow play, about 02:4x). The armored
+    Bokoblin (Enemy_Bokoblin_Armor_Junior 9cb671fa69b66dda) was game 2's. In game 2 its armor piece
+    (Armor_Bokoblin_Junior) broke and dropped its Obj_ArmorSpike_A, which game 1 got as a copy; nothing in the co-op
+    code carries the armor's break to the copy, so game 1's copy most likely kept its armor on. Not read further.
+16. "The follow mode camera is randomly going crazy" (2026-12-18). Game 2's follow.jsonl: the pitch follow turned its
+    camera away from game 1's, down to -89 degrees at the 90 degree/s cap while game 1's stayed near -10, and there
+    the yaw read none, so the yaw follow stopped too. The pitch follow is off (`PITCH_FOLLOW` 0); item 5 is open again.
 
 ### Where each item stands (2026-12-18: all merged into main and built; none played yet)
 
@@ -106,7 +113,8 @@ runs; much of it was only built and read.
 - 3, flickering bones: not looked at.
 - 4, skull seen in one game only: a woken copy head now asks its body's update dependency dropped, as its own AI
   does. Check: knock a skull off in the game that doesn't run the skeleton; the other window shows it.
-- 5, follow camera pitch: kept at the leader's, its sense found by a probe. Check: game 2's view tilts with game 1's.
+- 5, follow camera pitch: kept at the leader's, its sense found by a probe. Played 2026-12-18: the probe kept wrong
+  senses and threw game 2's camera to the ground (item 16); turned off. Needs the pitch read in one convention.
 - 6, arrow trails: the copy's flight object was read one pointer short, so no trail start ever ran; fixed. Whether
   the trail now draws is the play's question; if not, the "made but not drawn" problem is next (`coop: arrow trail:`
   lines in the log say which case). Played 2026-12-18 (marks 1-3 at 02:41:23): still no trail in either window. Every

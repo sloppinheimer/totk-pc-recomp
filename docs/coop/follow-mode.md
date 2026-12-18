@@ -129,7 +129,11 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   pitches are read from the camera query, as the yaw is. Which way the free camera's pitch tilts that reading is not
   read from the game: the follower probes it (0.4 s one way, kept if the difference shrank, else the other way),
   logs the sense found, and probes again if the difference then stays over 45 degrees for 1.5 s. Neither the yaw nor
-  the pitch is turned while ZL is held, read at the camera hook's own call as well as on the tick. Not yet played.
+  the pitch is turned while ZL is held, read at the camera hook's own call as well as on the tick.
+  **Off since the first play (2026-12-18, `PITCH_FOLLOW` 0 in `coop_follow.c`)**: the probe kept a sense that turned
+  game 2's camera away from game 1's, down to its -89 degree limit at 90 degrees a second while game 1's stayed near
+  -10; there the yaw reads none, so the yaw follow stopped too. The pitch has to be read in one convention in both
+  games (the hook's own orbit pitch sent, say) before it is followed again.
 - **Side by side** (the tester, 2026-12-17: see both Links, the second a bit off to the side). The follower's Link
   stands 1.5 m to the leader's right: the right as the leader's camera looks (from its eye to the leader's Link), picked
   at each put and kept in the world until the next, so turning the camera moves neither Link. It is put back there once

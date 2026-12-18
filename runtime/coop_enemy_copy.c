@@ -2217,8 +2217,11 @@ static void stal_head_dep_back(Cpu *c, StalDep *d) {   // (the edges not queued 
     uint8_t gone = d->gone, left = 0;
     d->dropped = 0, d->probe = 0;
     if (!sys || !gone) return;
-    if ((gone & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->body, d->head, 0) & 1)) left |= 1;
-    if ((gone & 2) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->head, d->body, 0) & 1)) left |= 2;
+    // (main+0x5b811c gives 0 also when the edge is there already with nothing queued, and when either actor is being
+    // deleted [read, its code]: an edge main+0x5b8330 finds is taken as given back, so a refusal is retried only while
+    // the edge is missing; Codex's review of 2026-12-18)
+    if ((gone & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->body, d->head, 0) & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, d->body, d->head, 0) & 1)) left |= 1;
+    if ((gone & 2) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->head, d->body, 0) & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, d->head, d->body, 0) & 1)) left |= 2;
     d->gone = left;   // (asked again at every pass while the pair is the same, never given up: Codex's review of 2026-12-18)
     if (left) d->back_tries++;
     else d->back_tries = 0;
