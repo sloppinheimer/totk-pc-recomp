@@ -366,16 +366,20 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_objects.c objs
 // one authority over its keyed weak points (README rule 7):
 // - No drop of a copy's own. While another game runs the enemy, each whole keyed weak point of it here has its death
 //   component's no-drops bit (D+0x2c bit 0, facts/enemies.md 9.3) set, before any hit can start its death (the drop
-//   is reserved at its death's stage A); the bit is cleared again if this game takes the enemy over while the rock is
-//   whole. Only a bit this file set is cleared. The owner's rock alone drops, and the object mirror carries its ore.
+//   is reserved at its death's stage A); it stays through the enemy's death there (the rocks die after it), and is
+//   cleared again only if this game takes the enemy over, or the enemy goes unsynced, while the rock is whole, and at
+//   a session's end (en_rel_idle). Only a bit this file set is cleared. The owner's rock alone drops, and the object
+//   mirror carries its ore.
 // - A copy's break is a claim. A keyed weak point seen whole and later, the same actor, with life 0 or its death
 //   started, is held 30 frames (its enemy's own death takes its rocks in every game: at the Frox's death both games'
 //   rocks dropped in one frame), and then, its enemy still whole: in the owner's game the break is added to the
 //   enemy's broken set; in a copy's game a claim {enemy, key} goes to the owner (en_send, reliable and in order), sent
-//   again every second, ten times at most, until the owner's set holds the key.
+//   again every second, ten times at most, until the owner's set holds the key. A claim says whether the claimant's
+//   rock dropped (its no-drops bit clear at its death: it was the owner's then, and the enemy changed hands in the
+//   hold), so the owner's rock then breaks with no drop of its own.
 // - The owner takes a claim (from a game whose Link is within 60 m of the enemy here) by taking its own rock's life,
-//   drops on: its own watch then sees the death and adds it to the set. A claim for a key already in the set has the
-//   set sent again.
+//   its drop on unless the claimant's dropped, and adds the key to the set at once. A claim for a key already in the
+//   set has the set sent again; one for a rock in its own hold here is left to that hold.
 // - The broken set. Per enemy (its Enid) this game keeps the keys broken; the owner sends its set to every game
 //   (en_send_all) when it grows and every 2 s, so a game that loads late or comes back from a warp catches up. A set is
 //   taken only from the enemy's owner (m->from is its entry's owner) and only grows (an enemy's next life is another
@@ -387,14 +391,18 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_objects.c objs
 // and is left out. Counted.
 // - Not read (inferred): that the no-drops bit does nothing else to a Talus's ore or Gohma's weak point (both are keyed
 //   weak points here too), and that a rock's death goes through its life reaching 0.
+// - Known limits (Codex's review of this, 2026-12-18): a claim is a word, as a copy's hit (ENM_HIT) is: the owner checks
+//   the claimant's nearness, not a blow on its rock; a sender is known by the incarnation its messages carry, as for
+//   every enemy message; and a copy's break whose enemy this game takes over in the hold has dropped nothing anywhere
+//   (its ore lost, the break kept).
 #define WPK_HOLD 30
 #define WPK_KEYS 8      // keys of one enemy's set (a Frox has five rocks)
 #define WPK_SETS 64
 #define WPK_IN 32
-typedef struct { Enid id; uint8_t claim, n, pad[2]; uint32_t key[WPK_KEYS]; } MWpk;   // (claim 1: a copy's game to the owner, n 1; 0: the owner's broken set)
-static struct { uint32_t key, frame; uint64_t pa; uint32_t pb; char name[48]; } wpk_pend[16];
+typedef struct { Enid id; uint8_t claim, n, pad[2]; uint32_t key[WPK_KEYS]; } MWpk;   // (claim 1: a copy's game to the owner, n 1, its rock broken with no drop; 2: the same, its rock dropped there (it was the owner's when it broke); 0: the owner's broken set)
+static struct { uint32_t key, frame; uint64_t pa; uint32_t pb; uint8_t dropped; char name[48]; } wpk_pend[16];   // (dropped: its no-drops bit was clear when its death was seen)
 static struct { Enid id; uint32_t key[WPK_KEYS], seen, sent; uint8_t n, used, grew; } wpk_set[WPK_SETS];   // (phase 0, under en_lock)
-static struct { Enid id; uint32_t key, sent; uint8_t used, tries; char name[48]; } wpk_claim[16];           // (phase 0, under en_lock)
+static struct { Enid id; uint32_t key, sent; uint8_t used, tries, dropped; char name[48]; } wpk_claim[16];           // (phase 0, under en_lock)
 static struct { MWpk q; uint64_t from; int from_id; } wpk_in[WPK_IN];   // (the net thread's, under wpb_lk)
 static int wpk_in_n;
 static _Atomic uint32_t n_wpk_told, n_wpk_with_enemy, n_wpk_claimed, n_wpk_claim_lost, n_wpk_claim_taken, n_wpk_claim_far, n_wpk_claim_none,
@@ -435,7 +443,7 @@ static void wpk_add(int s, uint32_t key) {
 int en_wpk_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_WPK) return 0;
     const MWpk *q = (const MWpk *)m->d;
-    int ok = m->len == (int)sizeof *q && q->claim <= 1 && q->n >= 1 && q->n <= WPK_KEYS && (!q->claim || q->n == 1);
+    int ok = m->len == (int)sizeof *q && q->claim <= 2 && q->n >= 1 && q->n <= WPK_KEYS && (!q->claim || q->n == 1);
     for (int k = 0; ok && k < q->n; k++) ok = q->key[k] != 0;
     if (!ok) { atomic_fetch_add(&n_wpk_bad, 1); return 1; }
     plat_mutex_lock(&wpb_lk);
@@ -507,13 +515,20 @@ static void wpk_take_in(uint64_t me) {   // (the messages since the last pass)
             if (nm_ <= 20 || !(nm_ % 50)) rt_log("coop: en: weak point: player %d's claim on %s (key %08x): no whole one here now (%u so far)", in[j].from_id, b->name, key, nm_);
             continue;
         }
+        // (its drop: this game's, unless the claimant's rock dropped already, claim 2. The no-drops bit is put right
+        // before the life is taken, both read first; the break goes into the set at once, its watch told it is done)
         uint64_t D = coop_rd_ptr(coop_actor_comps(c) + 0x1c8);
         uint16_t sw = 0;
-        if (atomic_load(&r->wpnd) && D && coop_rd(D + 0x2c, &sw, 2) && (sw & 1)) sw &= (uint16_t)~1u, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 0);   // (set while a copy's: taken over since)
-        coop_set_life(c, 0);   // (drops on: this game's watch sees its death and adds it to the set)
+        if (!D || !coop_rd(D + 0x2c, &sw, 2)) continue;   // (unreadable now: the claim comes again)
+        int drop = q->claim != 2;
+        if (drop && (sw & 1) && atomic_load(&r->wpnd)) sw &= (uint16_t)~1u, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 0);   // (set while a copy's: taken over since)
+        if (!drop && !(sw & 1)) sw |= 1, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 1);
+        atomic_store(&r->wpst, 2);
+        coop_set_life(c, 0);
+        wpk_add(wpk_set_of(q->id, 1), key);
         uint32_t na = atomic_fetch_add(&n_wpk_claim_taken, 1) + 1;
         char nm[48];
-        if (na <= 40 || !(na % 50)) rt_log("coop: en: weak point: player %d broke %s's %s (key %08x) there: broken here, its owner's, with its drop (%u so far)", in[j].from_id, b->name, coop_actor_name(c, nm, sizeof nm), key, na);
+        if (na <= 40 || !(na % 50)) rt_log("coop: en: weak point: player %d broke %s's %s (key %08x) there: broken here, its owner's, %s (%u so far)", in[j].from_id, b->name, coop_actor_name(c, nm, sizeof nm), key, drop ? "with its drop" : "its drop made there", na);
     }
 }
 static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_phase0, every 10 frames)
@@ -526,7 +541,9 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
         Enid pid = {r->pa, r->pb, 0};
         En *b = en_find(pid);
         // (owned: this game runs its enemy; other: a known other game does. Neither, as an unsynced enemy's: each game's own)
-        int owned = b && b->owner == me, other = b && !owned && b->life == EN_LIVE && en_peer_id(b->owner) > 0;
+        // (the bit stays through the enemy's death there: its rocks die after it; it is cleared only when this game runs
+        // the enemy or nobody does)
+        int owned = b && b->owner == me, other = b && !owned && b->owner && b->life != EN_UNSYNCED, own_again = owned || (b && b->life == EN_UNSYNCED);
         int live = coop_actor_live(c), life = coop_life_of(c), dying = wpk_dying(c);
         uint32_t key = atomic_load_explicit(&r->key, memory_order_relaxed);
         if (b && live && life > 0 && !dying) {   // (whole: the no-drops bit by who runs its enemy, and a stated break taken)
@@ -536,7 +553,7 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
             if (D && coop_rd(D + 0x2c, &sw, 2)) {
                 int nd = other || broken;
                 if (nd && !(sw & 1)) sw |= 1, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 1), atomic_fetch_add(&n_wpk_nodrop, 1);
-                else if (!nd && (sw & 1) && atomic_load(&r->wpnd)) sw &= (uint16_t)~1u, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 0);
+                else if (!nd && own_again && (sw & 1) && atomic_load(&r->wpnd)) sw &= (uint16_t)~1u, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), atomic_store(&r->wpnd, 0);
                 if (broken && (sw & 1)) {   // (broken by its owner's word: no drop of its own, its death not told back)
                     atomic_store(&r->wpst, 2);
                     coop_set_life(c, 0);
@@ -555,7 +572,10 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
         for (int k = 0; k < 16 && f < 0; k++) if (!wpk_pend[k].key) f = k;
         if (f < 0) continue;   // (no room: asked again at the next pass, its state still 1)
         atomic_store(&r->wpst, 2);
-        wpk_pend[f].key = key, wpk_pend[f].frame = frame ? frame : 1, wpk_pend[f].pa = r->pa, wpk_pend[f].pb = r->pb;
+        uint64_t D = coop_rd_ptr(coop_actor_comps(c) + 0x1c8);
+        uint16_t sw = 1;
+        if (D) coop_rd(D + 0x2c, &sw, 2);
+        wpk_pend[f].key = key, wpk_pend[f].frame = frame ? frame : 1, wpk_pend[f].pa = r->pa, wpk_pend[f].pb = r->pb, wpk_pend[f].dropped = !(sw & 1);
         coop_actor_name(c, wpk_pend[f].name, sizeof wpk_pend[f].name);
     }
     for (int k = 0; k < 16; k++) {   // (the held breaks: the owner's set, or a claim)
@@ -578,7 +598,7 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
             int f = -1;
             for (int j = 0; j < 16 && f < 0; j++) if (!wpk_claim[j].used) f = j;
             if (f < 0) continue;   // (no room: kept, asked again at the next pass)
-            wpk_claim[f].id = pid, wpk_claim[f].key = key, wpk_claim[f].sent = frame - 60, wpk_claim[f].tries = 0, wpk_claim[f].used = 1;
+            wpk_claim[f].id = pid, wpk_claim[f].key = key, wpk_claim[f].sent = frame - 60, wpk_claim[f].tries = 0, wpk_claim[f].used = 1, wpk_claim[f].dropped = wpk_pend[k].dropped;
             snprintf(wpk_claim[f].name, sizeof wpk_claim[f].name, "%s", wpk_pend[k].name);
             uint32_t nc = atomic_fetch_add(&n_wpk_claimed, 1) + 1;
             if (nc <= 40 || !(nc % 50)) rt_log("coop: en: weak point: %s's %s (key %08x) broke here, on another game's enemy: its owner is asked (%u so far)", b->name, wpk_pend[k].name, key, nc);
@@ -603,7 +623,7 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
         }
         MWpk q;
         memset(&q, 0, sizeof q);
-        q.id = wpk_claim[j].id, q.claim = 1, q.n = 1, q.key[0] = wpk_claim[j].key;
+        q.id = wpk_claim[j].id, q.claim = wpk_claim[j].dropped ? 2 : 1, q.n = 1, q.key[0] = wpk_claim[j].key;
         en_send(en_peer_id(b->owner), ENM_WPK, &q, sizeof q);
         wpk_claim[j].sent = frame, wpk_claim[j].tries++;
     }
@@ -622,6 +642,32 @@ static void wpk_watch(uint32_t frame) {   // (phase 0, under en_lock: en_rel_pha
                atomic_load(&n_wpk_set_in), atomic_load(&n_wpk_set_refused), atomic_load(&n_wpk_broken), atomic_load(&n_wpk_nodrop), atomic_load(&n_wpk_with_enemy), atomic_load(&n_wpk_bad),
                atomic_load(&n_wpk_inbox_full), atomic_load(&n_wpk_full), WPK_KEYS);
     }
+}
+// A session's end (coop_enemy.c deactivate, the net tick, under en_lock): its enemies' identities start again (life_no
+// 1), so a set kept would break the rocks of the next session's enemy of the same identity, and a copy's rock kept its
+// no-drops bit with nobody to drop for it. The tables are let go of here; the bits are given back at the next phase 0
+// (en_rel_idle), on the game's own thread, as they were set.
+static _Atomic int wpk_release;
+void en_rel_session_end(void) {
+    memset(wpk_pend, 0, sizeof wpk_pend), memset(wpk_claim, 0, sizeof wpk_claim), memset(wpk_set, 0, sizeof wpk_set);
+    plat_mutex_lock(&wpb_lk);
+    wpk_in_n = 0;
+    plat_mutex_unlock(&wpb_lk);
+    atomic_store(&wpk_release, 1);
+}
+void en_rel_idle(void) {
+    if (!atomic_exchange(&wpk_release, 0)) return;
+    int n = 0;
+    for (int i = 0; i < REL_N; i++) {
+        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
+        if (!atomic_load(&rel[i].wpnd)) continue;
+        atomic_store(&rel[i].wpnd, 0);
+        if (!rel_live(&rel[i], c) || coop_life_of(c) <= 0 || wpk_dying(c)) continue;   // (gone or dying: its drop is decided)
+        uint64_t D = coop_rd_ptr(coop_actor_comps(c) + 0x1c8);
+        uint16_t sw = 0;
+        if (D && coop_rd(D + 0x2c, &sw, 2) && (sw & 1)) sw &= (uint16_t)~1u, memcpy((void *)(uintptr_t)(D + 0x2c), &sw, 2), n++;
+    }
+    if (n) rt_log("coop: en: weak point: the session ended: %d keyed weak points of other games' enemies drop their own again", n);
 }
 // An Evermean's Real is the child of its Dummy, the tree that makes and wakes it (holder slot Real) [read: research
 // enemy/gaps R62 Evermean 3], and the Dummy is no enemy of the sync, so the relation, which walks enemies, did not key
