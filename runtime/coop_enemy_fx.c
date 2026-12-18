@@ -837,9 +837,10 @@ static _Atomic uint32_t n_as_gone_back, n_as_again, n_as_replay;
 // the wrap's carry was dropped. So a word is used only by a step back, a held one or a carried wrap under the name it
 // was told for (asbw_find against the slot's name, or the record's +0x20 where the slot left it), and two words of two
 // commands stay two. Oldest first; each ages out ASB_WIN frames after it was taken (counted, "no step back of its own");
-// a full list drops its oldest the same way. (rel: the word that armed a carried slot's release, for its line)
+// a full list drops its oldest the same way. (rel: the word that armed a carried slot's release, for its line;
+// renamed_crc: the CRC of the name "played again unseen" named again at renamed_at, whose word is taken in)
 #define ASBW_N 4
-static struct { uint8_t n; struct { int32_t fr, was; uint32_t crc, at; } e[ASBW_N], rel; } asbw[EN_MAP_N][4];
+static struct { uint8_t n; struct { int32_t fr, was; uint32_t crc, at; } e[ASBW_N], rel; uint32_t renamed_crc; } asbw[EN_MAP_N][4];
 static int asbw_find(int cell, int k, uint32_t crc) {   // (the oldest word under that name's CRC, -1 none)
     for (int i = 0; i < asbw[cell][k].n; i++) if (asbw[cell][k].e[i].crc == crc) return i;
     return -1;
@@ -965,7 +966,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             uint32_t lc = ng[k] && asp[cell].last[k][0] ? name_crc(asp[cell].last[k]) : 0;
             for (int j = 0; j < ng[k]; j++) {
                 const AsbWord *w = &got[k][j];
-                if (lc && w->crc == lc && asp[cell].renamed_at[k] && fno - asp[cell].renamed_at[k] <= ASB_WIN) {
+                if (w->crc == asbw[cell][k].renamed_crc && asp[cell].renamed_at[k] && fno - asp[cell].renamed_at[k] <= ASB_WIN) {
                     // (its owner's word for a fall this game already gave as a new play, "played again unseen": taken in
                     // here, as a word after the copy's own step back, and not given again. Only a word under the name
                     // played again: one fall, one word)
@@ -1057,17 +1058,24 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 // command's last frame". Given alone this pre-calc, the new name at the next, as the tail below. The
                 // word used is the oldest under the CRC either user's record holds, +0x20)
                 int32_t lu = asp[cell].lastu[k] + asp[cell].carry[k];   // (the frame given last, carried or not)
-                int wi = -1;
-                for (int w = 0; w < 2 && wi < 0; w++) {
+                uint32_t rc[2] = {0, 0};
+                int nrc = 0;
+                for (int w = 0; w < 2; w++) {
                     uint64_t rec = xl_rec(w ? eu : su, r);
-                    uint32_t rc = 0;
-                    if (rec && coop_rd(rec + 0x20, &rc, 4)) wi = asbw_find(cell, k, rc);
+                    if (rec && coop_rd(rec + 0x20, &rc[nrc], 4)) nrc++;
                 }
-                int32_t tf = wi >= 0 ? asbw[cell][k].e[wi].fr : -1, tw = wi >= 0 ? asbw[cell][k].e[wi].was : -1;
-                uint8_t yield = 0;
                 // (a wrap of its own carried within ASB_WIN before: the word's was is matched against the frame it wrapped from)
                 int32_t lw = asp[cell].carry[k] && fno - asp[cell].carry_at[k] <= ASB_WIN ? asp[cell].carry_was[k] : lu;
-                if (wi >= 0 && tf >= 0 && tf < lu && abs(lw - tw) <= 2 && xl_frame_ok(actor, xl, r, lu, &yield, "AS")) {
+                // (the first word, in the order told, under a CRC a record holds and from about the frame last given:
+                // an older word of the same name from further back does not hide it; the commit review)
+                int wi = -1;
+                int32_t tf = -1, tw = -1;
+                for (int i = 0; i < asbw[cell][k].n && wi < 0; i++) {
+                    int32_t f = asbw[cell][k].e[i].fr, wv = asbw[cell][k].e[i].was;
+                    if (((nrc > 0 && asbw[cell][k].e[i].crc == rc[0]) || (nrc > 1 && asbw[cell][k].e[i].crc == rc[1])) && f >= 0 && f < lu && abs(lw - wv) <= 2) wi = i, tf = f, tw = wv;
+                }
+                uint8_t yield = 0;
+                if (wi >= 0 && xl_frame_ok(actor, xl, r, lu, &yield, "AS")) {
                     asb_say(actor, k, "under the name the slot left, given its frame alone", asp[cell].last[k], tf, tw, lu, (int32_t)u, eu, su, r);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)tf, (uint64_t)(uint32_t)r, 0);
                     asbw_use(cell, k, wi, &tf, &tw), asp[cell].pend[k] = 0;
@@ -1169,7 +1177,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                     rt_log("coop: en: fx: the copy %s %llx: its slot %d played %s again from its start (frame %u, the last given %d): its users' record ended and named again (%u so far)",
                            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nt, (unsigned)u, (int)asp[cell].lastu[k], q + 1);
                 }
-                asp[cell].renamed_at[k] = fno ? fno : 1;   // (a word for this fall within ASB_WIN is taken in: asb_take's use above)
+                asp[cell].renamed_at[k] = fno ? fno : 1, asbw[cell][k].renamed_crc = name_crc(nt);   // (a word for this fall, under this name, within ASB_WIN is taken in: asb_take's use above)
                 back = 0, renamed = 1;
                 asp[cell].carry[k] = 0, asp[cell].rel[k] = 0;   // (named: its frame is the slot's own again)
             }
@@ -2505,12 +2513,14 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     return 1;
 }
 static void asb_take(EnCell *m, AsbWord w[4][ASB_Q], uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell)
-    int c = en_cell(m);
+    int c = en_cell(m), any = 0;
+    uint32_t hs[4];
+    for (int k = 0; k < 4; k++) n[k] = 0, hs[k] = atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), any |= hs[k] != atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
+    if (!any) return;   // (the enemy table is read only when words wait, as before the words were kept apart)
     int16_t ei = atomic_load(&m->en);
     int ok = ei >= 0 && ei < EN_N && en_tab[ei].used;
     for (int k = 0; k < 4; k++) {
-        n[k] = 0;
-        uint32_t h = atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), t = atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
+        uint32_t h = hs[k], t = atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
         for (; t != h; t++) {
             const AsbWord e = { asb_q[c][k][t % ASB_Q].fr, asb_q[c][k][t % ASB_Q].was, asb_q[c][k][t % ASB_Q].crc };
             if (!ok || en_tab[ei].id.a != asb_q[c][k][t % ASB_Q].ida || en_tab[ei].id.b != asb_q[c][k][t % ASB_Q].idb) { atomic_fetch_add(&n_asb_other, 1); continue; }
