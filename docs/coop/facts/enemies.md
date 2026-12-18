@@ -1428,9 +1428,23 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
   an SLink user property name, beside IsConfusePresentation. **read** (the bslnk's name pool). An owner's
   Vo_Damage_Chemical_Down came from the users' property pass (main+0x3921f8) at an electric shock and its copy, in the
   same command, made none; that Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own
-  AI ran. **measured** (the same tour, Zombie_Boss 6621.97, Zombie 6281.18 and 6286.155). That this key's property
-  trigger stands on IsChemicalDown is **inferred** (the user's property table not parsed). Both are stated to copies
-  since (coop_enemy_copy.c ak_keys, bk_keys).
+  AI ran. **measured** (the same tour, Zombie_Boss 6621.97, Zombie 6281.18 and 6286.155). The three SLink users with
+  that property (366a8ce2, 46b97ad0, 883987a9) give it one trigger, IsChemicalDown == 1, which calls
+  Vo_Damage_Chemical_Down (a switch on the Act slot, not under InterruptFrozen). **read** (the users' property tables,
+  2026-12-18). Both are stated to copies since (coop_enemy_copy.c ak_keys, bk_keys).
+- A Like Like's WaitLoop (SLink) depends on no property and no blackboard value. In all six Like Like SLink users
+  (10083a8a, 6d05a6e6, 71950cf5, 720bf8d3 Fire, d48edb93, d598a43e), WaitLoop is a Random2 container of three assets
+  (WaitLoop_00_00 weight 1, _00_01 and _00_02 weight 0.6). It is called only by AS[0] action triggers: from frame 0 in
+  Wait and BattleWait, both one-shot, and in WaitAfterShotLoop, not one-shot. Each user has a single property,
+  IsConfusePresentation, whose only call is Confusion. **read** (the users' slot, trigger, call and property tables,
+  2026-12-18). In the enemy tour of 2026-12-18 (Keese place, Like Like pc02d48aa2ef3f4e7) the copy's and the owner's
+  WaitLoops ran for the same range of times: 3.1 to 7.1 s on A and 4.0 to 8.5 s on B, about 4 to 5 s on most. In each of
+  A's four spells that reached EatSearchStart (10568.60, 10591.78, 10607.36, 10622.10), a WaitLoop was still running
+  then and ran on for 0.13 to 4.65 s. The spell from 10602.96 (copy 4.45 s, owner
+  8.46 s) sits inside that spread. **measured** (check.jsonl, each start paired with its end by ev). That the length
+  is the random asset pick (or the sound's own run) and not a stop is **inferred**: no trigger in the data can end it
+  at a clip change. One-shot triggers are not stopped when their action is left: **inferred** from xlink2's trigger
+  flags, not read in the game's code. Nothing was changed for it.
 
 ### 12.6 Other state
 
