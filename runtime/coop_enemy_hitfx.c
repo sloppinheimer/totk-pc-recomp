@@ -65,9 +65,9 @@
 #define HIT_TYPE 0xfd30db51u       // "Hit"
 #define REQ_SZ 0x148
 
-// kind 0 a Link struck the enemy, 1 the enemy struck a Link; skey and idx: the record of the enemy's Shooter whose projectile
-// struck (kind 1), skey 0 none
-typedef struct { Enid id; uint8_t kind, pad[3]; uint32_t skey; int32_t idx; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;
+// kind 0 a Link struck the enemy, 1 the enemy struck a Link; shot 1 (kind 1): by a projectile, or by what is fused to a weapon
+// (enemy_of_blow), path the projectile's record, its key 0 when none was found
+typedef struct { Enid id; uint8_t kind, shot, pad[2]; EnShotPath path; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;
 
 static uint64_t user_of(uint64_t a) {
     uint64_t k = coop_actor_comps(a), u = k ? coop_rd_ptr(k + 0x80) : 0;
@@ -174,27 +174,49 @@ static int replayed(uint64_t e, uint64_t tgt) {
     atomic_store(&rep_t[h].enemy, 0);   // (one for one: a second blow's is made)
     return 1;
 }
-// A shot's two posts in this game, its own calc's and the replay, are matched by the projectile's record (its key and index,
-// the same in every game), not by the enemy alone as a body's blow is: of a Lynel's volley this game's own calc may post
-// one arrow's and not the others', and those others' replays are to be made. One for one, for one stand-in; own: 1 this game's
-// own calc posted it, 0 the replay.
+// A shot's two posts in this game, its own calc's and the replay, are matched by the projectile's record (its whole path: two
+// weapons' Shooters may have the same key and index), not by the enemy alone as a body's blow is: of a Lynel's volley this
+// game's own calc may post one arrow's and not the others', and those others' replays are to be made. One for one, for one
+// stand-in; own: 1 this game's own calc posted it, 0 the replay. A shot whose record was not found (key 0) is matched with
+// any of that enemy's on that stand-in, its own record's being looked for first: a record may be found in one game and gone
+// in the other, and one for one it hides at most one other hit.
 #define SHOT_HN 64
 static PlatMutex shot_hlk = PLAT_MUTEX_INIT;
-static struct { uint64_t enemy, tgt, ns; uint32_t key; int32_t idx; int own; } shot_h[SHOT_HN];
+static struct { uint64_t enemy, tgt, ns; EnShotPath path; int own, spent; } shot_h[SHOT_HN];   // (spent: 1 matched, 2 by one not found, so that its own may still come)
 static uint32_t shot_hw;
-static void shot_note(uint64_t e, uint64_t tgt, uint32_t key, int32_t idx, int own, uint64_t now) {
+static int path_same(const EnShotPath *a, const EnShotPath *b) {
+    return a->key == b->key && a->idx == b->idx && a->via == b->via && a->sub == b->sub && a->pkey == b->pkey && a->pidx == b->pidx;
+}
+// (another game's path, README rule 7: a slot the enemy can have, indexes a Shooter can have, and nothing where none is stated)
+static int path_ok(const EnShotPath *p) {
+    if (p->sub > 1 || p->via == 0x80 || (p->via & 0x7f) > EN_EQ_N || p->idx < 0 || p->idx >= 64 || p->pidx < 0 || p->pidx >= 64) return 0;
+    if (!p->key && (p->idx || p->via || p->sub)) return 0;
+    return p->sub ? p->pkey != 0 : !p->pkey && !p->pidx;
+}
+static void shot_note(uint64_t e, uint64_t tgt, const EnShotPath *p, int own, uint64_t now) {
     plat_mutex_lock(&shot_hlk);
     uint32_t i = shot_hw++ % SHOT_HN;
-    shot_h[i].enemy = e, shot_h[i].tgt = tgt, shot_h[i].ns = now, shot_h[i].key = key, shot_h[i].idx = idx, shot_h[i].own = own;
+    shot_h[i].enemy = e, shot_h[i].tgt = tgt, shot_h[i].ns = now, shot_h[i].path = *p, shot_h[i].own = own, shot_h[i].spent = 0;
     plat_mutex_unlock(&shot_hlk);
 }
-static int shot_met(uint64_t e, uint64_t tgt, uint32_t key, int32_t idx, int own, uint64_t now, uint64_t within) {   // 1: such a post was noted, now spent
-    int r = 0;
+static int shot_met(uint64_t e, uint64_t tgt, const EnShotPath *p, int own, uint64_t now, uint64_t within) {   // 1: such a post was noted, now spent
+    int same = -1, was = -1, none = -1, other = -1;
     plat_mutex_lock(&shot_hlk);
-    for (int i = 0; i < SHOT_HN && !r; i++)
-        if (shot_h[i].enemy == e && shot_h[i].tgt == tgt && shot_h[i].key == key && shot_h[i].idx == idx && shot_h[i].own == own && now - shot_h[i].ns < within) shot_h[i].enemy = 0, r = 1;
+    for (int i = 0; i < SHOT_HN; i++) {
+        if (shot_h[i].enemy != e || shot_h[i].tgt != tgt || shot_h[i].own != own || now - shot_h[i].ns >= within) continue;
+        int eq = path_same(&shot_h[i].path, p);
+        if (shot_h[i].spent) { if (eq && shot_h[i].spent == 2) was = i; }
+        else if (eq) same = i;
+        else if (!shot_h[i].path.key) none = i;
+        else other = i;
+    }
+    // (its own; else one not found; else, when its own was spent on one not found, another's, which that one is then taken to
+    // have been. One not found takes a found one's first: that can be moved so, and those not found are left to any)
+    int at = !p->key ? (other >= 0 ? other : same) : same >= 0 ? same : none >= 0 ? none : was >= 0 ? other : -1;
+    if (at >= 0) shot_h[at].spent = at == other ? 2 : 1;
+    if (at >= 0 && at != same && was >= 0) shot_h[was].spent = 1;
     plat_mutex_unlock(&shot_hlk);
-    return r;
+    return at >= 0;
 }
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
@@ -261,7 +283,7 @@ static int standin_src(uint64_t src) {   // (the source is another player's stan
     return 0;
 }
 // The request sent: an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it.
-static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me, uint32_t skey, int32_t idx) {   // (skey, idx: the projectile's record that struck, skey 0 none)
+static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me, const EnShotPath *shot) {   // (shot: the projectile's record when a shot struck, NULL when none did)
     // (this Link's blow on a copy here too: its owner's calc was to post the reaction for the blow sent whole, but in
     // survey-builder's camp runs on main 0c7186cb (build/perf-camp9, perf-camp10) game A, the owner, posted one for 1
     // of B's 18 blows on its enemies, and B sent none of them: 4 of 18 and 0 of 14 shown. The owner drops the replay
@@ -272,7 +294,7 @@ static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me, uint3
     uint32_t kb = 0;
     if (!coop_enemy_key(e, &ka, &kb)) return;
     m.id.a = ka, m.id.b = kb, m.kind = (uint8_t)kind;
-    m.skey = skey, m.idx = idx;
+    if (shot) m.shot = 1, m.path = *shot;
     float at[3] = {0, 0, 0}, p[3];
     coop_rd((kind == 0 ? e : me) + COOP_ACTOR_POS, at, 12);
     memcpy(p, req, 12);
@@ -318,7 +340,7 @@ static void pend_match(uint64_t victim) {   // (en_hitfx_strikers, this Link's s
         static int said;
         if (said++ < 40) rt_log("coop: en: hit fx: a Hit on %llx with no strike note yet taken as this Link's %.0f ms later, when its hit list named this Link (late %u, lost %u of %u held)",
                                 (unsigned long long)victim, (double)(now - pend[i].ns) / 1e6, n_late, n_lost, n_pend);
-        send_fx(victim, 0, req, me, 0, 0);
+        send_fx(victim, 0, req, me, NULL);
     }
     plat_mutex_unlock(&pend_lk);
 }
@@ -334,15 +356,15 @@ int en_hitfx_hook(Cpu *c) {
     uint64_t obj = 0, struck_link = !et && !es && !posting ? link_of_user(tgt) : 0;
     if (posting && !et && !es) es = post_en;
     if (struck_link && src) es = enemy_of_gear(src);
-    uint32_t skey = 0;
-    int32_t sidx = 0;
+    EnShotPath path = {0};
+    int shot = 0;
     if (struck_link && !es && (es = enemy_of_blow(struck_link, src, &obj))) {   // (a shot's, or what is fused to a weapon)
-        if (!obj || !coop_enemy_shot_rec(es, obj, &skey, &sidx)) skey = 0, sidx = 0;
+        shot = 1, coop_enemy_shot_path(es, obj, &path);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 60) {
             char en[48], on[48];
-            rt_log("coop: en: hit fx: a Hit on %s from source user %llx is %s %llx's, struck with %s (%s %08x/%d)", struck_link == me ? "this Link" : "a stand-in", (unsigned long long)src,
-                   coop_actor_name(es, en, sizeof en), (unsigned long long)es, obj ? coop_actor_name(obj, on, sizeof on) : "a thing gone", skey ? "its projectile" : "no projectile of its own", skey, sidx);
+            rt_log("coop: en: hit fx: a Hit on %s from source user %llx is %s %llx's, struck with %s (%s %08x/%d, shooter %u, parent %08x/%d)", struck_link == me ? "this Link" : "a stand-in", (unsigned long long)src,
+                   coop_actor_name(es, en, sizeof en), (unsigned long long)es, obj ? coop_actor_name(obj, on, sizeof on) : "a thing gone", path.key ? "its projectile" : "no record's projectile", path.key, path.idx, path.via, path.pkey, path.pidx);
         }
     }
     if (struck_link && !es) {   // (from something else, a world object: not sent; said, to read which)
@@ -394,7 +416,7 @@ int en_hitfx_hook(Cpu *c) {
     if (mine_src && et) e = et, kind = 0;
     else if (mu && tgt == mu && es) e = es, kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
-        if (!posting && es && !et && (skey ? shot_met(es, tgt, skey, sidx, 0, en_now(), REP_NS) : replayed(es, tgt))) {
+        if (!posting && es && !et && (shot ? shot_met(es, tgt, &path, 0, en_now(), REP_NS) : replayed(es, tgt))) {
             uint64_t q = atomic_fetch_add(&n_rep, 1) + 1;
             if (q <= 20 || !(q % 200)) rt_log("coop: en: hit fx: this game's own post of the enemy %llx's blow on a stand-in not made: that blow's replay was posted here already (%llu so far)", (unsigned long long)es, (unsigned long long)q);
             return 1;
@@ -403,7 +425,7 @@ int en_hitfx_hook(Cpu *c) {
             char k[40];
             snprintf(k, sizeof k, "%c%d:%08x", posting ? 'S' : 'T', et ? 0 : 1, sig_of(req));
             coop_check_reaction(et ? et : es, k);
-            if (!posting && skey) shot_note(es, tgt, skey, sidx, 1, en_now());
+            if (!posting && shot) shot_note(es, tgt, &path, 1, en_now());
             else if (!posting) {   // (this game's own post for a stand-in's blow or an enemy's on a stand-in: no replay of it too)
                 uint64_t x = et ? et : es;
                 uint32_t h = (uint32_t)(x >> 4) % OWN_N;
@@ -416,7 +438,7 @@ int en_hitfx_hook(Cpu *c) {
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
     // (an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it: see the head)
-    if (!posting) send_fx(e, kind, req, me, skey, sidx);
+    if (!posting) send_fx(e, kind, req, me, kind == 1 && shot ? &path : NULL);
     return 0;
 }
 
@@ -434,7 +456,7 @@ static int req_ok(const MHitFx *m) {
     uint16_t fl;
     float v[6];
     memcpy(&ty, m->req + 0x38, 4), memcpy(&fl, m->req + 0x3c, 2), memcpy(v, m->req + 0x0c, 24);
-    if (ty != HIT_TYPE || (fl & (uint16_t)~0x100u) != 0xc00 || m->kind > 1) return 0;
+    if (ty != HIT_TYPE || (fl & (uint16_t)~0x100u) != 0xc00 || m->kind > 1 || m->shot > m->kind || !path_ok(&m->path) || (m->path.key && !m->shot)) return 0;
     for (int j = 0; j < 6; j++) if (!isfinite(v[j]) || fabsf(v[j]) > (j < 3 ? 2.f : 1e5f)) return 0;
     for (int j = 0; j < 3; j++) if (!isfinite(m->rel[j]) || fabsf(m->rel[j]) >= 20.f) return 0;
     return 1;
@@ -449,7 +471,7 @@ int en_hitfx_msg(const CoopCtrMsg *msg, int from) {
         uint16_t fl;
         memcpy(&ty, b->req + 0x38, 4), memcpy(&fl, b->req + 0x3c, 2);
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: hit fx: player %d's request refused: type %08x flags %04x kind %u, or a vector not finite or out of range", from, ty, fl, b->kind);
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: hit fx: player %d's request refused: type %08x flags %04x kind %u, or a shot's record or a vector not finite or out of range", from, ty, fl, b->kind);
         atomic_fetch_add(&n_bad, 1);
         return 1;
     }
@@ -500,8 +522,8 @@ void en_hitfx_phase0(Cpu *c) {
         int ok = m->kind == 1 || (m->kind == 0 && ce);
         for (int j = 0; j < 3; j++) ok &= isfinite(m->rel[j]) && fabsf(m->rel[j]) < 20.f;
         if (!ok) { atomic_fetch_add(&n_none, 1); continue; }
-        int shot = m->kind == 1 && m->skey;
-        if (shot && shot_met(e, su, m->skey, m->idx, 1, en_now(), 300000000ull)) { atomic_fetch_add(&n_own, 1); continue; }
+        int shot = m->shot;
+        if (shot && shot_met(e, su, &m->path, 1, en_now(), 300000000ull)) { atomic_fetch_add(&n_own, 1); continue; }
         if (!shot && atomic_load(&own_t[m->kind][h].enemy) == e && en_now() - atomic_load(&own_t[m->kind][h].ns) < 300000000ull) { atomic_fetch_add(&n_own, 1); continue; }
         static _Alignas(16) uint8_t req[REQ_SZ];
         float at[3] = {0, 0, 0}, p[3];
@@ -511,17 +533,17 @@ void en_hitfx_phase0(Cpu *c) {
         memcpy(req, p, 12);
         uint64_t su_src = m->kind == 0 ? su : eu, su_tgt = m->kind == 0 ? eu : su;
         if (shot) {   // (from this game's own projectile of that record when it can be a source, else from the enemy)
-            uint64_t p = coop_enemy_shot_proj(e, m->skey, m->idx), pu = p ? user_of(p) : 0;
+            uint64_t p = coop_enemy_shot_proj(e, &m->path), pu = p ? user_of(p) : 0;
             int own = src_ok(pu);
             static _Atomic int said;
             if (own) su_src = pu;
-            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: hit fx: player %d's Link struck by projectile %08x/%d of the enemy %llx: posted from %s", hq[r % HQ_N].from, m->skey, m->idx, (unsigned long long)e, own ? "that projectile here" : p ? "the enemy (the projectile's user takes no part)" : "the enemy (no such projectile here)");
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: hit fx: player %d's Link struck by projectile %08x/%d (shooter %u, parent %08x/%d) of the enemy %llx: posted from %s", hq[r % HQ_N].from, m->path.key, m->path.idx, m->path.via, m->path.pkey, m->path.pidx, (unsigned long long)e, own ? "that projectile here" : p ? "the enemy (the projectile's user takes no part)" : "the enemy (no such projectile here)");
         }
         memcpy(req + 0x28, &su_src, 8), memcpy(req + 0x30, &su_tgt, 8);
         posting = 1, post_en = m->kind == 1 ? e : 0;
         coop_guest_call(c, MOD_MAIN_BASE + FN_REACT_POST, mgr + 0x30, (uint64_t)(uintptr_t)req, 0, 0);
         posting = 0, post_en = 0;
-        if (shot) shot_note(e, su, m->skey, m->idx, 0, en_now());
+        if (shot) shot_note(e, su, &m->path, 0, en_now());
         else if (m->kind == 1) atomic_store(&rep_t[h].ns, en_now()), atomic_store(&rep_t[h].tgt, su), atomic_store(&rep_t[h].enemy, e);
         atomic_fetch_add(&n_posted, 1);
     }

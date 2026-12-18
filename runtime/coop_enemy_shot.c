@@ -251,26 +251,6 @@ static uint64_t rec_at(uint64_t s, uint32_t key, int32_t idx) {
     return 0;
 }
 
-// For a shot's hit reaction (coop_enemy_hitfx.c): the record of the enemy's own Shooter that has this projectile, its key and
-// index the same in every game, and the projectile this game has in such a record. No lock: the enemy is the caller's.
-int coop_enemy_shot_rec(uint64_t enemy, uint64_t proj, uint32_t *key, int32_t *idx) {
-    uint64_t s = coop_rd_ptr(coop_actor_comps(enemy) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
-    int32_t n = 0;
-    if (!proj || !tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
-    for (int i = 0; i < n; i++) {
-        uint64_t sl = tab + (uint64_t)i * 0x38, arr = coop_rd_ptr(sl + 0x10);
-        int32_t cnt = 0;
-        if (!arr || !coop_rd(sl + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
-        for (int k = 0; k < cnt; k++)
-            if (coop_link_actor(arr + (uint64_t)k * 0xf8 + 0x20) == proj) return *idx = k, coop_rd(sl, key, 4);
-    }
-    return 0;
-}
-uint64_t coop_enemy_shot_proj(uint64_t enemy, uint32_t key, int32_t idx) {
-    uint64_t s = key ? coop_rd_ptr(coop_actor_comps(enemy) + 0x448) : 0, r = s ? rec_at(s, key, idx) : 0;
-    return r ? coop_link_actor_live(r + 0x20) : 0;   // (by the link's id too: a record's old reference may be another actor's now)
-}
-
 // ---- A copy's pool in step with its owner's ------------------------------------------------------------------------
 // A Shooter slot's byte at +0x34 is how many of its records are in use: the Shooter's loop main+0x1bf7fe0 walks records
 // 0 to min(+0x34, +8) [read], +8 being the slot's record count. The request main+0x1bfd6a8(S, key, n) raises it by n,
@@ -377,6 +357,55 @@ static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key
         }
     }
     return 0;
+}
+
+// For a shot's hit reaction (coop_enemy_hitfx.c): which record of which Shooter has this projectile, the same in every game, and
+// the projectile this game has in such a record. Read only, and no lock: the enemy is the caller's. (By the links' ids, as a
+// record's old reference may be another actor's now.)
+static int proj_rec(uint64_t of, uint64_t proj, uint32_t *key, int32_t *idx) {   // (the record of that actor's own Shooter)
+    uint64_t s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0;
+    if (!proj || !tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t sl = tab + (uint64_t)i * 0x38, arr = coop_rd_ptr(sl + 0x10);
+        int32_t cnt = 0;
+        if (!arr || !coop_rd(sl + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int k = 0; k < cnt; k++)
+            if (coop_link_actor(arr + (uint64_t)k * 0xf8 + 0x20) == proj) return *idx = k, coop_rd(sl, key, 4) && *key;
+    }
+    return 0;
+}
+// (via_actor by the links' ids: a slot emptied keeps its reference, which may be another actor's now, coop_gear_row_actor)
+static uint64_t via_live(uint64_t enemy, uint8_t via) {
+    if (!via) return enemy;
+    int k = (via & 0x7f) - 1;
+    uint64_t w = k >= 0 && k < EN_EQ_N ? coop_gear_row_actor(coop_eq_field(enemy), k) : 0;
+    return w && (via & 0x80) ? coop_gear_attachment(w) : w;
+}
+static int proj_rec_held(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key, int32_t *idx) {   // (of the enemy's, or of what it holds or has fused)
+    for (int v = 0; v <= 2 * EN_EQ_N; v++) {
+        *via = v <= EN_EQ_N ? (uint8_t)v : (uint8_t)(0x80 | (v - EN_EQ_N));
+        if (proj_rec(via_live(enemy, *via), proj, key, idx)) return 1;
+    }
+    return 0;
+}
+int coop_enemy_shot_path(uint64_t enemy, uint64_t proj, EnShotPath *p) {
+    memset(p, 0, sizeof *p);
+    if (!proj) return 0;
+    if (proj_rec_held(enemy, proj, &p->via, &p->key, &p->idx)) return 1;
+    // (a projectile's own shot: its shooter, the link at +0x70 of its Shootable component, is a record's projectile)
+    uint64_t sb = coop_rd_ptr(coop_actor_comps(proj) + 0x440), parent = sb ? coop_link_actor(sb + 0x70) : 0;
+    if (parent && proj_rec_held(enemy, parent, &p->via, &p->pkey, &p->pidx) && proj_rec(parent, proj, &p->key, &p->idx)) return p->sub = 1;
+    memset(p, 0, sizeof *p);
+    return 0;
+}
+uint64_t coop_enemy_shot_proj(uint64_t enemy, const EnShotPath *p) {
+    uint64_t of = p->key ? via_live(enemy, p->via) : 0;
+    for (int up = p->sub != 0; of && up >= 0; up--) {   // (the parent's record first, then its own)
+        uint64_t s = coop_rd_ptr(coop_actor_comps(of) + 0x448), r = s ? rec_at(s, up ? p->pkey : p->key, up ? p->pidx : p->idx) : 0;
+        of = r ? coop_link_actor_live(r + 0x20) : 0;
+    }
+    return of;
 }
 
 // A copy's beam rains nothing of its own (history/PLAN.md D42). Refusing its calls is not all: the beam's AI still runs its node.

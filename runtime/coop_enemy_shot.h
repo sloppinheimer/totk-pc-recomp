@@ -38,9 +38,13 @@ int coop_enemy_recalled_here(uint64_t a);
 int coop_enemy_recall_followed(uint64_t a);
 void en_shot_phase0(void);
 int coop_enemy_shot_mirror(uint64_t proj);
-// the record of an enemy's own Shooter whose projectile proj is (1 found), and the live projectile of such a record (0 none)
-int coop_enemy_shot_rec(uint64_t enemy, uint64_t proj, uint32_t *key, int32_t *idx);
-uint64_t coop_enemy_shot_proj(uint64_t enemy, uint32_t key, int32_t idx);
+// which record a shot's projectile is, the same in every game: key/idx of the Shooter of the enemy (via 0) or of what it holds or
+// has fused (via as a stated shot's, coop_enemy_shot.c Shot); sub 1: of the own Shooter of that Shooter's projectile pkey/pidx.
+// key 0: not found, and all of it 0
+typedef struct { uint32_t key; int32_t idx; uint32_t pkey; int32_t pidx; uint8_t via, sub, pad[2]; } EnShotPath;
+// the path of an enemy's projectile (1 found), and this game's live projectile at such a path (0 none)
+int coop_enemy_shot_path(uint64_t enemy, uint64_t proj, EnShotPath *p);
+uint64_t coop_enemy_shot_proj(uint64_t enemy, const EnShotPath *p);
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why);
 int en_shs_msg(const CoopCtrMsg *m);
 int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float pos[][3], uint8_t hid[], int max);

@@ -1,7 +1,7 @@
 // A host test of runtime/coop_mount.c's MOUNT of an enemy rider over a lossy channel (tests/coop_units_check.py): the
 // owner's coop_mount_owner and the copy's mount_take_in, taken out by name, with the game and the net stubbed. Entry 0 is
 // the owner's, entry 1 the same enemy as the copy's game has it. A lost "rides nothing" must be said again, and a late one
-// must not take the copy off.
+// must not take the copy off, nor one read first after a change of owner.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -37,7 +37,9 @@ static MMount mt[EN_N];
 static uint8_t mt_have[EN_N], mt_sent_ride[EN_N], mt_fresh[EN_N];
 static uint64_t mt_ns[EN_N];
 static _Atomic uint32_t n_fresh_sent, mring_n[EN_N];
-static uint64_t now_ns = 100 * SEC, rides_on;
+static _Atomic uint32_t n_forget_ride;
+static uint64_t now_ns = 100 * SEC, rides_on, copy_seat;   // (copy_seat: what the copy, actor 101, sits on in its game)
+static int rider_unread;             // (the copy's rider cannot be read for now)
 static int n_sent, lose, has_slot;   // lose: the sends still to be lost
 static MMount slot, last;            // the copy's latest-only slot, and the owner's last send
 static uint64_t slot_ns;
@@ -47,7 +49,8 @@ static void tnames_seed(void) {}
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
 static int seatable_enemy(const char *n) { return !strncmp(n, "Enemy_Lynel", 11); }
 static uint64_t coop_rider_of(uint64_t a) { return a; }
-static uint64_t coop_rider_mount(uint64_t r, uint32_t *s, uint32_t *t) { (void)r; if (rides_on) *s = 0, *t = 1; return rides_on; }
+static void coop_an_forget(int i) { (void)i; }
+static uint64_t coop_rider_mount(uint64_t r, uint32_t *s, uint32_t *t) { if (r == 101) return rider_unread ? 0 : copy_seat; if (rides_on) *s = 0, *t = 1; return rides_on; }
 static uint64_t en_state_key(Enid id) { return id.a; }
 static int16_t en_of_actor(uint64_t a) { return a == 300 ? 2 : -1; }   // (300: the horse, entry 2; 900: a Yiga's vehicle, no entry)
 static En *en_find(Enid id) { return id.a == en_tab[2].id.a ? &en_tab[2] : NULL; }
@@ -73,10 +76,13 @@ static int coop_ctr_latest(int from, int t, uint64_t k, void *o, int max, uint64
 static int bad;
 static void want(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }
 static int seated(void) { return mc[1].on && (mc[1].m.ride.a || (mc[1].m.pad[1] & MOUNT_RIDES_UNSYNCED)); }
-static void frames(int n) { static Cpu c; while (n--) now_ns += SEC / 60, coop_mount_owner(&c, &en_tab[0], 1), mount_take_in(&en_tab[1], 1); }
+// (the copy's phase 0 and its pre-calc, coop_mount_precalc_ride: told that its owner's rides nothing it gets off, and a Yiga's
+// vehicle is not mounted again)
+static void take(void) { mount_take_in(&en_tab[1], 1); if (mc[1].on && !seated()) copy_seat = 0; }
+static void frames(int n) { static Cpu c; while (n--) now_ns += SEC / 60, coop_mount_owner(&c, &en_tab[0], 1), take(); }
 static void fresh(uint64_t id) {   // another enemy in both entries, its owner new (coop_mount_forget)
-    for (int i = 0; i < 2; i++) en_tab[i] = (En){ .used = 1, .cell = i, .actor = 100 + (uint64_t)i, .epoch = 1, .id = {id, 1}, .name = "Enemy_Assassin" }, mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1;
-    mc[1].on = 0, has_slot = 0, lose = 0, rides_on = 0, n_sent = 0;
+    for (int i = 0; i < 2; i++) en_tab[i] = (En){ .used = 1, .cell = i, .actor = 100 + (uint64_t)i, .epoch = 1, .id = {id, 1}, .name = "Enemy_Assassin" }, coop_mount_forget(i, i);
+    copy_seat = 0, has_slot = 0, lose = 0, rides_on = 0, n_sent = 0;
 }
 static void dismount(uint64_t on, uint64_t id, const char *who) {
     char s[160];
@@ -98,7 +104,7 @@ int main(void) {
     dismount(300, 12, "on a horse");
     fresh(13), lose = 1, frames(30);
     want(mc[1].on && !seated(), "a new owner's first word lost, the copy hears it rides nothing");
-    frames(60), n_sent = 0, frames(600);
+    frames(420), n_sent = 0, frames(600);
     want(!n_sent, "one that never rode says no more after that");
     // late packets
     fresh(14), rides_on = 900, frames(5), rides_on = 0, frames(1);
@@ -123,7 +129,51 @@ int main(void) {
     fresh(15), memset(rode, 0, sizeof rode), arrive(&told), mount_take_in(&en_tab[1], 1);
     rode[0] = rode[1], has_slot = 0, mc[1].on = 0, lose = 6, frames(90);
     want(mc[1].on && !seated(), "a later owner that heard only the get-off says it again, its first six lost");
-    fresh(16), frames(60), n_sent = 0, frames(600);
+    fresh(16), frames(420), n_sent = 0, frames(600);
     want(!n_sent, "another enemy in the same slot is not taken for it");
+    // a change of owner, the copy left seated until its new owner says: rode, as this game heard it ride before; heard 0, it did not
+    for (int heard = 1; heard >= 0; heard--) {
+        const char *k = heard ? "heard riding before" : "never heard riding";
+        char s[160];
+        fresh(17 + (uint64_t)heard), rides_on = 900, copy_seat = 900, frames(5);
+        coop_mount_forget(0, 0), coop_mount_forget(1, 1), has_slot = 0;
+        if (!heard) memset(rode, 0, sizeof rode);
+        rides_on = 0, lose = 1, frames(1), off = last, rides_on = 900, lose = 1, frames(1), on = last;
+        arrive(&off), take();
+        snprintf(s, sizeof s, "a new owner's stale 'rides nothing' read first, %s: the copy stays seated", k), want(copy_seat == 900, s);
+        for (int j = 0; j < 100; j++) now_ns += SEC / 60, take();
+        snprintf(s, sizeof s, "and read again for 1.7 s, %s: still seated", k), want(copy_seat == 900, s);
+        arrive(&on), take(), arrive(&off), take();
+        snprintf(s, sizeof s, "its 'rides' heard, then the stale one again, %s: seated", k), want(copy_seat == 900 && seated(), s);
+        frames(5), rides_on = 0, frames(10);
+        snprintf(s, sizeof s, "its real get-off after that, %s: the copy gets off", k), want(!copy_seat && !seated(), s);
+        // (its get-off before its new owner's first word: that one is told again)
+        fresh(19 + (uint64_t)heard), rides_on = 900, copy_seat = 900, frames(5);
+        coop_mount_forget(0, 0), coop_mount_forget(1, 1), has_slot = 0;
+        if (!heard) memset(rode, 0, sizeof rode);
+        rides_on = 0, lose = 2, frames(20);
+        snprintf(s, sizeof s, "a real get-off as a new owner's first word, two lost, %s: the copy gets off", k), want(mc[1].on && !copy_seat && !seated(), s);
+    }
+    // the copy sits, but neither game heard it ride: all the new owner's quick ones lost but the last
+    fresh(22), copy_seat = 900, lose = 5, frames(21);
+    want(copy_seat == 900 && has_slot, "a new owner that never heard it ride, its sixth get-off the first to come: not yet off");
+    frames(70);
+    want(!copy_seat && mc[1].on, "and the next takes it off");
+    // one held, then the rider unread for a moment; and one with no count
+    fresh(23), copy_seat = 900, frames(1);
+    rider_unread = 1, take(), rider_unread = 0, take();
+    want(copy_seat == 900 && !mc[1].on, "a held get-off read again while the rider cannot be read: still held");
+    off = last, off.serial = 0, arrive(&off), take();
+    want(copy_seat == 900 && !mc[1].on, "a get-off with no count: not taken");
+    frames(10);
+    want(!copy_seat, "and the owner's next one is");
+    // two that came in the wrong order are not two in a row
+    fresh(21), rides_on = 900, copy_seat = 900, frames(5);
+    coop_mount_forget(0, 0), coop_mount_forget(1, 1), has_slot = 0;
+    rides_on = 0, lose = 2, frames(1), off = last, frames(4);
+    MMount off2 = last;
+    want(off2.serial > off.serial, "(two get-offs of the new owner's)");
+    arrive(&off2), take(), arrive(&off), take();
+    want(copy_seat == 900, "the older of two get-offs read second: not yet off");
     return bad;
 }
