@@ -627,8 +627,17 @@ every enemy). Continuous inputs across 20 enemy ASBs: DirectionAngle, GroundNorm
   without its record stepping back under the same name (a renaming by name id, read above, is the likely way;
   **inferred**). Which, per loop, is **open**.
 - The two sides can also hold different names: under UseHorn the Bokoblin Boss's owner held Order_NearAttack_Loop (CRC
-  a49d3699, Skl[0], where its Horn_Necklace hangs) where its copy held a name of CRC 8a8b7f9c, not identified; the
+  a49d3699, Skl[0], where its Horn_Necklace hangs) where its copy held a name of CRC 8a8b7f9c; the
   owner's Horn_Necklace came each lap (7) and the copy's twice. **measured** (same tour, 1703 to 1708).
+  8a8b7f9c is Turn_Order_NearAttack_L. In AS/Bokoblin_Boss.root.asb, UseHorn's tree is an int selector on
+  ReservedBossOrderType (node 0); its NearAttack branch is a 1D blender (node 82) on DirectionAngle: -180 to -1
+  Turn_Order_NearAttack_R, -1 to 1 Order_NearAttack_Loop, 1 to 180 Turn_Order_NearAttack_L (FarAttack, node 83, the
+  same). **read** (the ASB, 2026-12-18). The blender's weight is a calc cache entry whose first word is a float
+  blackboard index; that word read as an index lands on a continuous input in every ASB checked (DirectionAngle,
+  StickX, UserAngle and others), here index 1, DirectionAngle. **inferred**. The Boss's writer of DirectionAngle is
+  ExecuteASSetDirectionAngleToTarget in Boss_Bokoblin.action.usetool. **read** (the pack). So the copy, running no
+  AI, kept its own stale angle above 1 and turned on the spot. **inferred** (no record holds the value). Stated since
+  (coop_enemy_copy.c ak_keys).
 
 ## 6. Perception and targets (was: spec B.6, B.21, B.22)
 

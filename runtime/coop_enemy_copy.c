@@ -1172,6 +1172,15 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     {"Enemy_Moriblin", "SubsTgHitHeight", 0},
     {"Enemy_Lynel", "NextDrawnWeaponType", 1},
     {"Enemy_Lynel", "GroundNormal", 0},
+    // (the Boss Bokoblin's DirectionAngle, unbound (flag 00): AS/Bokoblin_Boss.root.asb's UseHorn takes IntSel node 0 on
+    // ReservedBossOrderType, and its NearAttack branch is the 1D blender node 82 on DirectionAngle (its weight is calc
+    // cache entry 0, whose source word is float index 1 of Temperature, DirectionAngle): -180 to -1 Turn_Order_NearAttack_R,
+    // -1 to 1 Order_NearAttack_Loop, 1 to 180 Turn_Order_NearAttack_L; FarAttack's node 83 the same [read: the ASB].
+    // Its writer is the AI's ExecuteASSetDirectionAngleToTarget (Boss_Bokoblin.action.usetool) [read: the pack], which a
+    // copy runs none of. In the enemy tour of 2026-12-18 the owner held Order_NearAttack_Loop and the copy
+    // Turn_Order_NearAttack_L (CRC 8a8b7f9c), turning on the spot, its Horn_Necklace 2 against 7 [seen]; so its value
+    // was its own stale one [inferred: no record has the value].)
+    {"Enemy_Bokoblin_Boss", "DirectionAngle", 0},
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
