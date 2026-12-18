@@ -53,7 +53,8 @@
                             // follower drifts up to SIDE_CORR_M off its spot, so as near as 0.5 m, and stays shown)
 #define SIDE_M 1.5f         // the follower's Link stands this far to the leader's right
 #define SIDE_CORR_M 1.0f    // and is put back there once this far (level) off that spot
-#define SIDE_LIFT_M 0.3f    // put this far above the higher of the two Links' heights there (the spot's ground is not read)
+#define SIDE_LIFT_M 0.6f    // put this far above the higher of the two Links' heights there (the spot's ground is not read:
+                            // a slope rising 0.3 m across the 1.5 m put a Link in it, Codex's review of 2026-12-18)
 #define SIDE_BACK_M 3.0f    // a side turned off (a long put, puts there that did not stay) waits until the leader is this far on
 #define CAM_GAIN 0.5f       // the share of the camera's yaw error put right each frame
 #define CAM_RATE_DEG_S 180.0f   // and at most this fast: a wrong sign or a bad state then turns it slowly, never spins it
@@ -104,6 +105,7 @@ static float yaw_of(const float d[3]) {
     return atan2f(-d[0], -d[2]) * 180.0f / PI_F;
 }
 
+static int zl_now(void);   // (ZL held now: the camera hooks read it at their own call)
 // ---- what the camera hook takes (another thread: the camera's calc)
 static PlatMutex cam_lk = PLAT_MUTEX_INIT;
 static float cam_pend;        // degrees still to turn, as the last tick measured
@@ -141,7 +143,7 @@ static uint64_t cam_big_f, no_snap_until;
 // step is a cut, as the game's own camera reset is. The cap stays for errors below SNAP_DEG. While a snap is not allowed
 // (the error not yet seen twice, or one that did not take: the tick's check) an error of SNAP_DEG or more is not turned.
 float coop_follow_orbit_yaw(void) {
-    if (role != ROLE_FOLLOW) return 0;
+    if (role != ROLE_FOLLOW || zl_now()) return 0;
     float d = 0;
     plat_mutex_lock(&cam_lk);
     // (the camera's last step: the cap is CAM_RATE_DEG_S over the time since, 4 to 50 ms. Not reset by a pause: the
@@ -177,21 +179,24 @@ float coop_follow_orbit_yaw(void) {
 // CAM_GAIN of the pitch between the two cameras each step, at most PITCH_RATE_DEG_S. The pitch of each camera is read
 // from the same camera query as its yaw (NetState.cam_dirz, its rise), so whether that direction is the view's or its
 // back is one unknown, and which way the free camera's final pitch turns the view is another. Neither is read, so the
-// follower learns their product from its own camera (pitch_learn): the hook's final pitch and this game's query moving
-// together or against each other. Nothing is tilted until it has.
+// follower finds their product by a probe (pitch_probe): it tilts one way for PROBE_NS and keeps that sense when the
+// error shrank, else tries the other. A sense that leaves the error over PITCH_BAD_DEG for PITCH_BAD_NS is dropped and
+// probed again. (A first build learned it from the hook's final pitch and the query moving together; Codex's review of
+// 2026-12-18: two threads' samples a frame apart could vote the wrong way, and a camera standing still never learned.)
 #define PITCH_RATE_DEG_S 90.0f
 #define ZL_HOLD_NS 300000000ull   // the camera left to this game's own lock-on while ZL is held and this long after
+#define PROBE_NS 400000000ull     // a probe's length
+#define PROBE_MIN_DEG 5.0f        // no probe for an error under this
+#define PITCH_BAD_DEG 45.0f
+#define PITCH_BAD_NS 1500000000ull
 static float pitch_pend;         // under cam_lk: degrees of the free camera's pitch still to turn, as the last tick measured
 static uint64_t pitch_pend_ns;   // under cam_lk: when (plat_now_ns), 0 none
-static _Atomic uint32_t orb_pitch_bits;   // the free camera's final pitch at the hook's last call (its bits), and when
-static _Atomic uint64_t orb_pitch_ns;
-static int pitch_sign;           // (the tick's thread) +1: the final pitch and the query's rise grow together; -1 against; 0 not learned
+static int pitch_sign;           // (the tick's thread) the sense the error is turned in, once found; 0 not yet
+// ZL held now (read at the hook's own call too: the tick runs before the input poll, so its read is a poll old)
+static int zl_now(void) { return (int)(input_buttons_last() >> B_ZL & 1); }
 // pitch: the free camera's final pitch now; low, high its limits. Returns the degrees to add to it (0 none).
 float coop_follow_orbit_pitch(float pitch, float low, float high) {
-    if (role != ROLE_FOLLOW || !isfinite(pitch)) return 0;
-    uint32_t bits;
-    memcpy(&bits, &pitch, 4);
-    atomic_store(&orb_pitch_bits, bits), atomic_store(&orb_pitch_ns, plat_now_ns());
+    if (role != ROLE_FOLLOW || !isfinite(pitch) || zl_now()) return 0;
     float d = 0;
     plat_mutex_lock(&cam_lk);
     static uint64_t last_ns;
@@ -220,31 +225,35 @@ static float pitch_of(const float d[3]) {
     float y = d[1] / l;
     return asinf(y < -1 ? -1 : y > 1 ? 1 : y) * 180.0f / PI_F;
 }
-// Learns pitch_sign from this game's own camera: between two of the hook's calls a tick apart, the final pitch and the
-// query's rise each moving 0.3 to 30 degrees, in step or against. Four in one sense and four times as many as in the
-// other decide it (the two are read on different threads a few ms apart, so one pair may disagree). mine: this game's
-// query's rise this tick.
-static void pitch_learn(float mine, uint64_t now) {
-    static float last_op, last_mp;
-    static uint64_t last_on;
-    static int agree, against;
-    if (pitch_sign || mine < -999) return;
-    uint64_t on = atomic_load(&orb_pitch_ns);
-    uint32_t bits = atomic_load(&orb_pitch_bits);
-    float op;
-    memcpy(&op, &bits, 4);
-    if (!on || on == last_on || now - on > 100000000ull) return;
-    if (last_on && on - last_on < 100000000ull) {
-        float dop = op - last_op, dmp = mine - last_mp;
-        if (fabsf(dop) > 0.3f && fabsf(dop) < 30 && fabsf(dmp) > 0.3f && fabsf(dmp) < 30) {
-            if (dop * dmp > 0) agree++;
-            else against++;
+// The sense to turn the error in this tick (0: none), and pitch_sign once found. err: the leader's rise less this
+// camera's, now.
+static int pitch_probe(float err, uint64_t now) {
+    static int trial;
+    static float err0;
+    static uint64_t trial_ns, bad_ns, no_probe_until;
+    float a = fabsf(err);
+    if (pitch_sign) {   // (a sense that leaves the error large: dropped, probed again)
+        if (a <= PITCH_BAD_DEG) bad_ns = 0;
+        else if (!bad_ns) bad_ns = now;
+        else if (now - bad_ns > PITCH_BAD_NS) {
+            rt_log("coop: follow: the camera's pitch stayed %.0f degrees off the leader's for %.1f s: its sense is probed again", a, (now - bad_ns) / 1e9);
+            pitch_sign = 0, bad_ns = 0;
         }
+        return pitch_sign;
     }
-    last_op = op, last_mp = mine, last_on = on;
-    if (agree >= 4 && agree >= 4 * against) pitch_sign = 1;
-    else if (against >= 4 && against >= 4 * agree) pitch_sign = -1;
-    if (pitch_sign) rt_log("coop: follow: the camera's pitch: the free camera's final pitch and this game's camera query %s (%d in step, %d against): the pitch is kept at the leader's from now", pitch_sign > 0 ? "move together" : "move against each other", agree, against);
+    if (!trial) {
+        if (a < PROBE_MIN_DEG || now < no_probe_until) return 0;
+        trial = 1, trial_ns = now, err0 = a;
+    }
+    if (now - trial_ns < PROBE_NS) return trial;
+    if (a < err0 - 2.0f) {   // (the error shrank by more than the noise of two reads: this sense)
+        pitch_sign = trial, trial = 0;
+        rt_log("coop: follow: the camera's pitch: sense %+d found (the error %.0f -> %.0f degrees in %.1f s): kept at the leader's from now", pitch_sign, err0, a, PROBE_NS / 1e9);
+        return pitch_sign;
+    }
+    if (trial == 1) { trial = -1, trial_ns = now, err0 = a; return trial; }
+    trial = 0, no_probe_until = now + 2000000000ull;   // (neither: the camera may be held by something else; again in 2 s)
+    return 0;
 }
 
 // ---- the stand-ins (coop_players.c standin_eaten_hide asks for each one, on the players tick)
@@ -726,6 +735,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                         spot[0] = want[0] + side.v[0], spot[2] = want[2] + side.v[1];
                         spot[1] = fmaxf(want[1], st->pos[1]) + SIDE_LIFT_M;
                     }
+                    if (!in_world(spot)) memcpy(spot, want, 12);   // (the spot itself checked, not only the leader's place)
                     put_link(c, me, L.rot, spot, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;
                     small.pending = 1, small.put_ns = now, memcpy(small.v, my_v, 8), memcpy(small.to, spot, 12), memcpy(small.from, st->pos, 12);
@@ -738,7 +748,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // whip (above: "Hits"). So while ZL is held here and ZL_HOLD_NS after, neither the yaw nor the pitch is turned
             // and no snap is made or judged; then the follow takes the camera back as after any wait.
             static uint64_t zl_ns;
-            if (input_buttons_last() >> B_ZL & 1) zl_ns = now;
+            if (zl_now()) zl_ns = now;
             int zl = zl_ns && now - zl_ns < ZL_HOLD_NS;
             if (zl) {
                 plat_mutex_lock(&cam_lk);
@@ -794,13 +804,15 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // The pitch: the leader's camera's rise against this one's, in the free camera's sense once learned
             {
                 float mp = (st->cam_have & 1) ? pitch_of(st->cam_dirz) : -1000, lp = (L.cam_have & 1) ? pitch_of(L.cam_dirz) : -1000;
-                pitch_learn(mp, now);
-                if (!zl && pitch_sign && mp > -999 && lp > -999) {
+                if (!zl && mp > -999 && lp > -999) {
                     float perr = lp - mp;
+                    int sense = pitch_probe(perr, now);
                     if (fabsf(perr) > pitch_worst) pitch_worst = fabsf(perr);
-                    plat_mutex_lock(&cam_lk);
-                    pitch_pend = pitch_sign * perr, pitch_pend_ns = now;
-                    plat_mutex_unlock(&cam_lk);
+                    if (sense) {
+                        plat_mutex_lock(&cam_lk);
+                        pitch_pend = sense * perr, pitch_pend_ns = now;
+                        plat_mutex_unlock(&cam_lk);
+                    }
                 }
             }
         } else {

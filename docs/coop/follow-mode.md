@@ -127,13 +127,14 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   The follower's free camera is tilted towards the leader's pitch too, by half the difference a frame, at most 90
   degrees a second, within the camera's own limits (`coop_follow_orbit_pitch`, the same hook as the yaw). Both
   pitches are read from the camera query, as the yaw is. Which way the free camera's pitch tilts that reading is not
-  read from the game: the follower learns it from its own camera (four moves in step or four against, four to one),
-  logs it once, and tilts nothing before. Not yet played.
+  read from the game: the follower probes it (0.4 s one way, kept if the difference shrank, else the other way),
+  logs the sense found, and probes again if the difference then stays over 45 degrees for 1.5 s. Neither the yaw nor
+  the pitch is turned while ZL is held, read at the camera hook's own call as well as on the tick. Not yet played.
 - **Side by side** (the tester, 2026-12-17: see both Links, the second a bit off to the side). The follower's Link
   stands 1.5 m to the leader's right: the right as the leader's camera looks (from its eye to the leader's Link), picked
   at each put and kept in the world until the next, so turning the camera moves neither Link. It is put back there once
-  1 m off (level) or 3 m up or down, 0.3 m above the higher of the two Links' heights, since the spot's ground is not
-  read. A long put still goes onto the leader's own place; after it, and after puts beside it that did not stay (a wall,
+  1 m off (level) or 3 m up or down, 0.6 m above the higher of the two Links' heights, since the spot's ground is not
+  read, and only at a spot inside the world (else onto the leader). A long put still goes onto the leader's own place; after it, and after puts beside it that did not stay (a wall,
   a ledge), and after two puts in a row for the height alone (the spot off a ledge: a put into the air reads as
   taken), the side is off and the follower stands on the leader as before, until the leader has walked 3 m on. The
   first put after a camera turn moves the follower to the new right, up to 3 m across. Not yet played.
