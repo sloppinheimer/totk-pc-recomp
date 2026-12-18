@@ -220,7 +220,8 @@ FEATURES = [
          "handle %02x %04x %08x) (%u run, %u emitted, %u with no flight object, %u ended)",
          ['-', '-', '-', '-', '-', '-', '-', '-', 'info:run', 'act:emitted', 'fail:noflight', '-']),
         ("coop: arrow trail: the copy of player %d's %s %u flies but has no flight object (component %llx, its +0x340 "
-         "%llx, vtable main+%#llx): no trail (%u so)", ['-', '-', '-', '-', '-', '-', 'fail:noflight']),
+         "%llx, vtable main+%#llx; owner %llx, its state 2 %llx, vtable main+%#llx): no trail (%u so)",
+         ['-', '-', '-', '-', '-', '-', '-', '-', '-', 'fail:noflight']),
         ("coop: arrow trail: the copy of player %d's %s %u stands still: its trail stopped%s", ['-', '-', '-', '-'])]),
     ('Water and lava waves (one host)', '-', [
         ("coop: wave: %u statements sent as the host; %u nodes took the host's phases, %u put right since; %u without a "
