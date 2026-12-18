@@ -630,27 +630,42 @@ DirectionAngle by family (2026-12-18, read from the RomFS; no run):
 
 ### 5.6 A copy's XLink AS records
 
-- The XLink component's update main+0x2526e4, under its +0x18 bits 13 and 14 both set, names the records of one slot
-  group (first slot index at the component's +0x2e, count +0x2f) from the AS at [[[actor+0x228]+0x40]+0x18]+0x18: for
-  group slot k, the AS slot [[AS+0x20] + 0x48 k], its node index (int16) at +0xc0 into a 0xb0-byte table at
-  [resource]+0x40 (the resource from the actor's [+0x228]+8, vtable +0xf0). The table record's +0 is a name id: the id
-  the record last had (the group slot's +0x10) only writes the record's frame (+0x24) with (uint) of the float at
-  [table record + 0x20]; another id names the record (main+0x2546ac) by the text at [resource]+0x98 index id >> 16, at
-  (int) of the AS slot's +0x100. A second group (bit 14, +0x30 and +0x31) does the same from another table. **read**
-  (Ghidra, 2026-12-18). Whether the +0x2e group is the AS[k] records copy_as_make names (coop_enemy_fx.c), and what
-  the 0xb0-byte records are (5.3 calls such records skeleton slots), is **open**. The enemies whose "AS naming" line
-  was read all had +0x18 0001e3ff.
-- On some loops the owner's record frame runs on where its copy's wraps. The Lynel Junior's Move_Normal record (by
-  CRC) read frames 42, 94, 143, 203 two seconds apart on its owner and once fell 408 -> 0, while its copy's wrapped
-  each 0.6 s lap; its other records (Move_Normal_Upper and two more) wrapped on both. Each of the copy's 11 slot-0
+- The XLink component's update main+0x2526e4 gives the AS[k] records (first record index at the component's +0x2a,
+  count +0x2b) through its bridge main+0x253cb0 (under its +0x18 bit 13): for AS slot k, the slot's command name
+  ([[AS+0x20] + 0x48 k] + 0x10) names the record (main+0x2546ac) when the slot's +200 bit 5 says a new play (or the
+  component's +0x1c bit 2 is set), else only the record's frame (+0x24) is written, (int) of the slot's +0xf8, in both
+  users' records under their masks (+0x34, +0x38). **read** (Ghidra, 2026-12-18)
+- Under bits 13 and 14 both set it also names another group (first index +0x2e, count +0x2f) by AS node: the AS slot's
+  node index (int16, +0xc0) into a 0xb0-byte table at [[resource]+0x40]+0x40 (the resource from the actor's
+  [+0x228]+8, vtable +0xf0); the table record's +0 is a name id, the same id as the group slot's +0x10 only writes the
+  frame, (uint) of the float its +0x20 points to, another names the record by the text at [resource]+0x98 index id >> 16
+  at (int) of the slot's +0x100. A further group (bit 14, +0x30 and +0x31) does the same from the skeleton's table.
+  **read**. That these are separate records from the AS[k] ones is **inferred**: on the Lynel the AS[0] record (2,
+  Move_Normal, the record its owner's step-back words come from) kept its name while records 5 and 6 changed names
+  under it (8d0bf91b, 0fb22f65, 828cc9c4), and on the copy record 5's frame equalled record 2's in every foot line.
+- The slot's +0xf8 is set at the end of the slot's node update main+0x43712c from the current controller's evaluation
+  (the context's +0x2c, which the clip node paths, main+0x4390e0 and main+0x457560, set to the clip node's own frame,
+  node +4, which the step main+0x5770f4 wraps or clamps). **read**. How an owner's +0xf8 then runs on is **open**.
+- On some loops the owner's AS record frame runs on where its copy's wraps. The Lynel Junior's AS[0] Move_Normal
+  record read frames 42, 94, 143, 203, 263, 323, 383 two seconds apart on its owner and once fell 408 -> 0 (told),
+  while its copy's wrapped each 0.6 s lap; its AS[1] (Move_Normal_Upper) wrapped on both. Each of the copy's 11 slot-0
   wraps with no owner's word (3019.2 to 3025.6) was followed within 0.1 s by a Vo_Roar_Move from the copy's trigger
   pass (main+0x390670) that its owner did not make; its wraps with a word (3052 to 3058) were paired. **measured** (the
   enemy tour of 2026-12-18, Lynel: the foot lines' slot tables, the step-back lines and check.jsonl).
-- But holding every copy's own wrap for a word is wrong: in the same tour, pass emits that followed a copy's wrap with no
-  word were made by the owner too, for the Lizalfos Guard Middle's Lizalfos_Vo_Roar_Wait_Blow (13 of 14), a Bokoblin
-  Middle's jump and v_noise and a cliff Bokoblin's dig and throw keys. So an owner fires some loops' triggers each lap
-  without its record stepping back under the same name (a renaming by name id, read above, is the likely way;
-  **inferred**). Which, per loop, is **open**.
+- Holding every such wrap for a word (cf2b30843) was reverted because pass emits after a copy's no-word wrap were made
+  by the owner too. At least the first named case is not on the AS record: the Lizalfos Guard Middle's AS[0] record
+  (record 2) held no action in either user in any of its 114 foot-line readings under Wait (dddc2cdb) in either game,
+  its sound user's record 4 held Wait under the same name and frame, and the three Lizalfos that made
+  Lizalfos_Vo_Roar_Wait_Blow from the pass made it as often in both games (21, 10, 3) with the wraps let through. **measured** (same tour, Lizalfos: foot lines, check.jsonl). The
+  Bokoblin Middle's jump and v_noise and the cliff Bokoblin's dig and throw were not re-read. The Bokoblins' Run
+  records (683be220) held no action at any foot line either.
+- So a copy's AS[k] record now steps back only where its owner's did: a no-word wrap of the copy's own is carried on
+  (its frame given goes on from the last given by its last step) until a paired word (before the wrap, or within
+  ASB_WIN after it), a naming, or the next own wrap after a word under the same name that came while it was carried
+  (coop_enemy_fx.c, "A loop's wrap of the copy's own"); and the owner tells a fall under an action either user holds
+  (it read the sound user's record alone before). Written 2026-12-18; not run.
+- A Toby's owner renamed its Fly record mid-command (Fly_Glige from the naming at 2266.39, then Vo_Flying from the
+  pass) and its copy did neither. **measured** (same tour); the cause is **open**, not addressed by the carry.
 - The two sides can also hold different names: under UseHorn the Bokoblin Boss's owner held Order_NearAttack_Loop (CRC
   a49d3699, Skl[0], where its Horn_Necklace hangs) where its copy held a name of CRC 8a8b7f9c; the
   owner's Horn_Necklace came each lap (7) and the copy's twice. **measured** (same tour, 1703 to 1708).
