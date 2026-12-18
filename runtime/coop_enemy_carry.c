@@ -55,7 +55,8 @@ static uint32_t part_key(uint64_t a) {
 #define CARRY_HOLD 32                      // parts of one build held (all of a CmbAct's; the first CARRY_N stated)
 #define CARRY_SLOTS 16
 
-typedef struct { uint32_t okey, nh; float p[3], r[9]; } CPart;   // its world key, its name's hash; place and turn in the enemy's frame
+typedef struct { uint32_t okey, nh; float p[3], r[9]; } CPart;
+#define CARRY_HIST 8                       // a copy's owner's messages kept, newest last: 8 at every other frame are 0.27 s, past the shown delay (coop_sess.c, at most 0.15 s)   // its world key, its name's hash; place and turn in the enemy's frame
 // gone: the keys of parts destroyed in the owner's game in the last CARRY_GONE_NS (0 none), whose own part the other
 // game destroys too ("A part destroyed" below)
 #define CARRY_GONE 4
@@ -147,10 +148,10 @@ static struct {
     uint32_t done_key[8]; int done_n;   // (copies) gone keys already applied here
     uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go, all;   // (all: copies, the whole build moved by one rigid motion, not its root alone)
-    float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
+    float fp[3], fq[4]; uint32_t f_at; int f_on; int64_t f_T;   // (copies) the owner's world place and turn of the enemy at the instant shown, and that instant on its owner's clock (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t kid; uint32_t kid_at;   // (copies) an item its owner holds, alone, and when it was first this one (carry_leave)
-    float pp[CARRY_N][3], pq[CARRY_N][4]; uint32_t pok[CARRY_N]; int pn; int64_t pns; uint64_t take_ns;   // (copies) the message before m, and when m was taken here (part_now)
+    int m_peer, hn, hw; struct { int64_t ns; int n; uint32_t okey[CARRY_N]; float p[CARRY_N][3], q[CARRY_N][4]; } h[CARRY_HIST];   // (copies) m's sender, and its owner's messages kept (part_at)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
@@ -247,7 +248,7 @@ static int part_ok(const CPart *o) {
 // game shows. Not the copy's own place: a rider on its own vehicle's body is put in that body's frame here (en_rider_copy),
 // so a build put in the copy's frame would follow the rider that follows it (the rail rider's copy shook in
 // build/survey-carry3: its place 1.4 to 2.9 m off the one asked, 868 m of its parts' travel against its owner's 57 m).
-void en_carry_frame(int cell, const float pos[3], const float quat[4]) {
+void en_carry_frame(int cell, const float pos[3], const float quat[4], int64_t T) {
     if (cell < 0 || cell >= EN_MAP_N) return;
     int s = slot_of(cell, 0);
     if (s < 0) return;
@@ -255,7 +256,7 @@ void en_carry_frame(int cell, const float pos[3], const float quat[4]) {
     float l = 0;
     for (int k = 0; k < 4; k++) l += quat[k] * quat[k];
     if (!isfinite(l) || l < 0.5f || l > 1.5f) return;
-    memcpy(cs[s].fp, pos, 12), memcpy(cs[s].fq, quat, 16), cs[s].f_at = coop_sess_frame_no(), cs[s].f_on = 1;
+    memcpy(cs[s].fp, pos, 12), memcpy(cs[s].fq, quat, 16), cs[s].f_at = coop_sess_frame_no(), cs[s].f_on = 1, cs[s].f_T = T;
 }
 // The copy, at phase 0 (coop_enemy_copy.c pass 2): the build its own Rider holds here, held at once (before any
 // message names it, so this game never sends one of its parts), and its owner's newest message.
@@ -283,19 +284,22 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_CARRY, en_state_key(id) ^ CARRY_KEY, &m, sizeof m, &age);
     if (len < (int)offsetof(MCarry, part) || age > 1000000000ull) return;
-    int ok = enid_eq(m.id, id) && m.n <= CARRY_N && len == (int)(offsetof(MCarry, part) + m.n * sizeof(CPart));
+    int ok = m.ns > 0 && enid_eq(m.id, id) && m.n <= CARRY_N && len == (int)(offsetof(MCarry, part) + m.n * sizeof(CPart));
     for (int i = 0; ok && i < m.n; i++) ok = part_ok(&m.part[i]);
     if (!ok) { atomic_fetch_add(&n_bad, 1); return; }
     int s = slot_of(cell, 1);
     if (s < 0) return;
+    // (a new owner's clock is not its old owner's: its first message is taken whatever its time, and the old owner's kept
+    // messages are dropped, so part_at never blends the two. Before, a new owner whose clock was behind the old one's had
+    // every message refused until its clock passed the old owner's last)
+    if (cs[s].m_peer != owner_peer) cs[s].have_m = 0, cs[s].hn = 0, cs[s].m_peer = owner_peer;
     if (!cs[s].have_m || m.ns > cs[s].m.ns) {
-        cs[s].pn = 0;
-        if (cs[s].have_m) {   // (the one before, for part_now's step between two messages)
-            for (int i = 0; i < cs[s].m.n; i++)
-                memcpy(cs[s].pp[i], cs[s].m.part[i].p, 12), coop_quat_unit_of_rot(cs[s].m.part[i].r, cs[s].pq[i]), cs[s].pok[i] = cs[s].m.part[i].okey;
-            cs[s].pn = cs[s].m.n, cs[s].pns = cs[s].m.ns;
-        }
-        cs[s].m = m, cs[s].have_m = 1, cs[s].take_ns = coop_sess_frame_ns(), atomic_fetch_add(&n_taken, 1);
+        cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
+        int w = cs[s].hw = (cs[s].hw + 1) % CARRY_HIST;
+        cs[s].h[w].ns = m.ns, cs[s].h[w].n = m.n;
+        for (int i = 0; i < m.n; i++)
+            cs[s].h[w].okey[i] = m.part[i].okey, memcpy(cs[s].h[w].p[i], m.part[i].p, 12), coop_quat_unit_of_rot(m.part[i].r, cs[s].h[w].q[i]);
+        if (cs[s].hn < CARRY_HIST) cs[s].hn++;
     }
     for (int q = 0; q < CARRY_GONE; q++) {   // ("A part destroyed": its owner's part of this key destroyed there, this game's too, once)
         uint32_t gk = m.gone[q];
@@ -346,28 +350,63 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 #define CARRY_ALL_OK_M 0.02f  // until it is this near
 #define CARRY_PULL_MPS 15.f   // the pull toward the target, at most (a root far off between two puts)
 #define CARRY_PUT_MPS 20.f    // a put's speed, from its target's last step, at most: a faster step is the target's frame put over, not a speed
-// A part's place and turn in its enemy's frame now. Its owner states them every other frame, and the tick drives the root
-// by the change of its target from one frame to the next: taken from the latest message alone, that change was all of a
-// message's step on the frame it came and none on the next, so the root went at twice its owner's speed, then at none. In
-// the play of 2026-12-18 (build/sessions/20261218-023947, game B) a Moriblin_Dark's lifted TimerBarrelBomb moved 0.3 to
-// 1.1 m and 0.01 to 0.06 m on alternate frames while its owner's moved 0.37 to 0.41 m on each (check.py "carried": it
-// shakes, 23 jumps), and the lag it left set off two of its three puts at once. So between two messages the part goes on
-// at the step of the last two, for at most the time between them: on the frame a message comes it is where the message
-// says, on the next about halfway to where the next will say. Not when the two are more than 0.1 s apart or the step is
-// over 2 m (a put or a new grip in its owner's game, not a motion).
-static void part_now(int s, int i, uint64_t now_ns, float lp[3], float lr[9]) {
+// A part's place and turn in its enemy's frame at T, the instant of its owner's game this game shows (its owner's clock;
+// 0 unknown: the newest message's). Its owner states them every other frame, and the tick drives the root by the change
+// of its target from one frame to the next: taken from the newest message alone, that change was all of a message's step
+// on the frame it came and none on the next, so the root went at twice its owner's speed, then at none. In the play of
+// 2026-12-18 (build/sessions/20261218-023947, game B) a Moriblin_Dark's lifted TimerBarrelBomb moved 0.3 to 1.1 m and
+// 0.01 to 0.06 m on alternate frames while its owner's moved 0.37 to 0.41 m on each (check.py "carried": it shakes, 23
+// jumps), and the lag it left set off two of its three puts at once. The newest message was also ahead of the enemy's
+// frame it was put in, which is shown at T. So the part is read at T, as the enemy's own pose is: between the two kept
+// messages about T; past the newest, on at the step of the last two for at most the time between them; before the
+// oldest, the oldest. Two messages blended are of the same part, at most 0.2 s apart, the part's step between them at
+// most 2 m (more is a put or a new grip in its owner's game, not a motion: the later one is taken).
+static int hist_part(int s, int k, uint32_t okey) {   // the index of the part okey in kept message k (k 0 the newest), -1 none
+    if (k >= cs[s].hn) return -1;
+    int w = (cs[s].hw - k + CARRY_HIST) % CARRY_HIST;
+    for (int i = 0; i < cs[s].h[w].n; i++) if (cs[s].h[w].okey[i] == okey) return w * CARRY_N + i;
+    return -1;
+}
+static void part_at(int s, int i, int64_t T, float lp[3], float lr[9]) {
     const CPart *o = &cs[s].m.part[i];
     memcpy(lp, o->p, 12), memcpy(lr, o->r, 36);
-    int64_t dm = cs[s].m.ns - cs[s].pns;   // (the owner's clock: both its numbers, so only their difference is used)
-    if (i >= cs[s].pn || cs[s].pok[i] != o->okey || dm <= 0 || dm > 100000000 || now_ns < cs[s].take_ns) return;
-    float d[3] = {o->p[0] - cs[s].pp[i][0], o->p[1] - cs[s].pp[i][1], o->p[2] - cs[s].pp[i][2]};
-    if (len3(d) > 2.f) return;
-    uint64_t e = now_ns - cs[s].take_ns;
-    float u = e >= (uint64_t)dm ? 1.f : (float)e / (float)dm, q[4], qn[4];
-    for (int j = 0; j < 3; j++) lp[j] += d[j] * u;
-    coop_quat_unit_of_rot(o->r, q);
-    coop_quat_nlerp(cs[s].pq[i], q, 1.f + u, qn);
-    coop_rot_of_quat(qn, lr);
+    if (T <= 0 || !cs[s].hn) return;
+    int k = 0, a = -1, b = -1;
+    for (; k < cs[s].hn; k++) {   // (newest first: a, the newest at or before T; b, the one after it)
+        int x = hist_part(s, k, o->okey);
+        if (x < 0) break;
+        if (cs[s].h[x / CARRY_N].ns <= T) { a = x; break; }
+        b = x;
+    }
+    if (a < 0 && b < 0) return;
+    float p[3], q[4];
+    if (a < 0) {   // (T before every message kept: the oldest)
+        memcpy(p, cs[s].h[b / CARRY_N].p[b % CARRY_N], 12), memcpy(q, cs[s].h[b / CARRY_N].q[b % CARRY_N], 16);
+    } else {
+        const float *pa = cs[s].h[a / CARRY_N].p[a % CARRY_N], *qa = cs[s].h[a / CARRY_N].q[a % CARRY_N];
+        int64_t ta = cs[s].h[a / CARRY_N].ns;
+        memcpy(p, pa, 12), memcpy(q, qa, 16);
+        int c = b;
+        float u = 0;
+        if (b >= 0) {   // (between a and b)
+            int64_t tb = cs[s].h[b / CARRY_N].ns;
+            if (tb - ta > 200000000) c = -1; else u = (float)(T - ta) / (float)(tb - ta);
+        } else {        // (past the newest, a: on from the one before it, c)
+            c = hist_part(s, k + 1, o->okey);
+            int64_t tc = c >= 0 ? cs[s].h[c / CARRY_N].ns : 0;
+            if (c < 0 || ta - tc <= 0 || ta - tc > 200000000) c = -1;
+            else u = T - ta >= ta - tc ? -1.f : -(float)(T - ta) / (float)(ta - tc);   // (c's side of a, negative: on past a)
+        }
+        if (c >= 0) {
+            const float *pc = cs[s].h[c / CARRY_N].p[c % CARRY_N], *qc = cs[s].h[c / CARRY_N].q[c % CARRY_N];
+            float d[3] = {pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]};
+            if (len3(d) <= 2.f) {
+                for (int j = 0; j < 3; j++) p[j] = pa[j] + d[j] * u;
+                coop_quat_nlerp(qa, qc, u, q);
+            } else if (b >= 0 && u >= 0.5f) memcpy(p, pc, 12), memcpy(q, qc, 16);
+        }
+    }
+    memcpy(lp, p, 12), coop_rot_of_quat(q, lr);
 }
 // A build nothing holds up in the copy's game. The Yiga rider's vehicle hangs in the air in its owner's game, held there by
 // its rider's own AI (its Vehicle_Magic, made by main+0x249021c in the owner's record; a copy runs no AI), and fell in the
@@ -467,10 +506,10 @@ void coop_enemy_carry_tick(Cpu *c) {
         cs[s].n = cs[s].m.n;
         uint64_t root = cs[s].part[0];
         float tp[CARRY_N][3], tr[CARRY_N][9];
-        uint64_t now_ns = coop_sess_frame_ns();
+        int64_t T = cs[s].f_on && fr - cs[s].f_at <= 2 ? cs[s].f_T : 0;
         for (int i = 0; i < cs[s].m.n; i++) {
             float lp[3], lr[9];
-            part_now(s, i, now_ns, lp, lr);
+            part_at(s, i, T, lp, lr);
             from_local(P, R, lp, lr, tp[i], tr[i]);
             if (cs[s].part[i]) en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
         }
