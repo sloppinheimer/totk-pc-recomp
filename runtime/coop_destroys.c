@@ -695,7 +695,10 @@ void coop_players_placed_delete(uint64_t a, uint32_t reason) {   // (any thread:
     uint32_t no = coop_actor_id(a);
     plat_mutex_lock(&dnote_lk);
     for (int i = 0; i < DNOTE_N; i++)
-        if (dnote[i].used && dnote[i].a == a && dnote[i].no == no) { if (reason) dnote[i].unload = 1; else dnote[i].del0 = 1; }
+        if (dnote[i].used && dnote[i].a == a && dnote[i].no == no) {   // (the first answered one decides: a second ask after an
+            if (reason) dnote[i].unload |= !dnote[i].del0;              // accepted delete is refused, facts/engine.md 4.1)
+            else dnote[i].del0 |= !dnote[i].unload;
+        }
     plat_mutex_unlock(&dnote_lk);
 }
 // Whether a's death (that very actor) was noted within DNOTE_NS and ended in a destroy's delete, no unload's; the note
@@ -1236,9 +1239,12 @@ static void destroy_watch(uint64_t me) {
     CoopObj gone[COOP_OBJS_PER_PACKET], gone_w[COOP_OBJS_PER_PACKET];
     struct { uint64_t a, place, hash; uint32_t no; } gw[COOP_OBJS_PER_PACKET] = {{0}};   // (of gone[]: watched once it is told, not when an area goes)
     uint32_t wkey[COOP_OBJS_PER_PACKET];   // (of gone_w[]: its world key, for dnote_told)
-    CoopObj gone_d[COOP_OBJS_PER_PACKET];   // (the ones whose death was seen here, apart: a crowded scan tells these alone, and
-    int nd = 0;                              // eight others ahead of them in gone[] must not crowd them out)
-    struct { uint64_t a, place, hash; uint32_t no; } gwd[COOP_OBJS_PER_PACKET];
+    CoopObj gone_d[DNOTE_N];   // (the ones whose death was seen here, apart: a crowded scan tells these alone, and eight
+    int nd = 0;                // others ahead of them in gone[] must not crowd them out; as many as the notes)
+    struct { uint64_t a, place, hash; uint32_t no; } gwd[DNOTE_N];
+    uint8_t ds_snap[sizeof dsent];   // (the told-already marks before this scan's: a crowded scan puts them back)
+    int ds_snap_n = dsent_n;
+    memcpy(ds_snap, dsent, sizeof dsent);
     int ng = 0, nw = 0, going = 0;
     uint64_t scan_ns = plat_now_ns();
     dnote_judge(scan_ns);
@@ -1280,7 +1286,7 @@ static void destroy_watch(uint64_t me) {
             } else if (!ours && dwatch[i].stand) {   // ("A tree's cut": its delete request told a cut one; this one went uncut)
                 static int said_uncut;
                 if (said_uncut++ < 20) rt_log("coop: tree cut: %s (key %08x) went here without having been cut: not told", dwatch[i].name, dwatch[i].key);
-            } else if (!ours && !dwatch[i].worn && died && nd < COOP_OBJS_PER_PACKET) {   // (kept apart too, for a crowded scan)
+            } else if (!ours && !dwatch[i].worn && died && nd < DNOTE_N) {   // (kept apart too, for a crowded scan)
                 CoopObj *o = &gone_d[nd];
                 memset(o, 0, sizeof *o);
                 o->id = COOP_OBJ_KEYED | dwatch[i].key;
@@ -1417,16 +1423,27 @@ static void destroy_watch(uint64_t me) {
     if (going > 4) {   // more at once: an area going away, not a blast; but what died here broke here ("A placed thing's death seen here")
         CoopObj drop[COOP_OBJS_PER_PACKET];
         while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {}
-        // (the far and struck ones were not added in such a scan: far_quiet. The told-already marks this scan made for
-        // what it now does not send are taken back, so a later notice of them, a drop's, is not held back by them)
-        for (int k = 0; k < 32; k++) if (dsent[k].at == dtick) dsent[k].key = 0, dsent[k].at = 0;
-        for (int j = 0; j < nd; j++) {
-            uint32_t n = atomic_fetch_add(&n_dnote_crowd, 1) + 1;
-            if (n <= 40 || n % 50 == 0) rt_log("coop: %s (key %08x) went with %d others in one scan, but its death was seen here: told (%u so far)", gone_d[j].name, gone_d[j].id & ~COOP_OBJ_KEYED, going - 1, n);
-            gone[j] = gone_d[j], gw[j].a = gwd[j].a, gw[j].no = gwd[j].no, gw[j].place = gwd[j].place, gw[j].hash = gwd[j].hash;
-            dsent[dsent_n % 32].key = gone_d[j].id & ~COOP_OBJ_KEYED, dsent[dsent_n % 32].at = dtick, dsent_n++;
+        // (the far and struck ones were not added in such a scan: far_quiet, so the only marks this scan made are the
+        // watch's own for what goes. They are taken back, ring and cursor, so a later notice of what is not sent, a drop's,
+        // is not held back, and the marks of earlier sends stay; then the ones sent are marked)
+        memcpy(dsent, ds_snap, sizeof dsent), dsent_n = ds_snap_n;
+        for (int j0 = 0; j0 < nd; j0 += COOP_OBJS_PER_PACKET) {
+            int m = nd - j0 < COOP_OBJS_PER_PACKET ? nd - j0 : COOP_OBJS_PER_PACKET;
+            uint8_t pkd[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)m, COOP_OBJS_DESTROY};
+            memcpy(pkd, h, 4), memcpy(pkd + 4, gone_d + j0, m * sizeof(CoopObj));
+            coop_net_objs_send(pkd, 4 + m * (int)sizeof(CoopObj));
+            for (int j = j0; j < j0 + m; j++) {
+                const CoopObj *o = &gone_d[j];
+                dsent[dsent_n % 32].key = o->id & ~COOP_OBJ_KEYED, dsent[dsent_n % 32].at = dtick, dsent_n++;
+                glog_add(o, 1, 0), atomic_fetch_add(&n_gl_own, 1);
+                if (gwd[j].hash) gone_watch(gwd[j].a, gwd[j].no, gwd[j].place, gwd[j].hash, o->name, o->pos, "gone here", 0);
+                dnote_told(o->id);
+                uint32_t n = atomic_fetch_add(&n_dnote_crowd, 1) + 1;
+                if (n <= 40 || n % 50 == 0) rt_log("coop: %s (key %08x) went with %d others in one scan, but its death was seen here: the others are told (%u so far)", o->name, o->id & ~COOP_OBJ_KEYED, going - 1, n);
+            }
         }
-        ng = nd, nw = 0;
+        return;
     }
     {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
         CoopObj wg[COOP_OBJS_PER_PACKET];
