@@ -472,10 +472,35 @@ in the Link's frame), and back on its back after.
 - Carried (coop_standin_beam.c, 2026-12-18, built, not run): the owner reads the hand and end from the pool's first
   and last points after its draw, in its Link's frame, with the seven floats; the other games make the three effects at
   the stand-in with handles of their own, by the steps above.
-- **The held object's green glow** [open]: not found. Not the accept main+0x1c0b83c (holder link, SPR +0x20 bit 16, a
-  request flag on comps+0xb0 through main+0x4e6a4c, message 0x20510021). The UltraHandVoxel renderer
-  (main+0xb907b0, shaders ultra_hand_voxel_renderer and _cs, textures VFX_UltraHand_Connection_A_Alb/Nrm) is a lead;
-  what it draws from was not read.
+- **The held object's green glow** [open]: what turns it on is still not found. Ruled out or read so far
+  [read 2026-12-18, Ghidra and the lifted C, unless marked]:
+  - **The UltraHandVoxel renderer draws glue, not the held object.** It is made by main+0xb75d08 (vtable
+    main+0x36ba240) and set up by main+0xb907b0, and kept at `[[[main+0x395dc78]]+0x128]+0xb08` (the same graphics
+    object whose +0xae8 the beam's ray-cast writes); it holds a mutex at +0x728. Its entry adder main+0x1eee604 has one
+    caller, main+0x190e044, and its model adder main+0x1eee4a8 is reached only through main+0x1b880e0 <- main+0x1b0ad24,
+    whose two calls are both in main+0x190e044. main+0x190e044 works on a pair of physics bodies (its +0x48 and +0x4c)
+    and the actors on them, under the renderer's mutex: a bond between two parts [inferred from what it reads]. Not read:
+    the renderer's other methods (main+0x1eee9b0, called from main+0x28557a0 and main+0xdac28; those called from
+    main+0x1eedc48..0x1eeedec), so another feeder is not ruled out.
+  - **The connection-effect actors** on the Ultrahand manager `[[main+0x395f6f8]]` (the beam pool's owner) are glue
+    too: +0x98 count, +0xa0 slots of 0x5f0, each making an actor UltraHand_Connection_Effect2 (main+0x994048) whose
+    EffectInfo component's +8 is set to the slot; +0x20/+0x28 slots of 0xa70 make CombinedActorIntegrator actors
+    (main+0x993d10). Both are made ahead by main+0x993c1c.
+  - **The grab handshake has no visual step.** The part's update main+0x915dfc, on the hand reaching its target (state 3
+    to 4), sends 0x20510003 to the target (main+0x1d55494, the target from part +0xd8) and emits effects 1
+    (UltraHand_Hit, placed at the hit) and 8 (UltraHand_Grab, handle part +0xcf50, never placed in that function; ended
+    when the state falls below 3). The target's SPR handler main+0x1c0bf20 answers 0x20510003 with the accept
+    main+0x1c0b83c and 0x20510004; the part's handler main+0x1d5d0d4 on 0x20510004 links part +0xf8 and sets state 5.
+    The release main+0x1c0b8a8 (messages 0x20510005, 0x20510011) clears SPR +0x20 bit 16, calls main+0x4bf998 (sets
+    SPR +0x150 bit 8, on this part and on one it finds through comps+0x208) and clears request 3 on comps+0xb0
+    (main+0x2b244fc). comps+0xb0 is a request word (+0x90, bit n+3 for request n) with 35 callers of its setter: not a
+    look of its own [inferred].
+  - **Component 80 (comps+0x280)** is the model's draw parameters: main+0x9e72d0 writes its +0x64 and +0x68 (floats,
+    alpha-like, 1.0 by default) and flags +0xac (dirty bits) and +0xb4. Whether the glow is one of its fields was not
+    found: main+0x1b2220c (the Fuse attachment's, by its +0x320 and +0x428 [inferred]) and main+0x2e27b0 set +0xb4 bit 16; who reads it was not followed.
+  - Next step [proposed]: measure instead of reading. In a play, dump the held actor's comps+0x280 block (0..0x120)
+    and its SPR +0x150 the frame before and the frame after a grab, and diff; and check whether effect 8
+    (UltraHand_Grab) is the glow by ending part +0xcf50 while holding.
 Source: Ghidra, main+0x916860 and the functions named; re-notes "Zonai devices: what turns one on".
 
 **Abilities** [read, likely]: the ability end call main+0x205719c takes ids 1 UltraHand, 2 OneTouchBond (Fuse), 3
