@@ -397,7 +397,7 @@ static int node_given(uint64_t e) {
 static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow, int near) {
     uint64_t arr = 0;
     int off = 0, put = 0, moved = 0;
-    float worst = 0;
+    float worst = 0, big = 0;   // (big: the paired node farthest off, signed, for slots_apply's "A slot dragged along")
     if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = 0;
     if (!near) m->nd_off[slot] = 0;
     put = near && m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
@@ -429,6 +429,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
         if (fabsf(eu) <= 0.5f) atomic_fetch_add_explicit(&m->n_nd_in, 1, memory_order_relaxed);
         if (fabsf(eu) > m->nd_err_max) m->nd_err_max = fabsf(eu);
+        if (fabsf(eu) > fabsf(big)) big = eu;
         if (slow < 0.5f && eu < -0.5f * step / sp && eu > -1.5f && !(nf & 0xfd000) && !node_given(coop_rd_ptr(arr + 8ull * k))) __atomic_fetch_or((uint32_t *)(uintptr_t)nd, 8u, __ATOMIC_SEQ_CST);
         if (fabsf(eu) < ND_PUT_U) continue;
         off = 1;
@@ -450,6 +451,11 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
                    moved == 1 ? "" : "s", (double)worst, ND_PUT_FR, n2, atomic_load(&n_nd_gave), ND_PUTS);
     } else if (!off || !near) m->nd_off[slot] = 0;
     else if (m->nd_off[slot] < 255) m->nd_off[slot]++;
+    m->nd_big[slot] = big;
+    // (a watched slot's run: each compare with its farthest node behind its owner's by half to one and a half times the
+    // fall that began the watch, and ND_PUT_U at least, counts; any other, or a put, starts it again: "A slot dragged along")
+    int lags = m->bind_fr[slot] && !moved && big >= ND_PUT_U && big >= 0.5f * m->bind_fall[slot] && big <= 1.5f * m->bind_fall[slot];
+    m->bind_run[slot] = lags ? (uint8_t)(m->bind_run[slot] < 255 ? m->bind_run[slot] + 1 : 255) : 0;
 }
 static int clip_links(float lp[][3], int *nst);
 // (a copy) within EN_SEEN_M, horizontally, of a Link shown in its game: this game's or another player's stand-in, as
@@ -5012,6 +5018,7 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
 }
 static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float jump, float clock) {
     int moved = nodes_shift(g, slot, jump, clock);
+    if (moved && slot >= 0 && slot < EN_SLOT_N) m->bind_run[slot] = 0;   // (its nodes moved after the compare: "A slot dragged along" waits for a compare of them as they now stand)
     static _Atomic int said;   // (the first 6 of each copy, 400 in all: the first survey's 60 in all were used up by one copy)
     if (moved && m->node_said < 6 && atomic_fetch_add(&said, 1) < 400)
         m->node_said++, rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s moved with its clock (%s, %+.1f to %.1f)", (unsigned long long)actor, slot, moved,
@@ -5167,6 +5174,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         m->sa_frame = frame;
     }
     int near_lk = -1;   // (nodes_near_link, read once a call when a slot's nodes are compared)
+    uint32_t played_mask = 0;   // (bit i: slot i played in this call)
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
@@ -5359,10 +5367,44 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 rt_log("coop: en: clip: the copy %llx's slot %d: its owner's %s stood at %.1f for %.2f s and now plays from %.1f: played again here (%u so far)",
                        (unsigned long long)actor, i, cmd, owas, (double)(wns - m->was_moved_ns[i]) / 1e9, owc, k);
         }
+        // A slot dragged along by another slot's play here (history/PLAN.md O16, the enemy tour of 2026-12-18, Lynel).
+        // A Lynel holds one command in two slots, AttackOneHandSwordClose_A in slots 0 and 1, both at clock 26.60 when game
+        // B took it over at 3015.49 [read: B's take line]. B's AI, resuming its ConsecutiveAttack, played it again in slot 0,
+        // B telling a step back of AS[0] alone [read]; that B's slot 1 ran on is read from what is missing: A's copy saw no
+        // fall of its owner's slot-1 clock (no "played again" line for it, the log's cap not reached) and made 1 play. A's
+        // copy played slot 0 again as its owner's fell, and its slot 1 went back to the start with it: its XLink AS[1] frame
+        // stepped 27 -> 0 with no word from its owner, and its slot-1 node stood 27.6 units behind its owner's [read]. Four
+        // puts of +27.6 to +28.1 in one second, with no clock written there, were each gone within 10 frames, and it stood
+        // off until Move_Normal was played 2 s later, 29.4 units at most [read: the motion and put lines]. So in A's game
+        // that slot took its time from slot 0's play [inferred]; A's own AI had started it while A ran the Lynel, and B's,
+        // which ran on, came from a copy's play of its own, as slots_apply asks each slot (B's copy made 4 plays for 2
+        // changes of command) [inferred: the counts]. The Lynel of build/pose58b showed the same at its take-over (A a copy
+        // at 11878.27, slot 0 played again with its owner's word, AS[1] 13 -> 0 without one, a node 76 units off) [read].
+        // What stood off was the upper body's pose: the copy armed with its owner in 100 % of frames (check.txt).
+        // So when a copy plays a slot again within BIND_GIVE_FRAMES of this game giving the enemy away, each other slot
+        // holding that command and not played in this pass is watched for BIND_FRAMES: one whose nodes then stand ND_PUT_U
+        // or more behind its owner's by about the replayed slot's fall (half to one and a half times it) in BIND_OFF_FR
+        // compares running, with no move of its nodes by us between (bind_run), its owner's not played again, gets a play
+        // of its own here, and that play's clock write and node follow put it at its owner's clock. That a play of its own
+        // frees the slot from slot 0's is inferred from B's slot 1 alone. Not done: the new owner playing that slot again at its resume, so its copies follow by the fall test.
+        // Compiled, not seen.
+        #define BIND_FRAMES 30
+        #define BIND_OFF_FR 2
+        #define BIND_GIVE_FRAMES 60
+        int rebind = 0;
+        if (m->bind_fr[i] && frame - m->bind_fr[i] > BIND_FRAMES) m->bind_fr[i] = 0;
+        if (!again && !hold && m->bind_fr[i] && cmd[0] && coop_fnv_name(cmd) == o->cmd && o->cmd == m->bind_cmd[i] && m->bind_run[i] >= BIND_OFF_FR)
+            again = rebind = 1;
         if (m->was_cmd[i] != o->cmd || fabsf(owc - m->was_clk[i]) > 1e-3 || !m->was_moved_ns[i]) m->was_moved_ns[i] = wns;
         if (m->give_on && frame - m->give_frame >= GIVE_FRAMES) m->give_on = 0;
         m->was_cmd[i] = o->cmd, m->was_clk[i] = owc, m->was_sclk[i] = sc;
-        if (again) {
+        if (rebind) {
+            static _Atomic uint32_t n_bind;
+            uint32_t k = atomic_fetch_add(&n_bind, 1) + 1;
+            if (k <= 40 || !(k % 200))
+                rt_log("coop: en: clip: the copy %llx's slot %d: %s, its owner's not played again, %+.1f units off its owner's for %u frames after another slot's play here fell %.1f: played on its own (%u so far)",
+                       (unsigned long long)actor, i, cmd, (double)m->nd_big[i], (unsigned)m->bind_run[i], (double)m->bind_fall[i], k);
+        } else if (again) {
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f; shown %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, sc, swas, owc, owas);   // (its stated clocks, the fall test's; the shown ones, the hand-over's and the stood clip's)
         }
@@ -5387,7 +5429,15 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             memcpy(req + 0x18, &m1, 4), memcpy(req + 0x1c, &m1, 4);
             uint64_t pr = coop_guest_call(c, MOD_MAIN_BASE + FN_PLAY, (uint64_t)(uintptr_t)req, 0, 0, 0);
             atomic_fetch_add_explicit(&m->n_play, 1, memory_order_relaxed);
-            played = 1;
+            played = 1, played_mask |= 1u << i, m->bind_fr[i] = 0;   // (a slot's own play ends its watch: "A slot dragged along" above)
+            if (again && !rebind && m->give_frame && frame - m->give_frame < BIND_GIVE_FRAMES && owas - owc >= ND_PUT_U)   // (and the other slots holding this command are watched)
+                for (int j = 0; j < n && j < EN_SLOT_N; j++) {
+                    if (j == i || (played_mask >> j & 1)) continue;
+                    char cj[40];
+                    uint64_t sj = anim_slot(g, j);
+                    anim_cmd(sj, cj, sizeof cj);
+                    if (sj && cj[0] && !strcmp(cj, cmd)) m->bind_fr[j] = frame ? frame : 1, m->bind_cmd[j] = o->cmd, m->bind_fall[j] = owas - owc, m->bind_run[j] = 0;
+                }
             if (i < 4) {   // (for the XLink users' AS[i] record: its frame is the old clip's until the next update, coop_enemy_fx.c copy_as_make)
                 uint64_t d8 = 0;
                 coop_rd(g + 0xd8, &d8, 8);
@@ -5456,7 +5506,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             }
             memcpy((void *)(uintptr_t)(s + 0xd0), &o->rate, 4);
-            m->nd_off[i] = 0;
+            m->nd_off[i] = 0, m->bind_run[i] = 0;
             static _Atomic uint32_t n_far;
             uint32_t nf = atomic_fetch_add_explicit(&n_far, 1, memory_order_relaxed) + 1;
             if (nf == 1 || !(nf % 20000)) rt_log("coop: en: clip: far: the copy %llx's slot %d left to this game's own cheap step at rate %.2f, its owner's clock standing (%u frames so far)", (unsigned long long)actor, i, o->rate, nf);
@@ -5467,7 +5517,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (near_lk < 0) near_lk = nodes_near_link(actor);
             nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow, near_lk);
         }
-        else m->nd_off[i] = 0;
+        else m->nd_off[i] = 0, m->bind_run[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
@@ -8314,6 +8364,7 @@ void en_two_report(void) {
 
 // A cell taken for a new actor (coop_enemy.c en_cell_fresh), before its state is stored: this file's per-actor state starts again.
 void en_copy_cell_fresh(EnCell *m) {
+    m->give_on = m->give_still = 0, m->give_frame = 0;   // (another actor's give: slots_apply's hand-over tests, "A slot dragged along")
     atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0;
     m->born_frame = coop_sess_frame_no();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
@@ -8331,7 +8382,7 @@ void en_copy_cell_fresh(EnCell *m) {
     m->pinned = 0, m->show_qev = m->qev_asked = 0;
     for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
     m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
-    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0, m->bind_fr[k] = m->bind_cmd[k] = 0, m->bind_fall[k] = m->nd_big[k] = 0, m->bind_run[k] = 0;
     m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
     m->node_said = 0;
     // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
@@ -8366,7 +8417,8 @@ void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     // (a copy again after this game ran it: its first states judge a new play against its own clip, slots_apply)
     gm->give_on = gave;
     if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
-    for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = 0, gm->nd_cmd[k] = 0;
+    else gm->give_frame = 0;   // (a copy period that no give began: slots_apply's "A slot dragged along" reads it alone)
+    for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = 0, gm->nd_cmd[k] = 0, gm->bind_fr[k] = gm->bind_cmd[k] = 0, gm->bind_fall[k] = gm->nd_big[k] = 0, gm->bind_run[k] = 0;
     gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: slots_apply)
     // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
     // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: "The AI's hide")
