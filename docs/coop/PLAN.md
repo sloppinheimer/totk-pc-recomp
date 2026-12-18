@@ -96,6 +96,36 @@ runs; much of it was only built and read.
 5. Seen in the pictures of item 4, not reported: in follow mode game 2's camera looked nearly straight down while
    game 1's looked level. The follow keeps the two cameras' yaw only, not their pitch.
 
+### Where each item stands (2026-12-18: all merged into main and built; none played yet)
+
+- 1, cave wall: the cause was not the crowded scan. `WallCrack` was missing from `coop_obj_breakable`, and the wall
+  was 23.5 m from the Link, past the watch's 20 m. Now it is told from its drop at any distance, and a crowded scan
+  still tells a placed thing whose death the game asked. Check: bomb a cracked cave wall from over 20 m; both games
+  show it open.
+- 2, floating horn: not fixed; no log line ties it to an object yet. Mark it when seen.
+- 3, flickering bones: not looked at.
+- 4, skull seen in one game only: a woken copy head now asks its body's update dependency dropped, as its own AI
+  does. Check: knock a skull off in the game that doesn't run the skeleton; the other window shows it.
+- 5, follow camera pitch: kept at the leader's, its sense found by a probe. Check: game 2's view tilts with game 1's.
+- 6, arrow trails: the copy's flight object was read one pointer short, so no trail start ever ran; fixed. Whether
+  the trail now draws is the play's question; if not, the "made but not drawn" problem is next (`coop: arrow trail:`
+  lines in the log say which case).
+- 7, ZL in follow mode: passed to game 2, its camera left to its own lock-on while ZL is held.
+- 8, Ultrahand beam: built; the other player's cord, end glow and dust are drawn at their stand-in. The green glow on
+  what they hold is still missing (what draws it is not found). Check: hold something in one window, watch the other.
+- 9, skeleton camp copies vanishing and coming back after a head came off: a head's link back to its body re-keyed
+  the body, so the other game was told the skeletons were gone; fixed. Still open: a skeleton riding a skeleton horse
+  drawn 4 m off its horse in the other game.
+- 10, drops missing: arrow bundles are sent now (the "Arrow" rule caught them), and a copy no longer takes another
+  drop's note. The pipe was the game deleting it itself.
+- 11, weather: a false alarm of the audit; fixed there.
+- 12, animations out of step: all eight cases were idle enemies 75 to 200 m from both Links; the checker now leaves
+  them out. Nothing a player sees.
+- 13, skeleton horse drawn where it had stood while it walked on, about 90 m away: a real fault, not fixed; one debug
+  run decides between two causes. The other two cases were not sync faults.
+- 14, Yiga that can't be hit: a Yiga handed over mid-vanish kept its untouchable state as a copy; the copy now runs
+  the vanish's own end. Check: fight Yiga in the game that doesn't run them, after one vanishes and changes hands.
+
 ## Next
 
 1. The tester plays the current build. Anything that looks wrong goes on the list above.
