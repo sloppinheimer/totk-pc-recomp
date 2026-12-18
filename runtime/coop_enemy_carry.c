@@ -182,6 +182,7 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     if (!v) v = lifted_by(enemy);   // (what it carries: its parts the same way, a lone body its root)
     int s = v ? slot_of(cell, 1) : slot_of(cell, 0);
     if (s < 0) return;
+    if (cs[s].m_peer) cs[s].have_m = 0, cs[s].hn = 0, cs[s].m_peer = 0;   // (run here now: what another owner stated is not kept for a later copy)
     uint32_t fr = coop_sess_frame_no();
     if (!v) {   // (let go: an empty statement for a few frames, so the copy's game lets its own go at once)
         if (cs[s].no) cs[s].no = 0, cs[s].let_go = 8;
@@ -280,6 +281,13 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
             cs[sl].at = fr;
         }
     }
+    {   // (a new owner: what the old one stated is dropped at once, before any message of the new one's comes; its clock is
+        // not the old one's, so its first message is taken whatever its time, and part_at never blends the two. Before, a
+        // copy whose own rider kept its slot fresh drove its build by the old owner's last message, and a new owner whose
+        // clock was behind the old one's had every message refused until its clock passed the old owner's last)
+        int sl = slot_of(cell, 0);
+        if (sl >= 0 && cs[sl].m_peer != owner_peer) cs[sl].have_m = 0, cs[sl].hn = 0, cs[sl].lt_us = 0, cs[sl].m_peer = owner_peer;
+    }
     MCarry m;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_CARRY, en_state_key(id) ^ CARRY_KEY, &m, sizeof m, &age);
@@ -289,10 +297,8 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     if (!ok) { atomic_fetch_add(&n_bad, 1); return; }
     int s = slot_of(cell, 1);
     if (s < 0) return;
-    // (a new owner's clock is not its old owner's: its first message is taken whatever its time, and the old owner's kept
-    // messages are dropped, so part_at never blends the two. Before, a new owner whose clock was behind the old one's had
-    // every message refused until its clock passed the old owner's last)
-    if (cs[s].m_peer != owner_peer) cs[s].have_m = 0, cs[s].hn = 0, cs[s].m_peer = owner_peer;
+    // (and a time a second or more behind the last taken: another game on the same relay id, whose clock that is)
+    if (cs[s].m_peer != owner_peer || (cs[s].have_m && m.ns + 1000000000 < cs[s].m.ns)) cs[s].have_m = 0, cs[s].hn = 0, cs[s].lt_us = 0, cs[s].m_peer = owner_peer;
     if (!cs[s].have_m || m.ns > cs[s].m.ns) {
         cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
         int w = cs[s].hw = (cs[s].hw + 1) % CARRY_HIST;
@@ -359,8 +365,9 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 // jumps), and the lag it left set off two of its three puts at once. The newest message was also ahead of the enemy's
 // frame it was put in, which is shown at T. So the part is read at T, as the enemy's own pose is: between the two kept
 // messages about T; past the newest, on at the step of the last two for at most the time between them; before the
-// oldest, the oldest. Two messages blended are of the same part, at most 0.2 s apart, the part's step between them at
-// most 2 m (more is a put or a new grip in its owner's game, not a motion: the later one is taken).
+// oldest, the oldest. Two messages blended are of the same part and at most 0.2 s apart (across a wider gap, messages
+// lost, the part goes on past the first as it did before the second came, not back to it), the part's step between them
+// at most 2 m (more is a put or a new grip in its owner's game, not a motion: the later one is taken).
 static int hist_part(int s, int k, uint32_t okey) {   // the index of the part okey in kept message k (k 0 the newest), -1 none
     if (k >= cs[s].hn) return -1;
     int w = (cs[s].hw - k + CARRY_HIST) % CARRY_HIST;
@@ -388,10 +395,11 @@ static void part_at(int s, int i, int64_t T, float lp[3], float lr[9]) {
         memcpy(p, pa, 12), memcpy(q, qa, 16);
         int c = b;
         float u = 0;
+        if (b >= 0 && cs[s].h[b / CARRY_N].ns - ta > 200000000) b = -1;   // (a gap of lost messages: on from a, as before b came, not back to a)
         if (b >= 0) {   // (between a and b)
             int64_t tb = cs[s].h[b / CARRY_N].ns;
-            if (tb - ta > 200000000) c = -1; else u = (float)(T - ta) / (float)(tb - ta);
-        } else {        // (past the newest, a: on from the one before it, c)
+            u = (float)(T - ta) / (float)(tb - ta);
+        } else {        // (past a, the newest or the last before a gap: on from the one before it, c)
             c = hist_part(s, k + 1, o->okey);
             int64_t tc = c >= 0 ? cs[s].h[c / CARRY_N].ns : 0;
             if (c < 0 || ta - tc <= 0 || ta - tc > 200000000) c = -1;
