@@ -46,7 +46,10 @@
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
+#include "coop_contact.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_held.h"
+#include "coop_enemy_shot.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -62,7 +65,9 @@
 #define HIT_TYPE 0xfd30db51u       // "Hit"
 #define REQ_SZ 0x148
 
-typedef struct { Enid id; uint8_t kind, pad[3]; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;   // kind 0 a Link struck the enemy, 1 the enemy struck a Link
+// kind 0 a Link struck the enemy, 1 the enemy struck a Link; skey and idx: the record of the enemy's Shooter whose projectile
+// struck (kind 1), skey 0 none
+typedef struct { Enid id; uint8_t kind, pad[3]; uint32_t skey; int32_t idx; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;
 
 static uint64_t user_of(uint64_t a) {
     uint64_t k = coop_actor_comps(a), u = k ? coop_rd_ptr(k + 0x80) : 0;
@@ -79,8 +84,8 @@ static uint64_t enemy_of_user(uint64_t user) {   // the sync's enemy actor here 
 // the sync's enemy actor here that holds the thing whose user that is, 0 none. An armed enemy's blow on a Link names its
 // weapon as the source, as a Link's own does (mine_src below): in the enemy tour of 2026-12-18 the contacts of
 // a body (type 1) had their "G1" in 234 of 236 blows, and those of a held sword, two-handed weapon or spear (types 2 to
-// 4) in 17 of 136, so the other game showed no spark for them [read: the "h" and "r" events; that the
-// source is the weapon's user is inferred from the split and from the Link's own].
+// 4) in 17 of 136, so the other game showed no spark for them [read: the "h" and "r" events; the source
+// is the striking object's user, main+0x1b91768: "A shot's hit on a Link", below].
 static uint64_t enemy_of_gear(uint64_t user) {
     if (!user) return 0;
     for (int i = 0; i < EN_MAP_N; i++) {
@@ -91,6 +96,51 @@ static uint64_t enemy_of_gear(uint64_t user) {
         }
     }
     return 0;
+}
+// ---- A shot's hit on a Link -----------------------------------------------------------------------------------------
+// The request's source is never the attacker: main+0x1b92340 takes it, for a contact, from main+0x1b91768(entry): what is
+// fused to the striking object (the link at [[comps+0x208]+0xb0]) while the entry's byte +0x94 has bit 0 and that link
+// holds, else the striking object (the link at entry +0x60) [read]. Its user is the request's, 0 when it has none. So an
+// arrow's, a rock's or a beam's blow names the projectile's user, which is no enemy's and in no hand: the enemy tour
+// of 2026-12-18 has 302 blows by shots on a Link and no reaction event for any (17 Hits of a NormalArrow on an enemy named
+// the arrow in the same logs).
+// The requester (main+0x41bb20, the struck body's own calc) goes through the list [[comps+0x428]+0x50] of the struck actor
+// (count +0x18, entries of 0x1c0 bytes from +0x10, those whose byte +0x0a is 2 left out) and posts from inside that loop
+// [read], so the entry is still there when the hook runs: the enemy is the one its attacker, holder or shooter names.
+// Whether a copy's shot leaves a contact in a stand-in's list, and so makes its spark here already, is not read. The requester
+// reads that list for a stand-in too: the "T1" events are an enemy's body blows on one. So such a shot is looked for the
+// same way here and counts as this game's own post: the replay is then dropped, or that post not made when the replay came
+// first, as for a body's blow.
+static uint64_t blow_enemy(uint64_t entry, uint64_t w) {
+    uint64_t by = coop_contact_attacker(entry), h, me = coop_player_actor();
+    if (by && by == me) return 0;
+    for (int id = 1; by && id <= COOP_MAX_PLAYERS; id++) if (coop_player_standin(id) == by) return 0;   // (a Link's own)
+    if (by && coop_enemy_role(by)) return by;
+    if (by && (h = coop_enemy_holder(by)) && coop_enemy_role(h)) return h;
+    if (w && coop_enemy_role(w)) return w;
+    if (w && (h = coop_enemy_holder(w)) && coop_enemy_role(h)) return h;
+    return w ? coop_shooting_enemy(w) : 0;
+}
+// The enemy whose blow on the Link actor struck the Hit request from source user src is, 0 none; *obj its striking object.
+static uint64_t enemy_of_blow(uint64_t struck, uint64_t src, uint64_t *obj) {
+    uint64_t k = coop_actor_comps(struck), o = k ? coop_rd_ptr(k + 0x428) : 0, l = o ? coop_rd_ptr(o + 0x50) : 0, base, lost = 0;
+    int32_t cnt = 0, cap = 0;
+    *obj = 0;
+    if (!l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0 || !(base = coop_rd_ptr(l + 0x10))) return 0;
+    if (cnt > cap) cnt = cap;
+    for (int i = 0; i < cnt && i < 64; i++) {
+        uint64_t en = base + (uint64_t)i * 0x1c0, w = coop_link_actor(en + 0x60), e;
+        uint8_t out = 0;
+        if (!coop_rd(en + 0x0a, &out, 1) || out == 2) continue;
+        if (!w) {   // (the projectile gone since: the source is then another record's or none, so any)
+            if (!lost) lost = blow_enemy(en, 0);
+            continue;
+        }
+        uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), att = wc ? coop_link_actor_live(wc + 0xb0) : 0;
+        if (user_of(w) != src && !(att && user_of(att) == src)) continue;
+        if ((e = blow_enemy(en, w))) return *obj = w, e;
+    }
+    return lost;
 }
 static uint64_t enemy_of_id(Enid id) {
     for (int i = 0; i < EN_MAP_N; i++) {
@@ -104,6 +154,7 @@ static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, pro
     return coop_fnv1a(COOP_FNV_SEED, req + 0x38, REQ_SZ - 0x38);
 }
 static __thread int posting;
+static __thread uint64_t post_en;   // (the enemy whose blow is being posted: its source may be its projectile's user)
 static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
 #define OWN_N 16
 static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a stand-in's blow on an enemy, an enemy's on a stand-in, this game's own calc posted, and when)
@@ -114,12 +165,12 @@ static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a 
 // 37581.166 and T1 at 37581.205; the owner's G1 at 37581.029). So that own post is not made within REP_NS of the replay. The
 // post's answer is read by nobody [read: main+0x1b91ca8 overwrites x0, main+0x2b4f008 sets none].
 #define REP_NS 250000000ull
-static struct { _Atomic uint64_t enemy, tgt, ns; } rep_t[OWN_N];   // (a replay of an enemy's blow on a stand-in posted here: that enemy, the stand-in's user, when)
+static struct { _Atomic uint64_t enemy, tgt, ns; _Atomic int n; } rep_t[OWN_N];   // (replays of an enemy's blows on a stand-in posted here: that enemy, the stand-in's user, when the last, and how many have met no own post yet: a Lynel shoots several arrows at once)
 static _Atomic uint64_t n_rep;
 static int replayed(uint64_t e, uint64_t tgt) {
     uint32_t h = (uint32_t)(e >> 4) % OWN_N;
     if (atomic_load(&rep_t[h].enemy) != e || atomic_load(&rep_t[h].tgt) != tgt || en_now() - atomic_load(&rep_t[h].ns) >= REP_NS) return 0;
-    atomic_store(&rep_t[h].enemy, 0);   // (one for one: a second blow's is made)
+    if (atomic_fetch_sub(&rep_t[h].n, 1) <= 1) atomic_store(&rep_t[h].enemy, 0);   // (one for one: a further blow's is made)
     return 1;
 }
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
@@ -168,6 +219,14 @@ static double strike_age_ms(uint64_t victim) {   // (the newest note of this Lin
         if (atomic_load(&strk[i].victim) == victim) { uint64_t t = atomic_load(&strk[i].ns); if (t > best) best = t; }
     return best ? (double)(en_now() - best) / 1e6 : -1.0;
 }
+static uint64_t link_of_user(uint64_t user) {   // this Link or a stand-in of that user, 0 neither
+    uint64_t co[COOP_MAX_PLAYERS], me = coop_player_actor();
+    int ids[COOP_MAX_PLAYERS], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+    if (!user) return 0;
+    if (me && user_of(me) == user) return me;
+    for (int i = 0; i < k; i++) if (co[i] && user_of(co[i]) == user) return co[i];
+    return 0;
+}
 static int standin_src(uint64_t src) {   // (the source is another player's stand-in or its gear)
     uint64_t co[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
@@ -179,7 +238,7 @@ static int standin_src(uint64_t src) {   // (the source is another player's stan
     return 0;
 }
 // The request sent: an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it.
-static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me) {
+static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me, uint64_t obj) {   // (obj: what struck, 0 not known)
     // (this Link's blow on a copy here too: its owner's calc was to post the reaction for the blow sent whole, but in
     // survey-builder's camp runs on main 0c7186cb (build/perf-camp9, perf-camp10) game A, the owner, posted one for 1
     // of B's 18 blows on its enemies, and B sent none of them: 4 of 18 and 0 of 14 shown. The owner drops the replay
@@ -190,6 +249,7 @@ static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me) {
     uint32_t kb = 0;
     if (!coop_enemy_key(e, &ka, &kb)) return;
     m.id.a = ka, m.id.b = kb, m.kind = (uint8_t)kind;
+    if (obj && !coop_enemy_shot_rec(e, obj, &m.skey, &m.idx)) m.skey = 0, m.idx = 0;
     float at[3] = {0, 0, 0}, p[3];
     coop_rd((kind == 0 ? e : me) + COOP_ACTOR_POS, at, 12);
     memcpy(p, req, 12);
@@ -235,7 +295,7 @@ static void pend_match(uint64_t victim) {   // (en_hitfx_strikers, this Link's s
         static int said;
         if (said++ < 40) rt_log("coop: en: hit fx: a Hit on %llx with no strike note yet taken as this Link's %.0f ms later, when its hit list named this Link (late %u, lost %u of %u held)",
                                 (unsigned long long)victim, (double)(now - pend[i].ns) / 1e6, n_late, n_lost, n_pend);
-        send_fx(victim, 0, req, me);
+        send_fx(victim, 0, req, me, 0);
     }
     plat_mutex_unlock(&pend_lk);
 }
@@ -248,13 +308,27 @@ int en_hitfx_hook(Cpu *c) {
     memcpy(&src, req + 0x28, 8), memcpy(&tgt, req + 0x30, 8);
     // (the enemies of the target's and the source's users, each looked up once: a scan of the sync's cells)
     uint64_t et = enemy_of_user(tgt), es = et ? 0 : enemy_of_user(src);
-    if (!et && !es && src && !posting && ((mu && tgt == mu) || standin_src(tgt))) es = enemy_of_gear(src);
-    if (!et && !es && src && !posting && mu && tgt == mu) {   // (a blow on this Link from something else, an enemy's arrow or a world object: not sent; said, to read which)
+    uint64_t obj = 0, struck_link = !et && !es && !posting ? link_of_user(tgt) : 0;
+    if (posting && !et && !es) es = post_en;
+    if (struck_link && src) es = enemy_of_gear(src);
+    if (struck_link && !es && (es = enemy_of_blow(struck_link, src, &obj))) {   // (a shot's, or what is fused to a weapon)
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60) {
+            char en[48], on[48];
+            uint32_t sk = 0;
+            int32_t ix = 0;
+            int rec = obj && coop_enemy_shot_rec(es, obj, &sk, &ix);
+            rt_log("coop: en: hit fx: a Hit on %s from source user %llx is %s %llx's, struck with %s (%s %08x/%d)", struck_link == me ? "this Link" : "a stand-in", (unsigned long long)src,
+                   coop_actor_name(es, en, sizeof en), (unsigned long long)es, obj ? coop_actor_name(obj, on, sizeof on) : "a thing gone", rec ? "its projectile" : "no projectile of its own", sk, ix);
+        }
+    }
+    if (struck_link && !es) {   // (from something else, a world object: not sent; said, to read which)
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40) {
             WhoScan ws = {src, 0, ""};
-            coop_actors_all(who_fn, &ws);
-            rt_log("coop: en: hit fx: a Hit on this Link from source user %llx, no enemy's of the sync nor what one holds (%s %llx): not sent", (unsigned long long)src, ws.a ? ws.nm : "no actor found", (unsigned long long)ws.a);
+            if (src) coop_actors_all(who_fn, &ws);
+            rt_log("coop: en: hit fx: a Hit on %s from source user %llx, no enemy's of the sync, nor what one holds or shot (%s %llx): %s", struck_link == me ? "this Link" : "a stand-in", (unsigned long long)src,
+                   ws.a ? ws.nm : src ? "no actor found" : "no source", (unsigned long long)ws.a, struck_link == me ? "not sent" : "not counted as this game's own");
         }
     }
     int kind = -1;
@@ -318,7 +392,7 @@ int en_hitfx_hook(Cpu *c) {
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
     // (an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it: see the head)
-    if (!posting) send_fx(e, kind, req, me);
+    if (!posting) send_fx(e, kind, req, me, obj);
     return 0;
 }
 
@@ -362,6 +436,12 @@ int en_hitfx_msg(const CoopCtrMsg *msg, int from) {
     atomic_fetch_add(&n_got, 1);
     return 1;
 }
+// Whether a user can be a Hit's source: the bits the game tests before it makes a reaction, users' words +0x24 and +0x2c at the
+// type's bit, main+0x3a5e348's low five (main+0x1b91844 tests its own source so, after its post) [read].
+static int src_ok(uint64_t u) {
+    uint32_t bit = 0, a = 0, b = 0;
+    return u && coop_rd(MOD_MAIN_BASE + 0x3a5e348, &bit, 4) && coop_rd(u + 0x24, &a, 4) && coop_rd(u + 0x2c, &b, 4) && ((a & b) >> (bit & 31) & 1);
+}
 // At phase 0 (coop_enemy_copy.c en_copy_phase0): each received request posted here with this game's users.
 void en_hitfx_phase0(Cpu *c) {
     // (posted where the game's own posts go, the x0 it passed them. main+0x395f518 is a pointer slot: the poster
@@ -404,11 +484,19 @@ void en_hitfx_phase0(Cpu *c) {
         for (int j = 0; j < 3; j++) p[j] = at[j] + m->rel[j];
         memcpy(req, p, 12);
         uint64_t su_src = m->kind == 0 ? su : eu, su_tgt = m->kind == 0 ? eu : su;
+        if (m->kind == 1 && m->skey) {   // (a shot: from this game's own projectile of that record when it can be a source, else from the enemy)
+            uint64_t p = coop_enemy_shot_proj(e, m->skey, m->idx), pu = p ? user_of(p) : 0;
+            int own = src_ok(pu);
+            static _Atomic int said;
+            if (own) su_src = pu;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: hit fx: player %d's Link struck by projectile %08x/%d of the enemy %llx: posted from %s", hq[r % HQ_N].from, m->skey, m->idx, (unsigned long long)e, own ? "that projectile here" : p ? "the enemy (the projectile's user takes no part)" : "the enemy (no such projectile here)");
+        }
         memcpy(req + 0x28, &su_src, 8), memcpy(req + 0x30, &su_tgt, 8);
-        posting = 1;
+        posting = 1, post_en = m->kind == 1 ? e : 0;
         coop_guest_call(c, MOD_MAIN_BASE + FN_REACT_POST, mgr + 0x30, (uint64_t)(uintptr_t)req, 0, 0);
-        posting = 0;
-        if (m->kind == 1) atomic_store(&rep_t[h].ns, en_now()), atomic_store(&rep_t[h].tgt, su), atomic_store(&rep_t[h].enemy, e);
+        posting = 0, post_en = 0;
+        if (m->kind == 1 && !(atomic_load(&rep_t[h].enemy) == e && atomic_load(&rep_t[h].tgt) == su && en_now() - atomic_load(&rep_t[h].ns) < REP_NS)) atomic_store(&rep_t[h].n, 0);
+        if (m->kind == 1) atomic_fetch_add(&rep_t[h].n, 1), atomic_store(&rep_t[h].ns, en_now()), atomic_store(&rep_t[h].tgt, su), atomic_store(&rep_t[h].enemy, e);
         atomic_fetch_add(&n_posted, 1);
     }
     atomic_store(&hq_r, r);
