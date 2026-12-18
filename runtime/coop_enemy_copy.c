@@ -6565,7 +6565,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {
             static __thread EnSlot tslot[EN_SLOT_N];
             static __thread float takv[EN_AK_N];
-            int ton = 0, tn = 0;
+            int ton = 0, tn = 0, tak = m->take_ak;   // (this take-over's floats still to put: en_copy_owner_before sets it, a first own calc clears it)
             uint8_t takm = 0;
             for (int tries = 0; st == EM_OWNED && tries < COOP_SEQ_TRIES; tries++) {
                 uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
@@ -6577,8 +6577,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 ton = 0;
             }
             // (its old owner's node-written animation floats first, as a copy's before its clips, and with no time limit:
-            // ak_take. Its AI starts from them, and the frame pass, which stated them until now, reads them back after)
-            if (ton) ak_put(c, actor, m, takm, takv, 0);
+            // ak_take. Its AI starts from them, and the frame pass, which stated them until now, reads them back after.
+            // Only while this take-over's take_ak holds: take_slots outlives a take-over whose first own calc came while
+            // it still thought (that path clears take_ak alone), so a later switch-off and wake of the same actor would
+            // have put long-stale floats on its own AI's blackboard; the commit review)
+            if (ton && tak) ak_put(c, actor, m, takm, takv, 0);
             m->take_slots = 0, m->take_ak = 0;
             // (only on a first own calc within 0.5 s of the change of owner: one later starts from clips its old owner
             // has since left; the lead's review of 77816a86)
@@ -8554,7 +8557,11 @@ void en_copy_cell_fresh(EnCell *m) {
     m->born_frame = coop_sess_frame_no();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
     m->pb_since = m->pb_kick = 0;
-    m->take_ak = 0;   // (no other actor's take-over floats stated for this one: ak_take)
+    // (no other actor's take-over stated or started for this one: ak_take and the take-over block of en_copy_precalc.
+    // take_slots and the shown floats were kept across actors, so an actor gone before its first own calc after a
+    // take-over left them, and a new actor at its address bound as this game's (a first claim binds without
+    // en_copy_owner_before) put the old actor's floats on its blackboard at its first wake; the commit review)
+    m->take_ak = 0, m->take_slots = 0, m->take_ns = 0, m->show_akm = 0, memset(m->show_akv, 0, sizeof m->show_akv);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
     atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
     for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);

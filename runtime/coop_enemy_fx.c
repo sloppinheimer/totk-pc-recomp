@@ -685,10 +685,13 @@ static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS s
 #define ASB_Q 8   // (an owner's step-back words held per copy's cell and slot between the net thread and the copy's pre-calc)
 typedef struct { int32_t fr, was; uint32_t crc; } AsbWord;   // (one word: the frame its owner's record fell to, the frame before, its name's CRC)
 static void asb_take(EnCell *m, AsbWord w[4][ASB_Q], uint8_t n[4]);   // (the same: the step backs its owner told per slot, each its own)
+static void as_took(uint64_t actor, EnCell *m);      // (below, "A carried frame at a change of owner")
+static void asb_drop(int cell);                      // (below: the step backs told for a cell and not taken, dropped)
 static void xlreq_send(uint64_t actor, EnCell *m);   // (below, "A copy's request slots")
 void en_fx_owned(uint64_t actor, EnCell *m) {
     en_holdkid_owned(actor, m);
     en_zstuck_owned(actor, m);
+    as_took(actor, m);   // (its frames carried as a copy, given back before its own records are told: asb_send)
     xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), xlreq_send(actor, m), matph_send(actor, m);
 }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
@@ -797,7 +800,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
                 uint8_t pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4], lastnplay[4]; uint32_t pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40];
                 uint32_t renamed_at[4];
-                int32_t carry[4], carry_was[4], lastd[4]; uint32_t carry_at[4]; uint8_t rel[4]; } asp[EN_MAP_N];   // (renamed_at: the frame "played again unseen" named the slot again)   // (carry, rel: "A loop's wrap of the copy's own" below)
+                int32_t carry[4], carry_was[4], lastd[4]; uint32_t carry_at[4]; uint8_t rel[4]; uint32_t okey; } asp[EN_MAP_N];   // (okey: its owner and epoch when last given, as_okey)   // (renamed_at: the frame "played again unseen" named the slot again)   // (carry, rel: "A loop's wrap of the copy's own" below)
 // A loop's wrap of the copy's own (the enemy tour of 2026-12-18): an owner's AS[k] record is given (int) of its slot's
 // +0xf8 by the XLink component's bridge (main+0x253cb0, from main+0x2526e4 under its +0x18 bit 13), named when the
 // slot's +200 bit 5 says a new play, else its frame alone written [read]. That frame need not wrap with the loop: the
@@ -919,6 +922,68 @@ static void asb_say(uint64_t actor, int k, const char *how, const char *nm, int3
 }
 static _Atomic uint32_t n_as_over;
 static uint32_t as_over[EN_MAP_N];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
+// A carried frame at a change of owner (Codex's review of the carry, 2026-12-18). A copy's AS[k] record carried on
+// past its own wrap holds lastu + carry at +0x24, and the pass's last seen frame (+0x28) as much. Taken over here, the
+// record's writer is the game's own bridge again (en_asbridge_hook leaves a record alone outside EM_COPY), which gives
+// it (int) of the slot's +0xf8 [read: 5.6 of docs/coop/facts/enemies.md]: below the carried frame under the same
+// action, so the pass fired that action's start triggers again on this game alone [inferred from main+0x390670's test
+// as read in "An owner's AS slot frame stepping back"; not run], and asb_send, whose baseline was the carried frame,
+// told the copies a step back the owner never made. And a copy whose owner changed carried a frame against the earlier
+// owner's words. So at a change of owner each carried slot's records still at their carried frame under the carried
+// name are put back at the frame last given without the carry, +0x24 and +0x28 both (+0x24 alone would be the fall),
+// the carry is dropped, and the owner's step-back baselines start again (asb_rebase). After it the slot's own frame
+// runs on from there, at or above it until its loop next wraps. Done by whichever comes first: the owner's pre-calc
+// (en_fx_owned, before asb_send), the bridge's call on an enemy run here (en_asbridge_hook, before the bridge writes),
+// or the copy's next give under another owner or epoch (copy_as_make). [not handled: a real wrap of the slot's own in
+// the same frame as the take-over is given as the forward move it is not, its start triggers not fired]
+static _Atomic uint8_t asb_rebase[EN_MAP_N];   // (per cell: the owner's step-back baselines start again, asb_send)
+static _Atomic uint32_t n_as_settled;
+static uint32_t as_okey(EnCell *m) {   // (its entry's owner and epoch as one number, as show_c0key; 0 no entry)
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
+    return (uint32_t)en_tab[i].owner ^ (uint32_t)(en_tab[i].owner >> 32) ^ en_tab[i].epoch * 2654435761u;
+}
+static void as_settle(uint64_t actor, int cell, const char *why) {   // (asp_busy held by the caller, asp[cell] this actor's)
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), U[2] = {xl ? coop_rd_ptr(xl + 0x70) : 0, xl ? coop_rd_ptr(xl + 0x78) : 0};
+    for (int k = 0; k < 4; k++) {
+        if (!asp[cell].carry[k]) continue;
+        int r = asp[cell].rec[k];
+        int32_t was = asp[cell].lastu[k] + asp[cell].carry[k], to = asp[cell].lastu[k];
+        uint32_t crc = asp[cell].last[k][0] ? name_crc(asp[cell].last[k]) : 0;
+        int put = 0;
+        for (int w = 0; w < 2 && r >= 0 && crc; w++) {
+            uint64_t rec = xl_rec(U[w], r);
+            int32_t f = 0, seen = 0;
+            uint32_t rc = 0;
+            if (!rec || !coop_rd(rec + 0x20, &rc, 4) || !coop_rd(rec + 0x24, &f, 4) || !coop_rd(rec + 0x28, &seen, 4) || rc != crc || f != was) continue;
+            *(int32_t *)(uintptr_t)(rec + 0x24) = to;   // (read just above: the record is there)
+            if (seen > to) *(int32_t *)(uintptr_t)(rec + 0x28) = to;
+            put++;
+        }
+        uint32_t q = atomic_fetch_add_explicit(&n_as_settled, 1, memory_order_relaxed);
+        if (q < 20 || !((q + 1) % 200)) {
+            char an[48];
+            rt_log("coop: en: fx: %s %llx slot %d (%s): its carried frame %d given back to %d at a change of owner, %s, %d records (%u so far)", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, asp[cell].last[k], (int)was, (int)to, why, put, q + 1);
+        }
+        asp[cell].carry[k] = 0, asp[cell].carry_at[k] = 0, asp[cell].carry_was[k] = 0, asp[cell].rel[k] = 0;
+    }
+    atomic_store(&asb_rebase[cell], 1);
+}
+static int as_carried(uint64_t actor, EnCell *m, int cell) {   // (this actor's records hold a carried frame)
+    if (asp[cell].actor != actor || asp[cell].gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return 0;
+    for (int k = 0; k < 4; k++) if (asp[cell].carry[k]) return 1;
+    return 0;
+}
+// (an enemy run here, from its pre-calc and its bridge's call: one try, as copy_as_make's; held, the other comes next)
+static void as_took_at(uint64_t actor, EnCell *m, const char *why) {
+    int cell = en_cell(m);
+    if (!as_carried(actor, m, cell) || asbr_hold == cell + 1) return;
+    uint8_t z = 0;
+    if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 1)) return;
+    if (as_carried(actor, m, cell)) as_settle(actor, cell, why);
+    atomic_store(&asp_busy[cell], 0);
+}
+static void as_took(uint64_t actor, EnCell *m) { as_took_at(actor, m, "its pre-calc run here"); }
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t AS = coop_anim_player(actor), tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
@@ -933,9 +998,18 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     // 159158aa8, where an insect's copy had been, so its records and last names were the insect's, and its users were
     // given none of its owner's AS[0] commands (Walk, JumpAttack: 0 of its owner's 8 FireAttack, 0 of 7 VoNotice) while its
     // AppearLand came 33 times from the trigger pass; A's copy, at an address of its own, showed its owner's)
-    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed), okey = as_okey(m);
+    if (asp[cell].actor == actor && asp[cell].gen == agen && asp[cell].okey != okey) {   // (another owner or epoch: "A carried frame at a change of owner")
+        if (as_carried(actor, m, cell)) as_settle(actor, cell, "a copy under another owner");
+        asp[cell].okey = okey;
+        // (nor are an earlier owner's words: one told just before the change, or before this game took it over and kept
+        // through its time run here, would be given against the new owner's frames. Words of the new owner's that came
+        // since the change, at most this frame's, are lost with them; Codex's review of the carry's take-over)
+        asb_drop(cell);
+        for (int k = 0; k < 4; k++) asp[cell].pend[k] = 0, asp[cell].pend_at[k] = 0, asp[cell].renamed_at[k] = 0, asbw[cell][k].n = 0, asbw[cell][k].renamed_crc = 0, memset(&asbw[cell][k].rel, 0, sizeof asbw[cell][k].rel);
+    }
     if (asp[cell].actor != actor || asp[cell].gen != agen) {
-        asp[cell].actor = actor, asp[cell].gen = agen;
+        asp[cell].actor = actor, asp[cell].gen = agen, asp[cell].okey = okey;
         for (int k = 0; k < 4; k++) {
             char want[8];
             snprintf(want, sizeof want, "AS[%d]", k);
@@ -2433,7 +2507,7 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
 // reviewer's point, 2026-11-25); both orders, a word with no step back and a step back with no word are counted on
 // the "given its AS slots" line. The slot index and frame are bounded before use.
 typedef struct { Enid id; uint32_t seq; uint8_t k, pad[3]; int32_t frame, was; uint32_t crc; } MAsBack;   // (crc: the record's +0x20, the CRC of the name it stepped back under)
-static struct { uint64_t actor; uint32_t gen, tried, seq; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[EN_MAP_N];
+static struct { uint64_t actor; uint32_t gen, tried, seq, okey; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[EN_MAP_N];   // (okey: the owner and epoch its baselines are of, as_okey)
 // (per copy's cell and slot: the step backs told and not taken, each its own word with the enemy it was told for, a
 // ring the net thread fills (asb_msg, head) and the copy's pre-calc empties (asb_take, tail); a full ring drops the new
 // word, counted)
@@ -2447,12 +2521,18 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
-    int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen;
+    // (and of this ownership: a baseline read in an earlier time this game ran it is no step from now; and one that a
+    // carried frame given back made (as_settle) starts again: "A carried frame at a change of owner")
+    uint32_t okey = as_okey(m);
+    asb_drop(cell);   // (words told for it as a copy and not taken: none is for an enemy run here, asb_msg)
+    int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen || asb_own[cell].okey != okey;
+    if (!fresh && atomic_exchange(&asb_rebase[cell], 0)) for (int k = 0; k < 4; k++) asb_own[cell].crc[k] = 0, asb_own[cell].fr[k] = -1;
     int missing = 0;
     for (int k = 0; k < 4 && !fresh; k++) missing |= asb_own[cell].rec[k] < 0;
     if (fresh || (missing && fno - asb_own[cell].tried >= RAG_RETRY)) {   // (its records found, or looked for again: their frames now are not a step)
         if (fresh) memset(&asb_own[cell], 0, sizeof asb_own[cell]), memset(asb_own[cell].rec, -1, sizeof asb_own[cell].rec);
-        asb_own[cell].actor = actor, asb_own[cell].gen = en_tab[i].gen, asb_own[cell].tried = fno;
+        if (fresh) atomic_store(&asb_rebase[cell], 0);
+        asb_own[cell].actor = actor, asb_own[cell].gen = en_tab[i].gen, asb_own[cell].okey = okey, asb_own[cell].tried = fno;
         for (int k = 0; k < 4; k++) {
             if (asb_own[cell].rec[k] >= 0) continue;   // (only the slots not found yet: a found one keeps its frame, so a step back now is told; the reviewer, 2026-11-25)
             char want[8];
@@ -2475,6 +2555,8 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         int32_t fr = 0;
         if (!rec || !coop_rd(rec + 0x20, &crc, 4) || !coop_rd(rec + 0x24, &fr, 4)) continue;
         uint64_t act = coop_rd_ptr(rec + 0x30);
+        // (a frame still carried from its time as a copy, not yet given back (as_took held): no baseline from it)
+        if (asp[cell].actor == actor && asp[cell].gen == en_tab[i].gen && asp[cell].carry[k]) { asb_own[cell].crc[k] = 0, asb_own[cell].fr[k] = -1; continue; }
         int back = crc == asb_own[cell].crc[k] && act > 0x10000 && asb_own[cell].fr[k] >= 0 && fr < asb_own[cell].fr[k];
         int32_t was = asb_own[cell].fr[k];
         asb_own[cell].crc[k] = crc, asb_own[cell].fr[k] = fr;
@@ -2511,6 +2593,10 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
         break;
     }
     return 1;
+}
+static void asb_drop(int cell) {   // (the copy's or the owner's pre-calc, the ring's one reader: every waiting word dropped)
+    int c = cell & (EN_MAP_N - 1);
+    for (int k = 0; k < 4; k++) atomic_store_explicit(&asb_qtail[c][k], atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), memory_order_release);
 }
 static void asb_take(EnCell *m, AsbWord w[4][ASB_Q], uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell)
     int c = en_cell(m), any = 0;
@@ -2594,7 +2680,11 @@ int en_asbridge_hook(Cpu *c) {
     if (asbr_inside) return 0;
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    if (!m) return 0;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) {   // (run here: its frames carried as a copy given back before the bridge writes, "A carried frame at a change of owner")
+        as_took_at(actor, m, "its bridge run here");
+        return 0;
+    }
     atomic_fetch_add_explicit(&n_asbr_copies, 1, memory_order_relaxed);   // (called on a copy at all: before the tests below)
     int cell = en_cell(m);
     uint64_t xl = coop_rd_ptr(comp + 0x80);

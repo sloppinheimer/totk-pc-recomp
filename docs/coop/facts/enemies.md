@@ -669,6 +669,11 @@ DirectionAngle by family (2026-12-18, read from the RomFS; no run):
   waiting when the slot had gone on to B (late, or declined at the name change) let B's own wrap through as a fall
   and dropped its carry; the copy's pass would then fire B's one-shots that its owner did not. **read** in the code
   (the review of that day); that it happened in a play is **inferred**, not seen. Written 2026-12-18; not run.
+- At a change of owner a carried frame is given back: the records still at their carried frame are put at the frame
+  last given without the carry, +0x24 and +0x28 both, and the owner's step-back baselines start again
+  (coop_enemy_fx.c, "A carried frame at a change of owner"). Taken over without it, the game's own bridge would write
+  the slot's lower frame under the same action, a fall the pass fires on and asb_send would tell. **inferred** from
+  the reads above; written 2026-12-18, not run.
 - A Toby's owner renamed its Fly record mid-command (Fly_Glige from the naming at 2266.39, then Vo_Flying from the
   pass) and its copy did neither. **measured** (same tour); the cause is **open**, not addressed by the carry.
 - The two sides can also hold different names: under UseHorn the Bokoblin Boss's owner held Order_NearAttack_Loop (CRC

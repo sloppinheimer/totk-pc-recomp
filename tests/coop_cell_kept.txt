@@ -64,8 +64,6 @@ pin | set by coop_enemy_copy.c
 qev_frame | set by coop_enemy_copy.c
 rate_own | set by coop_enemy_copy.c
 seq | set by coop_ctr.c, coop_enemy_arm.c, coop_enemy_copy.c, coop_enemy_fx.c, coop_enemy_pose.c, coop_enemy_rel.c, coop_enemy_shot.c, coop_enemy_zstuck.c, coop_mount.c, coop_net.c, coop_notices.c, coop_players.c, coop_sage.c
-show_akm | set by coop_enemy_copy.c
-show_akv | set by coop_enemy_copy.c
 show_bbv | set by coop_enemy_copy.c
 show_bkm | set by coop_enemy_copy.c
 show_bkv | set by coop_enemy_copy.c
@@ -114,8 +112,6 @@ sw_pend | set by coop_enemy_copy.c
 sw_qcount | set by coop_enemy_copy.c (read into it from the game)
 sw_root | set by coop_enemy_copy.c
 sw_try | set by coop_enemy_swarm.c
-take_ns | set by coop_enemy.c
-take_slots | set by coop_enemy.c, coop_enemy_copy.c
 tex_mat | set by coop_enemy_copy.c
 tex_par | set by coop_enemy_copy.c
 throw_drop | set by coop_enemy_copy.c
