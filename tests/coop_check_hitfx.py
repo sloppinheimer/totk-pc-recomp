@@ -24,14 +24,14 @@ def frames(t0, t1):
     return [{'t': t0 + k * 0.1, 'a': [[EN, 0.0, 0.0, 0.0]]} for k in range(int((t1 - t0) * 10) + 1)]
 
 
-def secs(x):
-    return [{'t': float(t), 'links': [[x, 0.0, 0.0]], 'a': []} for t in range(0, 40)]
+def secs(x, a=()):
+    return [{'t': float(t), 'links': [[x, 0.0, 0.0]], 'a': list(a)} for t in range(0, 40)]
 
 
-def run(EA, EB, FB, bx):
+def run(EA, EB, FB, bx, ab=()):
     fail = []
     with contextlib.redirect_stdout(io.StringIO()):
-        check.hitfx_judged(EA, EB, fail, FA=frames(0, 39), FB=FB, me_ids=(1, 2), SA=secs(0.0), SB=secs(bx))
+        check.hitfx_judged(EA, EB, fail, FA=frames(0, 39), FB=FB, me_ids=(1, 2), SA=secs(0.0), SB=secs(bx, ab))
     return fail
 
 
@@ -47,6 +47,7 @@ CASES = [
     ('unloaded there, its Link 400 m off: left out', run(blows, [], frames(0, 10), 400.0), 0),
     ('no actor there, its Link 20 m off: a loss', run(blows, [], frames(0, 10), 20.0), 1),
     ('its Link 400 m off, the actor there: a loss', run(blows, [], frames(0, 39), 400.0), 1),
+    ('its Link 80 m off, the actor in its seconds alone: a loss', run(blows, [], frames(0, 10), 80.0, [{'id': EN}]), 1),
     ('both Links within 40 ms, all posted', run(both_a, both_b, frames(0, 39), 5.0), 0),
     ('a shockwave of its own, posted in the other game', run(shock_a, shock_b, frames(0, 39), 5.0), 0),
     ('a shockwave of its own, not posted there', run([], shock_b, frames(0, 39), 5.0), 1),

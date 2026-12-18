@@ -449,11 +449,14 @@ static int node_given(uint64_t e) {
 // Enemy_Bokoblin_Middle ac88e3f217830758, run by A 38 m from A's Link, clock at 529.5 for 10 s with 0 AS updates, had its
 // copy in B (81 m from B's Link) fall 15 units a second behind A's nodes: four puts in 1.5 s, then 58.5 units off, round
 // the loop and back [read: both games' clip, motion and put lines]. So such a copy's nodes are put at its owner's
-// whenever they are ND_FRESH_U off, uncounted. The put moves a node's time before its step with it, so no event of the clip is crossed
-// and none is raised, as in its owner's reduced body, which arms nothing. Not in a slow motion (a hit-stop's is its own).
+// whenever they are ND_FRESH_U off, uncounted. The put moves a node's time before its step with it, so no event of the
+// clip is crossed and none is raised, as in its owner's reduced body, which arms nothing. Not in a slow motion (a
+// hit-stop's is its own), nor in a play's window, whose owner's state may still hold the play before's node (the stated
+// pace stays low for some frames after a play ends a stand), nor in a frame slots_apply writes the clock, which moves the
+// nodes with it after this; and only a node whose definition is active once on each side (the review of 03dc7e26).
 static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow, int near, int fresh, int stands) {
     uint64_t arr = 0;
-    int off = 0, put = 0, moved = 0, fmoved = 0, fseen = 0, smoved = 0, paired = 0;
+    int off = 0, put = 0, moved = 0, fmoved = 0, fseen = 0, smoved = 0, paired = 0, away = 0;   // (away: a paired node ND_PUT_U off before any write here)
     float worst = 0, fworst = 0, big = 0;   // (big: the paired node farthest off, signed, for slots_apply's "A slot dragged along")
     if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = m->nd_fput[slot] = m->nd_held[slot] = 0, m->nd_fsns[slot] = 0;
     if (!near) m->nd_off[slot] = 0;
@@ -499,23 +502,25 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         // with the new clock, and one held on past a late packet is the same state; a review, 2026-12-18)
         int now = near && fresh && same == 1 && osame == 1 && !put && slow >= 0.999f && m->nd_fput[slot] < ND_FRESH_PUTS;
         int far3 = fabsf(eu) >= ND_PUT_U;
-        if (fabsf(eu) < (now || stands ? ND_FRESH_U : ND_PUT_U)) continue;
+        int stand = stands && same == 1 && osame == 1;
+        away |= far3;
+        if (fabsf(eu) < (now || stand ? ND_FRESH_U : ND_PUT_U)) continue;
         // (two states by their own stamps, show_ndsns, not the state shown: a replay shown from the later state before T
         // reached it showed that state's nodes under the earlier one's stamp, and the same nodes came again under their own
         // once T did, one observation counted as two; a review, 2026-12-18)
         int64_t ns_src = m->show_ndsns[slot < EN_SLOT_N ? slot : 0];
-        if (now && !stands && !(m->nd_fsns[slot] && m->nd_fsns[slot] != ns_src && m->nd_fdef[slot] == (uint16_t)ix && fabsf(eu - m->nd_feu[slot]) <= ND_FRESH_U)) {
+        if (now && !(m->nd_fsns[slot] && m->nd_fsns[slot] != ns_src && m->nd_fdef[slot] == (uint16_t)ix && fabsf(eu - m->nd_feu[slot]) <= ND_FRESH_U)) {
             if (!fseen) fseen = 1, m->nd_fsns[slot] = ns_src ? ns_src : 1, m->nd_fdef[slot] = (uint16_t)ix, m->nd_feu[slot] = eu;
             now = 0;
         }
         float nt = t + err, tb = 0, np = 0;
         int loops = (nf & 2) && len > 0;
         if (loops) nt = node_wrap(nt, len, 1);
-        if (!(put || now || stands) || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) { off |= far3; continue; }   // (its owner's at the clip's end: the end's own handling is not ours to write)
+        if (!(put || now || stand) || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) { off |= far3; continue; }   // (its owner's at the clip's end: the end's own handling is not ours to write)
         tb = tb + err > 0 ? tb + err : 0, np = np + err > 0 ? np + err : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
         node_stated(nd);
-        if (stands) smoved++;   // (put: not a frame off)
+        if (stand) smoved++;   // (put: not a frame off)
         else if (now) fmoved++, fworst = fabsf(eu) > fabsf(fworst) ? eu : fworst;   // (put: not a frame off)
         else off |= far3, moved++, worst = fabsf(eu) > fabsf(worst) ? eu : worst;
     }
@@ -541,7 +546,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
                    moved == 1 ? "" : "s", (double)worst, ND_PUT_FR, n2, atomic_load(&n_nd_gave), ND_PUTS);
     } else if (!off || !near) m->nd_off[slot] = 0;
     else if (m->nd_off[slot] < 255) m->nd_off[slot]++;
-    if (off || !near) m->nd_held[slot] = 0;   // (ND_HELD_FR; a compare with no node paired says nothing of it)
+    if (away || !near) m->nd_held[slot] = 0;   // (ND_HELD_FR; a compare with no node paired says nothing of it)
     else if (paired && m->nd_puts[slot] && ++m->nd_held[slot] >= ND_HELD_FR) m->nd_held[slot] = m->nd_puts[slot] = 0;
     m->nd_big[slot] = big;
     // (a watched slot's run: each compare with its farthest node behind its owner's by half to one and a half times the
@@ -5745,7 +5750,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (stated && !hold && !played) {
             if (near_lk < 0) near_lk = nodes_near_link(actor);
             nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow, near_lk, fresh && (have_d8 ? due_u : 1) && e >= -band && e <= 0.5f,
-                       o->pace && o->pace < 26 && o->rate > 0 && ei >= 0 && ei < EN_N && !en_kind_animal(en_tab[ei].kind));
+                       !fresh && e >= -3.f && e <= 1.5f && o->pace && o->pace < 26 && o->rate > 0 && ei >= 0 && ei < EN_N && !en_kind_animal(en_tab[ei].kind));
         }
         else m->nd_off[i] = 0, m->bind_run[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;

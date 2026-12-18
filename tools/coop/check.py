@@ -2275,15 +2275,17 @@ HITFX_FAR_M = 60.0   # ... and is left out when that game's Link is at least thi
 
 def hitfx_gone(e, rows, mine, snaps):
     """the other game has no actor of the enemy of reaction e, and its Link is far from it: no frame row of it there within
-    HITFX_GONE_S (rows: {id: its rows' times}; a row is written for every enemy within 120 m of any Link shown there, the
-    stand-in of the Link it struck among them), and its own Link (snaps: its seconds, links[0]) HITFX_FAR_M or more from
-    where the striker's game has the enemy (mine: {id: [(t, place)]}). False when a place is not known. In
+    HITFX_GONE_S (rows: {id: its rows' times}; written within 40 m of any Link shown there, the stand-in of the Link it
+    struck among them), nor is it in that game's seconds about the blow (snaps; within 120 m), and its own Link
+    (links[0]) HITFX_FAR_M or more from where the striker's game has the enemy (mine: {id: [(t, place)]}). False when a place is not known. In
     the survey of 2026-12-18 (Bokoblin_Bone_D) B's Link had ridden 335 to 509 m off, B had unloaded the Bokoblins, and
     A's five blows there were counted as lost; B's log says "no actor of its enemy here" of each. One missing near the
     other Link is still judged"""
     t, ts = e['t'], rows.get(e['a'], [])
     i = bisect.bisect_left(ts, t - HITFX_GONE_S)
     if i < len(ts) and ts[i] <= t + HITFX_GONE_S:
+        return False
+    if any(abs(s['t'] - t) <= 1.5 and any(isinstance(x, dict) and x.get('id') == e['a'] for x in s.get('a') or ()) for s in snaps):
         return False
     at = min(mine.get(e['a'], ()), key=lambda r: abs(r[0] - t), default=None)
     s = min((s for s in snaps if s.get('links')), key=lambda s: abs(s['t'] - t), default=None)
