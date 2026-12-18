@@ -110,6 +110,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               other game's event it matches
   made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
               the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
+              (an effect each game makes by its own camera, OWN_VIEW, is left out of both and counted)
   ends        a held effect's or a trail's end (main+0x3aab38, the "q" lines; records from the stop events on), paired
               with its own start by its event's "ev" (records from the event numbers on; older ones by key) and each
               owner's spell with its copy's: the copy's end STOP_S or more after its owner's, or STOP_S or more
