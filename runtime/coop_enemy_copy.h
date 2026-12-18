@@ -41,7 +41,6 @@ int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
 int coop_enemy_mat_shown(const EnCell *m);
 void en_ai_hide_calc(uint64_t node);
 void en_nohit_calc(uint64_t node, int perception);
-void en_pa_tick(uint64_t node);
 uint64_t en_state_key(Enid id);
 void coop_cam_pack(Cpu *c, NetState *st);
 void en_two_report(void);   // logs the one-owner-two-targets counters that changed

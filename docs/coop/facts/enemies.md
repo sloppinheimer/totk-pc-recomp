@@ -1323,11 +1323,13 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
   lock-on word goes from 1 to 0. Used by the
   Yiga's warp `Assassin_Common.common.warpcore` (the Blademaster's and the footsoldier's DoronDisappear / DoronAppear),
   whose immediate parameters set ChemicalOn, HitOnlyGround, IsLifeGageOff, IsStealthPeception, IsWaitEndInactive and
-  NoChangeCct...; the node ticks through main+0x1920 like any other. **read** (decompiles; the parameters by their name
-  offsets in the 1.4.3 pack). An actor whose AI stops inside the node keeps all of it: the tester's game 1 gave a Yiga
-  footsoldier away 2.4 s into its vanish, and its copy there could not be struck or locked onto for the rest of the
+  NoChangeCct... **read** (decompiles; the parameters by their name offsets in the 1.4.3 pack). The graphs of 56 actor
+  packs name it or a global module that runs it (pop-up Lizalfos and Octoroks, Wizzrobes, Lynels, bone Bokoblins and Moblins, Phantom Ganon, the
+  Gloom swarms, Sages among them). That it ticks through the node tick main+0x1920 is **assumed**, not read (the fix
+  logs its first tick for each enemy run here: "ticks a vanish node"). An actor whose AI stops inside the node keeps
+  all of it: the tester's game 1 gave a Yiga footsoldier away 2.4 s into its vanish, and its copy there could not be struck or locked onto for the rest of the
   fight while the owner's game locked onto it. **inferred** from the logs of 2026-12-18 (marks 4 to 8) and the
-  decompiles; the fix (coop_enemy_copy.c "A vanish left entered") runs the node's Leave.
+  decompiles; the fix (coop_enemy_copy.c "A vanish left entered", Yiga only) runs the node's Leave on such a copy.
 
 ### 12.7 The graph census of outward acts
 
