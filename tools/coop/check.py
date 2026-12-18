@@ -3994,10 +3994,10 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                 continue
             if (i, sec) in framed:   # (judged every frame there, the copy at its lag: drawn pose below)
                 continue
-            # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
+            # (nor a model either game does not draw: asleep (state 3 or 6) or hidden (its drawn bit clear, its not-drawn mask
             # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
             # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
-            if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
+            if any(x.get('st') in (3, 6) or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
                 continue
             if any(x.get('vw', 3) != 3 for x in (a, b)):
                 # (nor where either game does not draw it in a camera ("vw", the LOD view class): a copy not drawn is not
@@ -4046,8 +4046,11 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                     if not part.match(a['n']) or a.get('ds'):
                         continue
                     b = acts[1 - g].get(i)
-                    out_a = a.get('st') != 6 and not a.get('hide')
-                    out_b = b is not None and b.get('st') != 6 and not b.get('hide')
+                    # (asleep is state 3 or 6, as the runtime's COOP_STATE_ASLEEP: a Stal head sleeps in its body's slot in
+                    # state 3 from its making until a wake. Read as out, the heads a copy body's game had made asleep read
+                    # "out in game B as a copy" 40 to 46 s in the tester's follow play of 2026-12-18)
+                    out_a = a.get('st') not in (3, 6) and not a.get('hide')
+                    out_b = b is not None and b.get('st') not in (3, 6) and not b.get('hide')
                     if a.get('r') == 'o':
                         if out_a and not out_b:
                             names[i] = a['n']
@@ -4068,10 +4071,10 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
         # owner's, plus a quarter second of the owner's speed for the copy's lag (the lead, 2026-11-24)
         for g in (0, 1):
             for i, a in acts[g].items():
-                if not a.get('part') or a.get('r') != 'o' or a.get('st') == 6:
+                if not a.get('part') or a.get('r') != 'o' or a.get('st') in (3, 6):
                     continue
                 b = acts[1 - g].get(i)
-                if b is None or b.get('r') != 'c' or b.get('st') == 6:
+                if b is None or b.get('r') != 'c' or b.get('st') in (3, 6):
                     continue
                 part_sits_n[0] += 1
                 op = prev[g].get(i)
