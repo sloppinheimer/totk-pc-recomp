@@ -602,6 +602,27 @@ every enemy). Continuous inputs across 20 enemy ASBs: DirectionAngle, GroundNorm
 - During ragdoll and recovery the animation player's flag G+0x124 bit 5 is set. **read**
 - Bones: a Bokoblin has 76, a Chuchu 25. **read**
 
+### 5.6 A copy's XLink AS records
+
+- The XLink component's update main+0x2526e4 names each AS[k] record itself when its +0x18 has bits 13 and 14 (every
+  enemy read so far: +0x18 0001e3ff). For slot k it takes the slot's playing node, index (int16) at
+  [[AS+0x20] + 0x48 k] + 0xc0, its record in the animation resource's node table at +0x40 (0xb0 bytes each). The
+  record's +0 is a name id: the same id as the slot record's +0x10 only writes the record's frame (+0x24) with the
+  node's own frame, (uint) of the float at [node record + 0x20]. A new id names it (main+0x2546ac) by the name text at
+  table +0x98 index id >> 16, at the frame (int) of the slot's +0x100. The Skl group (+0x18 bit 14, its slots from +0x30)
+  does the same from the skeleton's clips. **read** (Ghidra, 2026-12-18)
+- So the owner's record frame is its node's, not the slot's clock, and on some loops it does not wrap: the Lynel
+  Junior's Move_Normal record read frames 42, 94, 143, 203 two seconds apart on its owner and once fell 408 -> 0, while
+  its copy's (named from the slot by copy_as_make, coop_enemy_fx.c) wrapped each 0.6 s lap. Every lap the copy's
+  trigger pass (main+0x390670) fired the action's start triggers again (Vo_Roar_Move, 59 against its owner's 30).
+  **measured** (the enemy tour of 2026-12-18, Lynel; the foot lines' slot tables). Which nodes' frames run on and which
+  wrap is **open** (the Bokoblin Boss's BattleWalk record wrapped 47 -> 0 on its owner).
+- The two sides can also hold different names on a record: during UseHorn the Bokoblin Boss's owner held
+  Order_NearAttack_Loop (CRC a49d3699) on the record where its copy held another name (8a8b7f9c, not identified), and
+  the owner's Horn_Necklace (each lap, from the pass) came 7 times against the copy's 2. A Toby's owner renamed its Fly
+  record mid-command (Fly_Glige from the naming at 2266.39, then Vo_Flying from the pass) and its copy did neither.
+  **measured** (same tour); the cause on the copy's side is **open**.
+
 ## 6. Perception and targets (was: spec B.6, B.21, B.22)
 
 ### 6.1 The manager and the emitters
