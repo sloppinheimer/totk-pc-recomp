@@ -2545,7 +2545,7 @@ static struct { uint64_t actor; uint32_t gen, tried, seq, okey; uint32_t crc[4];
 // (per copy's cell and slot: the step backs told and not taken, each its own word with the enemy it was told for and
 // the owner and epoch it was received under, a ring the net thread fills (asb_msg, head) and the copy's pre-calc
 // empties (asb_take, tail); a full ring drops the new word, counted)
-static struct { int32_t fr, was; uint32_t crc, idb, epoch, at; uint64_t ida, owner; } asb_q[EN_MAP_N][4][ASB_Q];
+static struct { int32_t fr, was; uint32_t crc, idb, epoch, at; uint64_t ida, owner; uint8_t held; } asb_q[EN_MAP_N][4][ASB_Q];   // (at: the frame it came; held: a take left it, asb_take_ring)
 static _Atomic uint32_t asb_qhead[EN_MAP_N][4], asb_qtail[EN_MAP_N][4];
 static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other, n_asb_full, n_asb_stale;
 static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
@@ -2619,15 +2619,17 @@ static int asb_push(int c, int k, int32_t fr, int32_t was, uint32_t crc, uint64_
     if (h - t >= ASB_Q) return 0;
     asb_q[c][k][h % ASB_Q].fr = fr, asb_q[c][k][h % ASB_Q].was = was, asb_q[c][k][h % ASB_Q].crc = crc;
     asb_q[c][k][h % ASB_Q].ida = ida, asb_q[c][k][h % ASB_Q].idb = idb;   // (the enemy it was told for: another's on this cell is dropped when taken)
-    asb_q[c][k][h % ASB_Q].owner = owner, asb_q[c][k][h % ASB_Q].epoch = epoch, asb_q[c][k][h % ASB_Q].at = at;
+    asb_q[c][k][h % ASB_Q].owner = owner, asb_q[c][k][h % ASB_Q].epoch = epoch, asb_q[c][k][h % ASB_Q].at = at, asb_q[c][k][h % ASB_Q].held = 0;
     atomic_store_explicit(&asb_qhead[c][k], h + 1, memory_order_release);
     return 1;
 }
 // (the copy's pre-calc, the ring's one reader: the words for enemy (ida, idb) under ownership (owner, epoch) given, each
 // slot's in order. A word of another enemy, or of an earlier owner or epoch, is dropped, counted. One of a later
 // ownership than this give read (the change came between the read and the take) is left with those after it for the
-// next take, which reads the change first; ASB_WIN frames after it came it is dropped, so a slot is never held. ok: the
-// cell has an entry. w NULL: the owner's drop, which takes none: a word of this ownership is left as well)
+// next take, which reads the change first; ASB_WIN frames after it came it is dropped, so a slot is never held, and so is
+// a word left once and taken under its own ownership only then (Codex's review of this ring: a copy whose pre-calc
+// paused would have given it as new). ok: the cell has an entry. w NULL: the owner's drop, which takes none: a word of
+// this ownership is left as well)
 static void asb_take_ring(int c, int ok, uint64_t ida, uint32_t idb, uint64_t owner, uint32_t epoch, uint32_t fno, AsbWord w[4][ASB_Q], uint8_t n[4]) {
     for (int k = 0; k < 4; k++) {
         uint32_t h = atomic_load_explicit(&asb_qhead[c][k], memory_order_acquire), t = atomic_load_explicit(&asb_qtail[c][k], memory_order_relaxed);
@@ -2636,8 +2638,9 @@ static void asb_take_ring(int c, int ok, uint64_t ida, uint32_t idb, uint64_t ow
             const AsbWord e = { asb_q[c][k][t % ASB_Q].fr, asb_q[c][k][t % ASB_Q].was, asb_q[c][k][t % ASB_Q].crc };
             if (!ok || ida != asb_q[c][k][t % ASB_Q].ida || idb != asb_q[c][k][t % ASB_Q].idb) { atomic_fetch_add(&n_asb_other, 1); continue; }
             int o = asb_own_cmp(asb_q[c][k][t % ASB_Q].owner, asb_q[c][k][t % ASB_Q].epoch, owner, epoch);
-            if ((o > 0 || (!w && !o)) && fno - asb_q[c][k][t % ASB_Q].at <= ASB_WIN) break;
-            if (o || !w) { atomic_fetch_add(&n_asb_stale, 1); continue; }
+            int old = fno - asb_q[c][k][t % ASB_Q].at > ASB_WIN;
+            if ((o > 0 || (!w && !o)) && !old) { asb_q[c][k][t % ASB_Q].held = 1; break; }
+            if (o || !w || (asb_q[c][k][t % ASB_Q].held && old)) { atomic_fetch_add(&n_asb_stale, 1); continue; }
             if (n[k] < ASB_Q) w[k][n[k]++] = e;
             atomic_fetch_add(&n_asb_used, 1);
         }

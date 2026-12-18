@@ -77,6 +77,14 @@ int main(void) {
     asb_take_ring(3, 2, E, 1, O1, 2, 700 + ASB_WIN + 1, w, n);
     asb_take_ring(3, 1, E, 1, O2, 2, 800, w, n);
     want(n[2] == 0, "a later ownership's word is not held past ASB_WIN");
+    // (a word left once, and taken under its own ownership only after ASB_WIN, is not given as new; one never left is)
+    asb_push(3, 2, 3, 9, B, E, 1, O2, 3, 1600);
+    asb_take_ring(3, 1, E, 1, O2, 2, 1601, w, n);
+    asb_take_ring(3, 1, E, 1, O2, 3, 1620, w, n);
+    want(n[2] == 0, "a word left for a later ownership and taken past ASB_WIN is dropped");
+    asb_push(3, 2, 4, 9, B, E, 1, O2, 3, 1700);
+    asb_take_ring(3, 1, E, 1, O2, 3, 1750, w, n);
+    want(n[2] == 1 && w[2][0].fr == 4, "a word never left is given whenever it is taken, as before");
     // (the owner's drop, no words given: the earlier ownerships' go, the next owner's stay for its copy)
     asb_push(3, 3, 1, 9, A, E, 1, O1, 1, 900);
     asb_push(3, 3, 2, 9, B, E, 1, O2, 3, 900);

@@ -2217,8 +2217,8 @@ static void pa_leave(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   //
 // attachment link [D+0x10]; sent as the builds' devices are (from the device's queue to [D+0x380], another word: 0x3b7
 // against 0x15b8 for one flamethrower [seen]) none took. ON by default: in the repro
 // at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
-// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none
-// for 600 frames. In the tour of 2026-12-18 no try took in either game, so the switch also makes the message
+// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per difference (a stated
+// state, under one owner and epoch, on one device), then none for 600 frames. In the tour of 2026-12-18 no try took in either game, so the switch also makes the message
 // handler's own writes on the device's node (coop_ctn.c coop_ctn_dev_switch_from).
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
     // (both links by their ids: a weapon let go of, or a device taken off it, still left its pointer in a stale link, and
@@ -2335,12 +2335,18 @@ static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     // 600 frames: Codex's review of 1733575c)
     int16_t ei = atomic_load(&m->en);
     uint32_t okey = ei >= 0 && ei < EN_N && en_tab[ei].used ? (uint32_t)en_tab[ei].owner ^ (uint32_t)(en_tab[ei].owner >> 32) ^ en_tab[ei].epoch * 2654435761u : 0;
-    if (want != m->devon_want || okey != m->devon_okey || d != m->devon_dev) m->devon_want = want, m->devon_okey = okey, m->devon_dev = d, m->devon_tries = 0;
+    // (a device link read as none for a moment is no other device)
+    if (want != m->devon_want || okey != m->devon_okey || (d && d != m->devon_dev)) m->devon_want = want, m->devon_okey = okey, m->devon_tries = 0;
+    if (d) m->devon_dev = d;
     if (m->devon_tries >= 6 && fr - m->devon_frame >= 600) m->devon_tries = 0;   // (6 spent: none for 600 frames, then again)
-    if (d && coop_ctn_dev_on(d) == (want & 1)) {   // (as its owner's: the tries spent are done with, so a later difference starts afresh)
+    if (d && coop_ctn_dev_on(d) == (want & 1)) {
+        // (as its owner's, and still so 15 frames after the last try: the tries spent are done with, so a later difference
+        // starts afresh. One that goes back within them is the same difference: its tries go on counting to 6)
         static _Atomic int said_ok;
-        if (m->devon_tries && atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
-        m->devon_tries = 0;
+        if (m->devon_tries && fr - m->devon_frame >= 15) {
+            if (atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
+            m->devon_tries = 0;
+        }
         return;
     }
     if (!d || fr - m->devon_frame < 15 || m->devon_tries >= 6) return;
