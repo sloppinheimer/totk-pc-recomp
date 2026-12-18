@@ -16,7 +16,7 @@ typedef struct { int used, cell, take_from; uint32_t epoch; uint64_t owner; Enid
 #define Q_SZ 0x1980
 #define BONE_SZ 48
 typedef struct {
-    _Atomic int state; uint8_t kind, via, sub, own, restate, end_hold; char bone[BONE_SZ]; uint32_t key; int32_t idx; uint32_t index_arg, pkey; int32_t pidx;
+    _Atomic int state; uint8_t kind, via, sub, own, restate, end_hold, early; char bone[BONE_SZ]; uint32_t key; int32_t idx; uint32_t index_arg, pkey; int32_t pidx;
     uint64_t actor, q_addr, taken_ns; Enid id; int64_t ns; int cell, from; uint16_t seq; _Atomic uint8_t ended; uint8_t q[Q_SZ];
     uint8_t flag, dragon, fruit, res_asked, want, lie_tries, seen_st, tgt, bare; int tries, eu_tries; uint32_t epoch; uint64_t stood_ns, seen_ns, due_ns, fa_pick; float va[3], vb[3], start[3];
 } Shot;
@@ -26,7 +26,9 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 #define EN_N 2
 #define EN_MAP_N 4
 #define CNT_K 4
-#define SHOT_N 8
+#define SHOT_N 64
+#define COOP_MAX_PLAYERS 8
+#define coop_net_valid_id(i) ((i) >= 1 && (i) <= COOP_MAX_PLAYERS)
 #define SEC 1000000000ull
 #define ENM_SHS 64
 #define ENM_PROJ 80
@@ -82,7 +84,8 @@ static int en_peer_id(uint64_t inc) { return (int)inc; }
 static int enid_eq(Enid a, Enid b) { return a.a == b.a && a.b == b.b; }
 static En *en_find(Enid id) { return enid_eq(en_tab[0].id, id) ? &en_tab[0] : NULL; }
 static int en_cell(const EnCell *m) { (void)m; return 0; }
-static void cseq_taken(Enid id, uint64_t o, uint16_t seq) { (void)id, (void)o, (void)seq; }
+static int numbered;
+static void cseq_taken(Enid id, uint64_t o, uint16_t seq) { (void)id, (void)o, (void)seq; numbered++; }
 static int coop_dragon_copy_peer(int i) { (void)i; return 0; }
 static void charge_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void hs_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
@@ -298,25 +301,43 @@ int main(void) {
     put_shot(0, 1, 16), put64(shots[0].q + 0x20, FOREIGN);
     en_shot_precalc(&cpu, 0x5000, &cellv);
     want(sleeps == 1 && rec[0xdf] == 1 && !shots[0].state, "nor a refused prepare");
+    put_shot(0, 1, 1), shots[0].state = 2, shots[0].from = 1;
+    put_shot(1, 2, 50), shots[1].from = 3, put64(shots[1].q, FOREIGN);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(shots[0].state == 2 && !shots[1].state, "and an old owner's refused shoot ends no waiting prepare of the new one's");
+    put_shot(1, 2, 2), shots[1].from = 1, put64(shots[1].q, FOREIGN);
+    en_shot_precalc(&cpu, 0x5000, &cellv);
+    want(!shots[0].state, "as its sender's own does");
     rec[0xdf] = 0, replaying = 0;
     // whose shot it is
     En *e = &en_tab[0];
     h.from = 1, h.taken_ns = now_ns;
-    want(shot_owner_ok(&h, e), "the owner's shot is taken");
+    want(shot_owner_ok(h.from, h.taken_ns, e), "the owner's shot is taken");
     h.from = 3;
-    want(!shot_owner_ok(&h, e), "another game's is not");
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "another game's is not");
     now_ns += SEC / 10, e->owner = 3;
-    want(shot_owner_ok(&h, e), "until its claim comes");
+    want(shot_owner_ok(h.from, h.taken_ns, e), "until its claim comes");
     h.from = 1, h.taken_ns = now_ns + SEC;
-    want(shot_owner_ok(&h, e), "its old owner's is, a second after the change");
+    want(shot_owner_ok(h.from, h.taken_ns, e), "its old owner's is, a second after the change");
     h.taken_ns = now_ns + 3 * SEC;
-    want(!shot_owner_ok(&h, e), "and not three");
-    h.taken_ns = now_ns, now_ns += SEC / 10, shot_owner_ok(&h, e), e->owner = 4;
-    want(shot_owner_ok(&h, e), "two quick changes lose neither old owner");
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "and not three");
+    h.taken_ns = now_ns, now_ns += SEC / 10, shot_owner_ok(h.from, h.taken_ns, e), e->owner = 4;
+    want(shot_owner_ok(h.from, h.taken_ns, e), "two quick changes lose neither old owner");
     e->id.a = 78, h.from = 3;
-    want(!shot_owner_ok(&h, e), "another enemy in the entry has no old owners of it");
-    e->id.a = 77, e->owner = 1, h.from = 0;
-    want(!shot_owner_ok(&h, e), "a shot of no player is not taken");
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "another enemy in the entry has no old owners of it");
+    h.from = 5, h.taken_ns = now_ns, e->epoch += 2, e->owner = 1;
+    want(shot_owner_ok(h.from, h.taken_ns, e), "with an owner passed unseen, its late shot is taken");
+    h.taken_ns = now_ns + 3 * SEC;
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "but not three seconds later");
+    e->id.a = 77, now_ns += 10 * SEC, numbered = 0;
+    for (int i = 0; i < SHOT_N + 8; i++) { static CoopCtrMsg m; MShot ms = { .id = {77, 1, 0}, .kind = 2, .key = 7, .idx = 1, .seq = 9 }; m.type = ENM_PROJ, m.len = (int)offsetof(MShot, z), m.from = 3, memcpy(m.d, &ms, offsetof(MShot, z)); en_shot_msg(&m, 3); }
+    int n3 = 0;
+    for (int i = 0; i < SHOT_N; i++) n3 += shots[i].state == 2 && shots[i].early;
+    shoot_msg(9);
+    want(n3 == EARLY_N && numbered == 1, "another game's flood takes its share of the slots and no number, and the owner's shot is taken");
+    for (int i = 0; i < SHOT_N; i++) shots[i].state = 0, shots[i].early = 0;
+    h.from = 0;
+    want(!shot_owner_ok(h.from, h.taken_ns, e), "a shot of no player is not taken");
     // the bones' names
     now_ns += 10 * SEC;
     block(&h, 1), strcpy(h.bone, "Weapon_L"), ready(&h);
@@ -335,6 +356,9 @@ int main(void) {
     now_ns += 2 * SEC, right = 1;
     for (int i = 1; i < 4 * BONE_N; i++) snprintf(nm, sizeof nm, "Flood_%d", i), right &= !strcmp(named(i, nm, 3, 1), nm);
     want(right && !strcmp(kept, "Weapon_R"), "and through another sender's flood of held ones, each given its name");
+    const char *own4 = named(0, "Tail_4", 4, 1);
+    want(!strcmp(own4, "Tail_4") && !strcmp(kept, "Weapon_R"), "a sender with no row yet takes one of the flood's, not another's");
+    named(0, "Weapon_R", 1, 1);
     memset(nm, 'x', sizeof nm), nm[sizeof nm - 1] = 0;
     want(!strcmp(named(1, nm, 3, 1), nm) && strlen(bone_text("y", ADDR(recs[1]), 3)) == 1, "a long name is whole, and a short one after it");
     en_tab[0].owner = 2, en_tab[0].take_from = 1;
