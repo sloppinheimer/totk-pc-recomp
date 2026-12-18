@@ -39,7 +39,9 @@ static int coop_rd_t(uint64_t a, void *p, int n) {
 #define coop_player_actor() 1
 static int id_other(uint32_t kept, uint64_t a) { return kept && t_id && kept != t_id; }
 #define coop_actor_live(a) live
-#define coop_world_name_hash(a) 1u
+static void (*t_between)(void);   // what the other thread does while keyed_give fills its entry
+static uint32_t name_hash(void) { void (*f)(void) = t_between; t_between = NULL; if (f) f(); return 1; }
+#define coop_world_name_hash(a) name_hash()
 #define coop_ctr_me() t_me
 #define coop_ctr_incarnation(id) t_run
 // what spawn_make asks of the rest: one enemy in this game's list (t_own), no Talus, no relation, no mount
@@ -74,6 +76,7 @@ static int horse_create(Cpu *c, const char *name, const float *pos, const float 
     return can_make;
 }
 #include SRC
+static void other_keys(void) { atomic_store(&keyed[0].key, 0x99), atomic_store(&keyed[0].actor, 0x3000); }   // (the actor at 0x3000, under another key)
 static int bad;
 static void want(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what), bad |= !ok; }
 static SpawnPacket word(uint32_t key, uint32_t rev, uint32_t kind, float x) {
@@ -187,6 +190,11 @@ int main(void) {
     want(!take(word(10, 300, SPAWN_KIND, 1)) && !coop_world_spawn_key(t_own) && !n_made, "this game's own one there, no room for its key: not answered, none made");
     want(keyed_give(t_own, 0x7001, 0x101000, 0) && coop_world_spawn_key(t_own) == 0x7001 && !coop_world_spawn_key(0x101000), "a key handed over: in the entry of the one that had it, though full");
     want(keyed_give(0x101000, 0x7001, t_own, 0) && !coop_world_spawn_key(t_own), "... (and back)");
+    uint64_t first_a = atomic_load(&keyed[0].actor);
+    uint32_t first_k = atomic_load(&keyed[0].key);
+    t_between = other_keys;
+    want(!keyed_give(t_own, 0x7001, 0x101000, 0) && coop_world_spawn_key(t_own) == 0x99 && coop_world_spawn_key(0x101000) == 0x7001, "the other thread keys it meanwhile: not handed over, the one that had the key keeps it");
+    atomic_store(&keyed[0].key, first_k), atomic_store(&keyed[0].actor, first_a);
     want(!take(word(11, 301, SPAWN_KIND, 200)) && !n_made, "none of its own there: no copy asked for that could not be keyed, not answered");
     // one entry free, two copies asked for
     keyed_drop(0x101000), t_own = 0;

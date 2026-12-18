@@ -152,7 +152,7 @@ static void keyed_unreserve(int slot) { if (slot) atomic_store(&keyed[slot - 1].
 // Gives the actor a that key. 1: it has it; 0: every entry is taken (or the other thread keyed it otherwise meanwhile), and
 // nothing may be said or answered as if it had: each caller leaves what it was doing to be asked again. was: an actor that
 // gives its key up to a (0 none): its entry serves a when a has none, so a full table does not stop the hand-over, and it
-// is keyed no more once this says 1. slot: an entry kept for a (keyed_reserve, 0 none), used or let go of here.
+// is keyed no more once this says 1, and keeps its key at 0. slot: an entry kept for a (keyed_reserve, 0 none), used or let go of here.
 static int keyed_give(uint64_t a, uint32_t key, uint64_t was, int slot) {
     if (!a) return 0;
     int f = -1;
@@ -181,7 +181,10 @@ static int keyed_give(uint64_t a, uint32_t key, uint64_t was, int slot) {
         entry_drop(&keyed[hi].actor, &keyed[hi].used, a);
         if (hi == f) { f = i; break; }
     }
-    if (atomic_load_explicit(&keyed[f].key, memory_order_relaxed) != key) return 0;
+    if (atomic_load_explicit(&keyed[f].key, memory_order_relaxed) != key) {
+        if (was && was != a && coop_world_spawn_key(was) != key) keyed_give(was, key, 0, 0);   // (its entry was taken for a: given back its key)
+        return 0;
+    }
     if (was && was != a) keyed_drop(was);
     arm_held_release(key);
     return 1;
@@ -1140,8 +1143,9 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 // the higher one, a key made again after its GONE too; a resend keeps its own. The answer gives it back (its pad). The
 // channel keeps no order: spawn_take ignores a word older than the newest it took of that key from that player (rev_in).
 // The count says nothing between two runs of a game, so each word also names its sender's run (SpawnPacket.inc, its
-// incarnation, coop_ctr.h), checked before any revision (run_ok). Told by how far apart two counts were, a late GONE of a player's run before was newer than its new
-// run's SPAWN, as that SPAWN was newer than it, and deleted the new copy. An answer names the run of the word it answers
+// incarnation, coop_ctr.h), checked before any revision (run_ok). Told by how far apart two counts were,
+// a late GONE of a player's run before was newer than its new run's SPAWN, as that SPAWN was newer than it, and deleted
+// the new copy. An answer names the run of the word it answers
 // too (SpawnPacket.of). Stamped at each send, a resend too: this game's incarnation changes as it joins again, its words
 // still hold, and its count goes on.
 // Revision 0 is none (a game without revisions, far_copy_test): taken as it comes.
