@@ -216,8 +216,9 @@ FEATURES = [
          ['-', 'act:sent:sum', 'act:following:sum', '-', '-', 'fail:modeoff:sum', 'fail:rail:sum', '-', 'ref:refused:sum',
           '-', '-', 'act:shots:sum', 'fail:shotsdropped:sum'])]),
     ("The other players' arrow trails", '', [
-        ("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with "
-         "no flight object, %u ended)", ['-', '-', '-', 'act:made', 'fail:noflight', '-'])]),
+        ("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here (its start flag %u, now %u; ELink "
+         "handle %02x %04x %08x) (%u run, %u with no flight object, %u ended)",
+         ['-', '-', '-', '-', '-', '-', '-', '-', 'act:made', 'fail:noflight', '-'])]),
     ('Water and lava waves (one host)', '-', [
         ("coop: wave: %u statements sent as the host; %u nodes took the host's phases, %u put right since; %u without a "
          "placement, %u reads of a node no longer live skipped", ['act:sent', 'act:took', 'act:putright', 'fail:noplace', '-'])]),

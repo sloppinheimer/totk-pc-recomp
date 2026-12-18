@@ -66,6 +66,7 @@ typedef struct {                       // a copy here of an object another playe
     uint8_t adopted;               // a copy enemy's own drop, paired with this object (adopt_for)
     int pick_wait;                 // (taken_tick) an adopted one no longer listed: kept until then for its pick-up here
     uint8_t trail;                 // an arrow's copy (arrow_trail): 0 not flown, 1 its trail made and flying, 2 ended
+    uint8_t tsaid;                 // ... its first loose tick logged (arrow_trail)
     int tstill;                    // ... ticks it has not moved
     float tlast[3];                // ... its place the tick before
     uint32_t gen;                  // its actor's own id (coop_actor_id) when it became the copy (0 not read: fuse_take_copy)
@@ -98,7 +99,7 @@ typedef struct { float me[3]; int cand[32], n_cand, n_first_near; uint8_t cand_l
 #define ADOPT_N 16
 int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piece(const char *nm, const float p[3]), coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int made);   // coop_korok.c
 // ---- The other players' arrow trails (facts/player.md, "Arrows": Trail; the lead's item, 2026-11-25) ----
-// A shot arrow makes its trail once, as its flight starts: the flight object at [[arrow+0x228]+0x3d8]+0x340 (vtable
+// A shot arrow makes its trail once, as its flight starts: the flight object at [[[arrow+0x228]+0x3d8]+0x340] (vtable
 // main+0x3693970), whose start main+0x1d24498 emits "ArrowTail" (or "LongThrow_ArrowTail" and "LongThrow_SonicWave")
 // on the arrow's XLink user through main+0x4f4e40 and keeps the handles at +0x1b0 and +0x1c0, +0x1ed set once made
 // [read]. An arrow's copy is placed, never shot, so it made none. And its actor is kept 300 m under the place it is
@@ -1196,8 +1197,19 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
     }
 }
 static _Atomic uint32_t n_trail_made, n_trail_noobj, n_trail_ended;
+// An arrow's flight object, 0 none: the object a pointer at [[arrow+0x228]+0x3d8]+0x340 points to (vtable
+// main+0x3693970, the arrow actor at its +0x18). The parked trail work of 2026-11-08 found it by a scan that read
+// each word of a component as a pointer, and logged it as "[[+0x228]+0x3d8]+0x340"; taken as an address (as this code
+// did until 2026-12-18), no arrow copy ever had one, and no trail was ever run [inferred from that scan's code, tag
+// archive/claude/coop-arrow-tail-wip; its destructor main+0x1d2bdc4 is reached only through its vtable, as a heap
+// object's is, read]. The arrow at its +0x18 is checked: main+0x1d24498 takes its XLink user from there.
+static uint64_t arrow_flight_obj(uint64_t actor) {
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x3d8), fo = comp ? coop_rd_ptr(comp + 0x340) : 0;
+    return fo && coop_rd_ptr(fo) == MOD_MAIN_BASE + 0x3693970 && coop_rd_ptr(fo + 0x18) == actor ? fo : 0;
+}
 static void arrow_trail(Cpu *c, Slot *s, int k) {
     uint64_t actor = MIRS(s)[k].actor;
+    if (MIRS(s)[k].ticks <= COPY_WARMUP) MIRS(s)[k].tsaid = 0;   // (its first placed tick)
     if (!actor || !strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_FUSED | COOP_OBJ_ONLINK)) || MIRS(s)[k].blowing) {
         memcpy(MIRS(s)[k].tlast, MIRS(s)[k].pos, 12);
         return;
@@ -1206,19 +1218,43 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
     int moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > ARROW_FLY_M * ARROW_FLY_M;
     memcpy(MIRS(s)[k].tlast, MIRS(s)[k].pos, 12);
     MIRS(s)[k].tstill = moved ? 0 : MIRS(s)[k].tstill + 1;
-    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x3d8), fo = comp ? comp + 0x340 : 0;
-    if (fo && coop_rd_ptr(fo) != MOD_MAIN_BASE + 0x3693970) fo = 0;
+    if (!MIRS(s)[k].tsaid && MIRS(s)[k].trail == 0) {   // (loose, not yet seen to fly: how far it moved, its first such tick)
+        static _Atomic uint32_t said;
+        MIRS(s)[k].tsaid = 1;
+        if (atomic_fetch_add(&said, 1) < 10)
+            rt_log("coop: arrow trail: the copy of player %d's %s %u is loose (tick %d): it moved %.2f m since the tick before", slot_net_id(s),
+                   MIRS(s)[k].name, MIRS(s)[k].id, MIRS(s)[k].ticks, sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+    }
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x3d8), fo = arrow_flight_obj(actor);
     if (MIRS(s)[k].trail == 0 && moved && MIRS(s)[k].ticks > 1) {   // (its flight's start: at its place, the game's own start run on it)
         MIRS(s)[k].trail = 1;
-        if (!fo) { atomic_fetch_add(&n_trail_noobj, 1); return; }
+        if (!fo) {
+            uint32_t n = atomic_fetch_add(&n_trail_noobj, 1);
+            uint64_t p = comp ? coop_rd_ptr(comp + 0x340) : 0;
+            if (n < 10 || (n & 255) == 0)
+                rt_log("coop: arrow trail: the copy of player %d's %s %u flies but has no flight object (component %llx, its +0x340 %llx, vtable main+%#llx): no trail (%u so)",
+                       slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id, (unsigned long long)comp, (unsigned long long)p,
+                       (unsigned long long)(p ? coop_rd_ptr(p) - MOD_MAIN_BASE : 0), n + 1);
+            return;
+        }
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), MIRS(s)[k].pos, 12);
+        uint8_t was = LD8(fo + 0x1ed);
         coop_guest_call(c, MOD_MAIN_BASE + 0x1d24498, fo, 0, 0, 0);
+        // (main+0x1d24498 returns without an emit when +0x1ed is already set, the arrow's XLink user is null, or the
+        // actor its link [[fo+0x50]+0x130] names has an attachment state other than 4; it sets +0x1ed only after one)
+        uint8_t h[16];
+        memcpy(h, (void *)(uintptr_t)(fo + 0x1b0), 16);
         uint32_t n = atomic_fetch_add(&n_trail_made, 1);
         if (n < 10 || (n & 255) == 0)
-            rt_log("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with no flight object, %u ended)",
-                   slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id, n + 1, atomic_load(&n_trail_noobj), atomic_load(&n_trail_ended));
+            rt_log("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here (its start flag %u, now %u; ELink handle %02x %04x %08x) (%u run, %u with no flight object, %u ended)",
+                   slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id, was, LD8(fo + 0x1ed), h[0], h[2] | h[3] << 8,
+                   h[4] | h[5] << 8 | h[6] << 16 | (uint32_t)h[7] << 24, n + 1, atomic_load(&n_trail_noobj), atomic_load(&n_trail_ended));
     } else if (MIRS(s)[k].trail == 1 && MIRS(s)[k].tstill >= ARROW_STILL) {   // (stuck: its trail stopped)
         MIRS(s)[k].trail = 2;
+        uint32_t n = atomic_load(&n_trail_ended);
+        if (n < 10 || (n & 255) == 0)
+            rt_log("coop: arrow trail: the copy of player %d's %s %u stands still: its trail stopped%s", slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id,
+                   fo ? "" : " (it had none: no flight object)");
         if (fo) {
             static _Alignas(16) uint8_t pair[16];
             for (int q = 0; q < 2; q++) {

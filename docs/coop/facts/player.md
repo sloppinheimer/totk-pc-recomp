@@ -343,15 +343,24 @@ contraption-game-facts 35 (seat-rider); contraption-sync-v3 45.1; research: zona
   wake it. The game stopped calling a frozen arrow's calc after two frames. What a bow does to keep its arrow awake is
   open. (The state machine itself: engine.md, C26.)
 - **Trail** [read]: a shot arrow emits its trail once as its flight starts. The flight update main+0x1d23a4c (a method
-  of the object at `[[arrow+0x228]+0x3d8]+0x340`, vtable main+0x3693970) calls main+0x1d24498, which emits
+  of the object a pointer at `[[arrow+0x228]+0x3d8]+0x340` points to, `[[[arrow+0x228]+0x3d8]+0x340]`, vtable
+  main+0x3693970, the arrow at its +0x18; the deref is inferred from the 2026-11-08 scan that found it, which read
+  each component word as a pointer) calls main+0x1d24498, which emits
   "ArrowTail" (or "LongThrow_ArrowTail") through main+0x4f4e40 (x0 the link user `[comps+0x68]`, x1 &name, x2 2,
-  two handles out by x8), keeping the handles at +0x1b0 and a flag at +0x1ed. An emit made for an arrow that was never
+  two handles out by x8), keeping the handles at +0x1b0 and a flag at +0x1ed. main+0x1d24498 [read 2026-12-18]: returns
+  at once when +0x1ed is set or the arrow's XLink user (main+0x2af5338: `[[+0x18]+0x228]+0x68`) is null; resolves the
+  actor link at `[[+0x50]+0x130]` (an empty link at main+0x3a51738 when none); with an actor there whose attachment
+  component (comps+0x120) is missing or has state +0x420 other than 4 it returns without an emit and without the flag; state 4 and
+  +0x438 or +0x440 set: no emit, flag set; state 4 and bit 10 or 22 of +0x2b4 or bit 11 of +0x2b8: "LongThrow_ArrowTail"
+  at +0x1b0 and, unless +0x19c bit 0, "LongThrow_SonicWave" at +0x1c0; otherwise "ArrowTail" at +0x1b0. main+0x4f4e40
+  emits by name on the user's ELink (+0x70, handle +0) and SLink (+0x78, handle +8) for kind 2. An emit made for an arrow that was never
   shot lives in the effect pool but draws nothing; its pool entry differs from a shot arrow's only in two flag words
   (+0x8 0x2 against 0x402, +0x34 0x3 against 0xf). What sets those bits is open. Effect pool handles are checked
   against group bases `[main+0x395f388]`, sizes `[main+0x395f390]` and a serial at +0x20.
 - Copied arrows' trails (2026-11-25): the mirror's arrow copies are placed, never shot, so they have no trail.
   Carrying one needs either what sets the two flag words above or the flight start replayed on the copy. Built
-  (coop_objects.c arrow_trail, 2026-11-25, not run): the flight start main+0x1d24498 is run on the copy's flight object
+  (coop_objects.c arrow_trail, 2026-11-25; until 2026-12-18 it read the flight object without the deref above and so
+  never found one: no trail line in the tester's play of 2026-12-17): the flight start main+0x1d24498 is run on the copy's flight object
   at its owner's arrow's release, with the copy's actor at its drawn place while it flies (it is kept 300 m under it
   otherwise). That the flag words are its being out of view is a guess [open].
 - The bow function family near main+0x1d1f960, 0x1d1f9e4, 0x1d1fa54 and 0x1d1ffd0 is where TotK Online puts its
