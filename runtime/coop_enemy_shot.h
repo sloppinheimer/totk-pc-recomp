@@ -12,6 +12,7 @@ extern "C" {
 int en_eu_prep_hook(Cpu *c, EnCell *m, int off);
 // a copy makes the stated calls on its own records
 void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m);
+void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m);   // (an enemy run here: its old owner's prepare at a hand-over)
 int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor);
 void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor);
 void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m);
