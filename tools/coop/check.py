@@ -2375,6 +2375,21 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
             print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%}), {doubled} twice')
             if bad:
                 fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game, {doubled} twice')
+    # (a blow struck by a shot, an arrow or a thrown rock, has its game's own "G1" 4 to 90 ms after its hit-stop, as a body's
+    # does; none of the survey of 2026-12-18's 302 had, the hook not knowing the projectile. Told, not judged: the game's own
+    # table gives some contacts no reaction, as a flame's touch, and which shots' is not read)
+    for g, X in enumerate((EA, EB)):
+        shots = [h for h in X if h.get('w') == 'h' and h.get('shot') and me_ids[g] is not None and h.get('a') == f'L{me_ids[g]}']
+        by_type, own = {}, [e for e in E[g] if e['key'].startswith('G1')]
+        for h in sorted(shots, key=lambda h: h['t']):
+            c = by_type.setdefault(h.get('ty'), [0, 0])
+            c[0] += 1
+            k = next((k for k, e in enumerate(own) if e['a'] == h.get('by') and -0.02 <= e['t'] - h['t'] <= 0.1), None)
+            if k is not None:   # (one reaction for one blow: a volley with one reaction is one of three)
+                c[1] += 1
+                own.pop(k)
+        if shots:
+            print(f"  game {'AB'[g]}, shots on its Link by contact type, with a reaction of its own: " + ', '.join(f'type {t}: {c[1]} of {c[0]}' for t, c in sorted(by_type.items(), key=str)))
     if not judged:
         print(f'  fewer than {HITFX_MIN} reactions in each direction: not judged')
     return n

@@ -961,6 +961,22 @@ earlier "no headshot or weak-point multiplier").
 - An entry with a launch: a whole hit entry of another game's player, added to an enemy's list, launched it into the
   sky at every blow it survived. **measured** 2026-11-17 (spec B.10). Which field does it is **open**.
 
+### 7.5b The spark and sound of a hit
+
+- The struck body's own calc main+0x41bb20 goes through the actor's contact list [[comps+0x428]+0x50] (count +0x18, 0x1c0-byte
+  entries from +0x10, skipping those whose byte +0x0a is 2) and for each calls main+0x1b90cb4, which posts one "Hit" request
+  (type 0xfd30db51) through main+0x1b91844 to main+0x2b4f008. Every contact is asked; a table (main+0x1f658a8, by the
+  contact's bits) says whether it has a reaction. **read** 2026-12-18
+- The request's source (+0x28) is the user ([[comps+0x80]+0x20]) of the **striking object**, not of the attacker:
+  main+0x1b92340 asks main+0x1b91768(entry), which gives what is fused to the object (the link at [[comps+0x208]+0xb0])
+  while the entry's +0x94 has bit 0 and that link holds, else the object itself (entry +0x60). So it is the body for a
+  body's blow, the weapon (or what is fused to it) for an armed one, the projectile for a shot, and 0 when that has no
+  user. **read** 2026-12-18; a NormalArrow as the source of 17 Hits on enemies **measured** (the enemy tour of 2026-12-18)
+- main+0x2b4f008 takes a request with either user. A user takes part only when its words +0x24 and +0x2c both have the type's
+  bit, the low five bits of main+0x3a5e348 for "Hit" (main+0xbd25c0 fills it by that hash). **read** 2026-12-18
+- Which contact types have no reaction at all, a flame's or a beam's, is **open**; so is whether a copy's shot leaves a
+  contact in a stand-in's list.
+
 ### 7.6 What the attacker learns: the second list, the guard type
 
 - An attacker learns that its blow was guarded from a second list on its own SensorHit component ([comps+0x428]+0x58,

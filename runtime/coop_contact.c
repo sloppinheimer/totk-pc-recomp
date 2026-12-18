@@ -124,7 +124,7 @@ static int others_thing(uint64_t x) {
     return 0;
 }
 // The enemy of the enemy sync that shot x, 0 none.
-static uint64_t shooting_enemy(uint64_t x) {
+uint64_t coop_shooting_enemy(uint64_t x) {
     for (int hop = 0; x && hop < 3; hop++) if ((x = shooter_of(x)) && coop_enemy_role(x)) return x;
     return 0;
 }
@@ -224,13 +224,13 @@ static const char *part_others(uint64_t a, uint64_t by, uint64_t w) {
     int part = (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by));
     if (st == EM_COPY) {
         if ((by && by != a && !mine && (coop_enemy_role(by) || (coop_enemy_holder(by) && coop_enemy_holder(by) != a))) ||
-            (w && !recalled && ((!mine && ((coop_enemy_holder(w) && coop_enemy_holder(w) != a) || synced_other(w, a) || synced_other(shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))
+            (w && !recalled && ((!mine && ((coop_enemy_holder(w) && coop_enemy_holder(w) != a) || synced_other(w, a) || synced_other(coop_shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))
             return "another enemy's, the game that runs the struck one counts it";
         if (!mine && part) return "another player's part, its game counts it";
         if (!mine && (others_thing(by) || others_thing(w))) return "another player's object, its game counts it";
         return NULL;
     }
-    if (!mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !shooting_enemy(w) && !coop_hand_has(w, -1) && !coop_hand_has(by, -1) &&
+    if (!mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !coop_shooting_enemy(w) && !coop_hand_has(w, -1) && !coop_hand_has(by, -1) &&
         (part || others_thing(by) || others_thing(w)) && other_link_near(a))
         return part ? "another player's part, its game counts it on its copy" : "another player's object, its game counts it on its copy";
     return NULL;
@@ -378,7 +378,7 @@ static void contacts_filter(uint64_t dc) {
                 // by its holder this Link's own blow on a crate would be taken for the copy's)
                 if (!h && by && !coop_enemy_role(by)) { h = coop_enemy_block_holder(by); }
                 // (and a shot whose contact names no enemy: the one that shot it, by the shot's own link)
-                if (!h && w && !(by && coop_enemy_role(by))) h = shooting_enemy(w);
+                if (!h && w && !(by && coop_enemy_role(by))) h = coop_shooting_enemy(w);
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
@@ -431,7 +431,7 @@ static void contacts_filter(uint64_t dc) {
                     if (atomic_fetch_add(&n_rf, 1) < 20) rt_log("coop: contact on %s by a projectile another game's Link recalls: taken out (that game counts it)", coop_actor_name(a, an, sizeof an));
                     continue;
                 }
-                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && !recalled && ((!mine && (coop_enemy_holder(w) || synced_other(w, a) || synced_other(shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))) {
+                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && !recalled && ((!mine && (coop_enemy_holder(w) || synced_other(w, a) || synced_other(coop_shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_e, 1) < 20) rt_log("coop: contact on the copy of %s by another enemy (%s with %s): taken out (the game that runs the struck one counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
@@ -469,7 +469,7 @@ static void contacts_filter(uint64_t dc) {
                 // the enemy, keeps it (below) and sends what it lost, so kept here too it counted twice [read]. Taken out
                 // while a Link of another game is near enough to have that copy; else this blow is the only one and stays. Not
                 // what an enemy holds or shot, and not what this Link holds or rewinds.
-                if (en_cell_state(a) == EM_OWNED && !mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !shooting_enemy(w) &&
+                if (en_cell_state(a) == EM_OWNED && !mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !coop_shooting_enemy(w) &&
                     !coop_hand_has(w, -1) && !coop_hand_has(by, -1)) {
                     int part = (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by));
                     if (part || others_thing(by) || others_thing(w)) {
