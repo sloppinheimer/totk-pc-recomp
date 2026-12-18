@@ -151,6 +151,13 @@ static struct {
     uint32_t serial;
     char name[48], by[48];
     const char *why;   // (the mirror's last reason not to take it)
+    // (phase 0's looks while it is there, "A let-go never released" below: the enemy that held it at the let-go, whether
+    // the last look found it still in that enemy's slot, whether it ran its calc, how far it lay from the let-go's place,
+    // and how often the mirror asked about it)
+    uint64_t holder;
+    uint32_t holder_id, looks;
+    uint8_t inhand, ran;
+    float off;
 } let_go[LOOT_N];
 // What a copy threw here (B.14): this game's own flying thing. It is no loose object of anyone's while it flies, and it
 // is deleted once it rests (or after 10 s): the owner's game's thrown thing, at rest, is the one object that stays.
@@ -530,9 +537,14 @@ static int pend_best(const char *nm, uint64_t a, const float p[3]) {
 // The object mirror (coop_objects.c prop_fn) did not take an object of a noted name, for why (a reason it states).
 void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     float p[3];
-    if (atomic_load(&n_letgo)) {
+    if (atomic_load(&n_letgo)) {   // (a let-go weapon the mirror declines: said once per reason, which was silent before)
+        static int said_lg;
         plock();
-        for (int i = 0; i < LOOT_N; i++) if (letgo_is(i, a)) let_go[i].why = why;
+        for (int i = 0; i < LOOT_N; i++) {
+            if (!letgo_is(i, a) || let_go[i].why == why) continue;
+            let_go[i].why = why;
+            if (said_lg++ < 40) rt_log("coop: en: loot: noted drop %u (%s let go of by %s) declined by the object mirror, %.1f s after it: %s", let_go[i].serial, let_go[i].name, let_go[i].by, (coop_sess_frame_no() - atomic_load(&let_go[i].frame)) / 60.0, why);
+        }
         punlock();
     }
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
@@ -652,6 +664,8 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
     uint32_t sn = 0;
     if (!again && i < LOOT_N) {
         let_go[i].thrown = (uint8_t)(thrown != 0), let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
+        let_go[i].holder = coop_enemy_holder(w), let_go[i].holder_id = let_go[i].holder ? coop_actor_id(let_go[i].holder) : 0;
+        let_go[i].inhand = let_go[i].holder != 0, let_go[i].ran = 0, let_go[i].looks = 0, let_go[i].off = 0;
         snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", by);
         let_go[i].serial = sn = ++pend_serial;
         atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].id, coop_actor_id(w)), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
@@ -950,18 +964,57 @@ void en_loot_phase0(Cpu *c) {
         int32_t st = 0;
         if (a && (!is_still(a, atomic_load(&made_ring[k].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) atomic_store(&made_ring[k].actor, 0);
     }
-    for (int i = 0; i < LOOT_N; i++) {   // (the let-go weapons not taken, or taken and not made, within LETGO_WAIT)
+    // ---- A let-go never released ----
+    // The let-go hook (en_loot_hook, main+0x1b738e4) notes the drop request, not a drop: a request may leave the thing
+    // where it is. In the enemy tour of 2026-12-18 (build/survey-2026-12-18/Assassin_Rider) a Yiga rider's bow, put away
+    // on its vehicle (slot 3 hidden; the census had it go to sleep 0.7 s after its make and never wake), stayed at the
+    // vehicle's place 30 m up while the rider fell; the dying rider's request on slot 3 was noted as a let-go, the slot
+    // still listed the bow after it, and the bow went away with its rider about 40 frames later, unmoved, in both games (the
+    // census's "rm" in each). It never ran, so the object mirror (which scans the actors that ran) never saw it, and the
+    // note was given up as "never sent" though no game had a bow lying there. So each look while the thing is there
+    // notes whether it is still in its holder's slot (coop_enemy_in_hand), whether it ran, and how far it lies from the
+    // let-go's place; a note whose thing went away still in that slot, within 0.5 m of the let-go's place and never taken
+    // ends as "unreleased" (kind 5, no loss: sync_audit counts it as an end), and every unmade end is said with what the
+    // looks saw. A note ends when its thing goes, not at LETGO_WAIT only.
+    for (int i = 0; i < LOOT_N; i++) {
         uint64_t a = atomic_load(&let_go[i].actor);
         uint32_t f = atomic_load(&let_go[i].frame);
-        if (!a || frame - f <= LETGO_WAIT) continue;
+        if (!a) continue;
+        int still = letgo_is(i, a), live = still && coop_actor_live(a);
+        int32_t st = -1;
+        if (still) coop_rd(a + COOP_ACTOR_STATE, &st, 4);
+        if (live) {   // (the looks, while it is there)
+            float q[3];
+            uint64_t h = let_go[i].holder;
+            if (h && is_still(h, let_go[i].holder_id)) let_go[i].inhand = (uint8_t)(coop_enemy_in_hand(a, h) != 0);
+            else if (h) let_go[i].inhand = 0;   // (its holder gone first: no slot keeps it)
+            if (coop_world_live_now(a)) let_go[i].ran = 1;
+            if (coop_rd(a + COOP_ACTOR_POS, q, 12)) {
+                float d = coop_dist3(q, let_go[i].at);
+                if (d > let_go[i].off) let_go[i].off = d;
+            }
+        }
+        // (gone: another actor in its memory, or going away, 7 to 11, which no state leaves; below 2 is no end, as for the
+        // thrown things below)
+        int gone = !still || st > 6;
+        if (!gone && frame - f <= LETGO_WAIT) continue;
         // (still there: not given up, it is taken when it can be; at most PEND_MAX)
-        if (letgo_is(i, a) && frame - f <= PEND_MAX && coop_actor_live(a)) continue;
-        const char *why = let_go[i].taken ? "taken by the object mirror and never made" : let_go[i].why ? let_go[i].why : "the object mirror never took it within 10 s of the let-go";
+        if (live && frame - f <= PEND_MAX) continue;
         float p[3];
-        if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);
-        ev_put(3, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, 0, why);
+        if (!still || !coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);
+        int unrel = !let_go[i].taken && gone && let_go[i].inhand && let_go[i].off < 0.5f;
+        const char *why = unrel ? "it went away still in its enemy's slot, where the let-go left it: never a loose object in this game"
+                        : let_go[i].taken ? "taken by the object mirror and never made"
+                        : let_go[i].why ? let_go[i].why
+                        : !let_go[i].looks ? (let_go[i].ran ? "the object mirror never looked at it, though it ran" : "the object mirror never saw it: it never ran its calc after the let-go")
+                        : "the object mirror never took it within 10 s of the let-go";
+        ev_put(unrel ? 5 : 3, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, 0, why);
         static int said;
-        if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s let go of by %s) given up, %.1f s after it: %s; the other games do not get it", let_go[i].serial, let_go[i].name, let_go[i].by, (frame - f) / 60.0, why);
+        if (said++ < 40)
+            rt_log("coop: en: loot: noted drop %u (%s let go of by %s) %s, %.1f s after it: %s%s (its state %d; in its holder's slot at the last look %d, ran %d, "
+                   "at most %.1f m from the let-go's place, the mirror's looks %u)", let_go[i].serial, let_go[i].name, let_go[i].by, unrel ? "ends unreleased" : "given up",
+                   (frame - f) / 60.0, why, unrel ? "; nothing to send" : "; the other games do not get it", still ? st : -1, let_go[i].inhand, let_go[i].ran, let_go[i].off,
+                   let_go[i].looks);
         atomic_store(&let_go[i].actor, 0), atomic_fetch_sub(&n_letgo, 1);
     }
     punlock();
@@ -1015,6 +1068,7 @@ int coop_enemy_loot_take(uint64_t a, const char *nm) {
     for (int i = 0; i < LOOT_N; i++) {
         if (!letgo_is(i, a)) continue;
         uint32_t f = atomic_load(&let_go[i].frame);
+        let_go[i].looks++;   // (said when the note ends unmade)
         if (let_go[i].taken) return 1;   // (taken, not made yet: a candidate again)
         if (frame - f > PEND_MAX) return 0;   // (phase 0 gives it up)
         if (coop_enemy_holder(a) && frame - f < 20) return 0;   // (still listed as held: asked again at the next look)
