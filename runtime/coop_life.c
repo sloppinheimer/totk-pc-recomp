@@ -146,10 +146,9 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
            (unsigned long long)lr[1], (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
 
-static __thread int del_inner;   // (a placed object's delete request run inside this hook: its second entry, below)
 int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
-    if (off == COOP_REQUEST_DELETE && del_inner) { del_inner = 0; return 0; }   // (run by this hook itself: everything below ran on its first entry)
+    if (off == COOP_REQUEST_DELETE && coop_ent_delete_placed_again()) return 0;   // (a placed object's request run below: everything here ran on its first entry)
     if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER || off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
     // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
     // material gives off")
@@ -268,25 +267,12 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if (off == DELETE_DEFER || off == COOP_REQUEST_DELETE) {   // only the fallbacks of the green kill and the lapse
         uint64_t lr = c->x[30] - MOD_MAIN_BASE;
         if ((lr == 0x272178 || lr == 0x2f9264 || lr == 0x2f7528) && g4_refuse(c, "delete", c->x[0], c->x[1])) return 1;
-        // an entity's delete request is run inside the entity sync's hook and posted when the game accepted it
-        if (off == COOP_REQUEST_DELETE && coop_ent_delete_hook(c, addr)) return 1;
-        // A placed object's delete (reason 0, a destroy, or 3 to 6, an unload): run here too, and its reason noted only
-        // when the game accepted it (w0 1), so a refused ask never decides whether it broke. The ask's own hook comes
-        // before the game answers, and the game refuses an ask while a lane of the actor's lock is held and every ask
-        // after an accepted one (facts/engine.md 4.1): Codex's reviews of 2026-12-18. The entity sync's hook runs an
-        // entity's itself and notes it the same way (coop_ent_id.c coop_ent_delete_hook). The deferring wrapper
-        // (DELETE_DEFER) ends in this request, so it is noted there.
-        if (off == COOP_REQUEST_DELETE && !coop_ent_delete_takes(c->x[0])) {
-            if (coop_players_placed_delete_watched(c->x[0], (uint32_t)c->x[1])) {
-                uint64_t a = c->x[0];
-                uint32_t why = (uint32_t)c->x[1];
-                del_inner = 1;
-                c->pc = addr;
-                rt_dispatch(c);
-                if (c->x[0] & 1) coop_players_placed_delete(a, why);
-                return 1;
-            }
-        }
+        // An entity's delete request, or a placed object's (reason 0, a destroy, or 3 to 6, an unload), is run inside
+        // the entity sync's hook: an entity's posted, and a placed object's reason noted, only when the game accepted it
+        // (w0 1), so a refused ask never decides whether a thing broke. The ask's own hook comes before the game answers,
+        // and the game refuses an ask while a lane of the actor's lock is held and every ask after an accepted one
+        // (facts/engine.md 4.1): Codex's reviews of 2026-12-18. The deferring wrapper (DELETE_DEFER) ends in this request.
+        if (off == COOP_REQUEST_DELETE && coop_ent_delete_hook(c, addr, coop_players_placed_delete_watched(c->x[0], (uint32_t)c->x[1]))) return 1;
     }
     return 0;
 }

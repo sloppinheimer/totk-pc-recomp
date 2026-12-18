@@ -1354,6 +1354,7 @@ static void destroy_watch(uint64_t me) {
             atomic_fetch_add(&n_tw_struck, 1);
             if (st <= 6) { twatch_note(x, nm, key, dtick, sa[i].ns); continue; }
             if (now_ns - sa[i].ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); continue; }
+            if (dnote_unloaded(x, coop_actor_id(x))) continue;   // (struck, then unloaded: no break)
             int ours = 0;
             for (int k = 0; k < 32; k++) ours |= dsent[k].key == (key & ~COOP_OBJ_KEYED) && dtick - dsent[k].at < 120;
             if (ours) continue;
@@ -1395,6 +1396,7 @@ static void destroy_watch(uint64_t me) {
             if (twatch[i].struck_ns) {   // (a placed breakable this game's enemy struck: a break when it goes within 10 s of the blow)
                 if (far_quiet) { tw_del(i); continue; }
                 if (now_ns - twatch[i].struck_ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); tw_del(i); continue; }
+                if (dnote_unloaded(twatch[i].actor, twatch[i].gen)) { tw_del(i); continue; }   // (struck, then unloaded: no break)
                 if (ng < COOP_OBJS_PER_PACKET) {
                     CoopObj *o = &gone[ng++];
                     memset(o, 0, sizeof *o);

@@ -167,23 +167,35 @@ static int coop_ent_create_sync_hook(Cpu *c) {
 }
 
 // ---- The delete and death hooks (S 10.3, 10.4) ------------------------------------------------------------------------------------
-// main+0x63baa8(actor, reason), for an entity's actor only: run inside the hook and posted when it answered 1 (an
-// accepted request; later ones answer 0), with the reason, the return address and the load flag as read then.
-int coop_ent_delete_hook(Cpu *c, uint64_t addr) {
-    static __thread int inner;
-    if (inner) { inner = 0; return 0; }
+// main+0x63baa8(actor, reason), for an entity's actor or a placed object whose answer coop_destroys.c wants (watched):
+// run inside the hook, and when it answered 1 (an accepted request; later ones answer 0) an entity's posted with the
+// reason, the return address and the load flag as read then, and a placed object's reason noted. One decision per
+// request, made once here (Codex's review of 2026-12-18: two reads of the entity set, a frame's republish between them,
+// left a delete with neither). inner: 1 an entity's request run here (its second entry runs the hooks before this one
+// again, as it always has), 2 a placed object's only (its second entry returns at once: coop_ent_delete_placed_again).
+static __thread int del_inner;
+int coop_ent_delete_hook(Cpu *c, uint64_t addr, int watched) {
+    if (del_inner == 1) { del_inner = 0; return 0; }
     uint64_t actor = c->x[0];
-    if (!ent_set_has(ENT_SET_ENT, actor)) return 0;
+    int ent = ent_set_has(ENT_SET_ENT, actor);
+    if (!ent && !watched) return 0;
     Ev ev = {0};
     ev.kind = EV_DELETE, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.reason = (uint32_t)c->x[1], ev.lr = c->x[30] - MOD_MAIN_BASE;
     ev.flag = (uint8_t)((coop_ent_ours_delete() ? 1 : 0) | (coop_sess_loading() ? 2 : 0));
-    inner = 1;
+    del_inner = ent ? 1 : 2;
     c->pc = addr;
     rt_dispatch(c);
-    if (c->x[0] & 1) ent_post(&ev), coop_players_placed_delete(actor, ev.reason);   // (accepted: coop_destroys.c "A placed thing's death seen here")
+    if (c->x[0] & 1) {
+        if (ent) ent_post(&ev);
+        coop_players_placed_delete(actor, ev.reason);   // (accepted: coop_destroys.c "A placed thing's death seen here")
+    }
     return 1;
 }
-int coop_ent_delete_takes(uint64_t actor) { return ent_set_has(ENT_SET_ENT, actor); }
+int coop_ent_delete_placed_again(void) {   // (the second entry of a placed object's request run by the hook above)
+    if (del_inner != 2) return 0;
+    del_inner = 0;
+    return 1;
+}
 void coop_ent_death_seen(uint64_t actor, uint32_t kind) {   // an accepted death request (coop_life.c, after G4)
     if (!ent_set_has(ENT_SET_OWNED, actor)) return;
     Ev ev = {0};

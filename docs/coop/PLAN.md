@@ -109,7 +109,9 @@ runs; much of it was only built and read.
     and (b) an accepted destroy followed by a refused unload sets both flags, so a crowded scan drops a real break.
     Fixed (not played): `coop_life.c` runs a placed object's delete request inside its hook and notes the reason only
     when the game accepted it (w0 1), as the entity sync's hook does; accepted unloads (3 to 6) are kept by actor and
-    id, and a placed object whose accepted delete was an unload's is not told as a break in any scan.
+    id, and a placed object whose accepted delete was an unload's is not told as a break in any scan, nor by the
+    struck-object paths. Still open (older than today, from the same review): a crowded scan (more than 4 near ones
+    going) drains the weak-point queue without sending it, so a Colgera board broken in such a scan is never told.
 18. "Broke a rock on a Frox's back and it did not sync" (2026-12-18, mark 4 at 02:46:15). Game 1 ran the Frox
     (Enemy_Mogurudo_Junior a9305156d60a6b06) when its bomb broke three of its five rocks (Enemy_Mogurudo_WeakPoint) in
     one look; game 1's log has no line telling them. Not fixed: a first guess (wpb_watch's "more than two at once is an
