@@ -149,7 +149,7 @@ void dwatch_forget(uint64_t actor);
 int tree_whole(const char *nm);
 int cut_piece_made(uint64_t a);
 void setoff_put(uint64_t a);
-void mdied_put(const CoopObj *o);
+void mdied_put(const CoopObj *o, uint64_t a);
 void fuse_source_died(uint64_t a);
 void placed_death_note(uint64_t a, uint32_t kind);
 void glog_took(void);

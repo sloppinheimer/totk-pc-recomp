@@ -730,6 +730,30 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
     snprintf(why, n, "key [D+0x10] %08x, [D+0x380] %08x, [D+0x5ac] bit0 %u, on/off node %s (+0x98 %02x, +0x40 %02x)", key, key380, f5ac & 1, node ? "found" : "not noted", f98, f40);
     memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, holder + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
+    // The handler's own writes, made here too: the post did not take in the enemy tour of 2026-12-18 (the Chuchu place:
+    // 30 tries in both games, none followed by the device's change, the gates above clear each time), and a Dark
+    // captain copy's flamethrower burned the other player's Link 1.3 s after its owner's had gone off. An accepted
+    // 0x6b510000 / 0x6b510001 on a node in the two-message mode (+0x98 bit 0 set, bit 1 clear) only ORs bit 0 (on) or
+    // bit 1 (off) into the node's event byte +0x40, which the node's next calc turns into its latch, and an off also
+    // clears +0x9a bit 5 and +0x9c bit 4 (main+0x245c114) [read]. Its gates are asked as it asks them: [D+0x5ac] bit 0,
+    // the node's +0x98, and the device's SpecialPowerReceiver [comps+0x480] (main+0x9fb7fc with kind 7, an "Owned"
+    // game-data lock, facts/zonai.md; a pass marks it as main+0x9fb7cc). A message that does land sets the same bits
+    // again, which changes nothing.
+    uint64_t spr = coop_rd_ptr(coop_actor_comps(d) + 0x480);
+    int locked = spr && (coop_guest_call(c, MOD_MAIN_BASE + 0x9fb7fc, spr, 7, 0, 0) & 1);
+    if (node && !(f5ac & 1) && (f98 & 3) == 1 && !locked) {
+        if (spr) coop_guest_call(c, MOD_MAIN_BASE + 0x9fb7cc, spr, 0, 0, 0);
+        __atomic_fetch_or((uint8_t *)(uintptr_t)(node + 0x40), (uint8_t)(on ? 1 : 2), __ATOMIC_SEQ_CST);
+        if (!on) {
+            __atomic_fetch_and((uint16_t *)(uintptr_t)(node + 0x9a), (uint16_t)~0x20u, __ATOMIC_SEQ_CST);
+            __atomic_fetch_and((uint8_t *)(uintptr_t)(node + 0x9c), (uint8_t)~0x10u, __ATOMIC_SEQ_CST);
+        }
+        size_t l = strlen(why);
+        if (l < n) snprintf(why + l, n - l, "; its event byte set as the handler sets it");
+    } else if (locked) {
+        size_t l = strlen(why);
+        if (l < n) snprintf(why + l, n - l, "; its receiver's lock refuses it: left");
+    }
 }
 // The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (dev_flush), outside
 // the actors' updates. The game keeps a build's devices in one state: while some are on and some are off, its group
