@@ -49,6 +49,9 @@
 #      "this Link put at", a travel's once it "is there", a travel back), with the put's line as the place's name.
 #      A strike's put names none and has no place check: it puts the Link by an enemy that moves (a Link on a walking
 #      Talus, a Link the fight knocks back), so 3 s on it stands where the fight took it; its fall is guarded.
+#      Nor is a Link that a record showed standing within 3 m of its place and that was then knocked off it: an AS
+#      command of this Link's beginning "Damage" (the record's "pc" row) after that record. The run goes on, a "place:"
+#      line says so. A put that never landed at its place still stops the run.
 #    - Any put ends the older puts' place and fall checks in that game: it moves the Link on purpose (the fort test's
 #      strike put A on the Talus 1 s after A's travel, build/talus-on14).
 #    - 17, path: a game that has not logged "joined as player" 30 s after it started, the likely cause named (its net
@@ -252,7 +255,7 @@ $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log'
 $gd = @{}
 foreach ($k in 'A', 'B') {
     $gd[$k] = @{ log = $logs[$k]; rec = (Join-Path $(if ($k -eq 'A') { $a } else { $b }) 'logs\check.jsonl'); logPos = 0L; recPos = 0L; logRest = ''; recRest = '';
-                 puts = @(); here = $null; travel = $null; fatal = $false; joined = $false; ver = $null; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
+                 puts = @(); here = $null; travel = $null; knocks = @(); fatal = $false; joined = $false; ver = $null; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
 }
 $firstPut = $null; $guard = $null; $stopped = $false
 function Read-New($s, $w) {   # the new whole lines of a game's log ($w 'log') or record ('rec'), from where the last read stopped
@@ -333,6 +336,15 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
             # the record's own time, "t", so the fall below can tell when it came)
             $h = [regex]::Match($l, '"k":"e","t":(-?[\d.]+),"w":"h","a":"L(\d+)","by":"([^"]*)"')
             if ($h.Success -and $s.me -and $h.Groups[2].Value -eq $s.me) { $s.hits = @(@($s.hits | Select-Object -Last 19) + @{ t = [double]$h.Groups[1].Value; by = $h.Groups[3].Value }) }
+            # (this Link's own damage reaction, its AS command "DamageL", "DamageS" and the like in the record's "pc" row,
+            # by the record's time: the place check below lets a Link the fight knocked off its place go on. A blast has
+            # no "h" row on the Link, the reaction comes either way. The enemy tour of 2026-12-18: at the Bokoblin camp a
+            # Junior's blow ("h" row) as A's world ran again after its travel's load, at the Moblin camp three bomb
+            # barrels set off 6.5 to 14 m from A's Link 2.4 s after its first record at the place, no "h" row; each time
+            # "DamageL", and A's Link carried 4.3 to 4.8 m off its put's place, where it had stood since the put, and the
+            # place guard voided both families)
+            $dm = [regex]::Match($l, '"k":"pc","t":(-?[\d.]+),"a":"L(\d+)","cmd":"(Damage[^"]*)"')
+            if ($dm.Success -and $s.me -and $dm.Groups[2].Value -eq $s.me) { $s.knocks = @(@($s.knocks | Select-Object -Last 19) + @{ t = [double]$dm.Groups[1].Value; cmd = $dm.Groups[3].Value }) }
         }
         # (17, path: a game not joined 30 s after its start; the likely cause named: two net versions, or the port)
         $since = ($now - $launched[$(if ($k -eq 'A') { 0 } else { 1 })]).TotalSeconds
@@ -382,14 +394,22 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                     return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))$kd" }
                 }
             }
+            $d = if ($u.to) { [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[1] - $u.to[1], 2) + [math]::Pow($s.here[2] - $u.to[2], 2)) } else { $null }
+            # (the record's time of the first record after the put read that has the Link within 3 m of its place: a
+            # damage reaction after it is a knock off a place it reached)
+            if ($u.to -and -not $u.placed -and $null -eq $u.atT -and $s.nrec -gt $u.rec -and $d -le 3 -and $null -ne $s.hereT) { $u.atT = $s.hereT }
             if ($u.to -and -not $u.placed -and $age -ge 3) {
                 $u.placed = $true
-                $d = [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[1] - $u.to[1], 2) + [math]::Pow($s.here[2] - $u.to[2], 2))
                 # (a miss stops the run only when the next second's reading still has it: a later put's log line can be
                 # read a second after the record line that shows its place, and until then the older put still stands.
                 # survey.ps1 -WakeA's put back to the stand at 34 s read as the wake travel's miss, 9 to 21 m off, in
                 # build/moves-b17-Chuchu, Chuchu_Ice and Chuchu_Fire; that later put ends this check, $u.done)
                 if ($d -gt 3 -and -not $u.miss) { $u.miss = $true; $u.placed = $false; continue }
+                $kn = if ($null -ne $u.atT) { @($s.knocks | Where-Object { $_ -and $_.t -ge $u.atT }) | Select-Object -First 1 } else { $null }
+                if ($d -gt 3 -and $kn) {
+                    "place: game $k's Link $('{0:N1}' -f $d) m from its put's place 3 s after it, knocked off it ($($kn.cmd) at record time $('{0:N1}' -f $kn.t), $('{0:N1}' -f ($kn.t - $u.atT)) s after a record had it there): the run goes on ($($u.what))" | Out-Host
+                    continue
+                }
                 if ($d -gt 3) {
                     return @{ code = 12; reason = 'place'; note = "game $k's Link $('{0:N1}' -f $d) m from its put's place 3 s after it, at $(($s.here | ForEach-Object { '{0:N1}' -f $_ }) -join ' ') ($($u.what))" }
                 }
