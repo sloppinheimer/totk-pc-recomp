@@ -482,8 +482,12 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         int now = near && fresh && same == 1 && osame == 1 && !put && slow >= 0.999f && m->nd_fput[slot] < ND_FRESH_PUTS;
         int far3 = fabsf(eu) >= ND_PUT_U;
         if (fabsf(eu) < (now ? ND_FRESH_U : ND_PUT_U)) continue;
-        if (now && !(m->nd_fsns[slot] && m->nd_fsns[slot] != m->show_sns && m->nd_fdef[slot] == (uint16_t)ix && fabsf(eu - m->nd_feu[slot]) <= ND_FRESH_U)) {
-            if (!fseen) fseen = 1, m->nd_fsns[slot] = m->show_sns ? m->show_sns : 1, m->nd_fdef[slot] = (uint16_t)ix, m->nd_feu[slot] = eu;
+        // (two states by their own stamps, show_ndsns, not the state shown: a replay shown from the later state before T
+        // reached it showed that state's nodes under the earlier one's stamp, and the same nodes came again under their own
+        // once T did, one observation counted as two; a review, 2026-12-18)
+        int64_t ns_src = m->show_ndsns[slot < EN_SLOT_N ? slot : 0];
+        if (now && !(m->nd_fsns[slot] && m->nd_fsns[slot] != ns_src && m->nd_fdef[slot] == (uint16_t)ix && fabsf(eu - m->nd_feu[slot]) <= ND_FRESH_U)) {
+            if (!fseen) fseen = 1, m->nd_fsns[slot] = ns_src ? ns_src : 1, m->nd_fdef[slot] = (uint16_t)ix, m->nd_feu[slot] = eu;
             now = 0;
         }
         float nt = t + err, tb = 0, np = 0;
@@ -8169,6 +8173,7 @@ void en_copy_phase0(Cpu *c) {
         int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
         m->show_nslot = sl->nslot, m->show_sns = sl->s.ns, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
+        for (int k = 0; k < EN_SLOT_N; k++) m->show_ndsns[k] = sl->s.ns;   // (and whose they are: b's for a slot the replay branch below shows from b)
         m->show_pcmd0 = sl->pcmd0, m->show_cseq0 = sl->cseq0, m->show_pfr0 = sl->pfr0;   // (its slot-0 carry: slots_apply, "A command of a frame")
         m->show_c0key = (uint32_t)e->owner ^ (uint32_t)(e->owner >> 32) ^ e->epoch * 2654435761u;   // (and whose count it is)
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
@@ -8224,7 +8229,7 @@ void en_copy_phase0(Cpu *c) {
                     if (tr <= a->s.ns) tr = a->s.ns + 1;
                     if (T[id] >= tr) {
                         double back = (double)(T[id] - b->s.ns) / 1e9;   // (T is before b: negative)
-                        m->show_slot[k] = *y, m->show_ndc[k] = y->c[y->cur].clock, fell = 1;
+                        m->show_slot[k] = *y, m->show_ndc[k] = y->c[y->cur].clock, m->show_ndsns[k] = b->s.ns, fell = 1;
                         {   // (and its nodes from the same state as that clock: a's are the play before's, which against b's clock
                             // put a play's new node at the old one's time, nodes_meet; a review of the at-once put, 2026-12-18)
                             EnNode nn[EN_ND_N];
@@ -8616,7 +8621,7 @@ void en_copy_cell_fresh(EnCell *m) {
     for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
     m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
     for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = m->nd_fput[k] = 0, m->nd_fsns[k] = 0, m->nd_feu[k] = 0, m->nd_fdef[k] = 0, m->nd_cmd[k] = 0, m->bind_fr[k] = m->bind_cmd[k] = 0, m->bind_fall[k] = m->nd_big[k] = 0, m->bind_run[k] = 0;
-    m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
+    m->show_sns = m->s0_sns = 0, memset(m->show_ndsns, 0, sizeof m->show_ndsns), m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
     m->node_said = 0;
     // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
     // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone

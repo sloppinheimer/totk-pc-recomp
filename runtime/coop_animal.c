@@ -202,6 +202,13 @@ static float sent_pos[EN_N][3], sent_vel[EN_N][3];
 static int64_t sent_st_ns[EN_N];
 static uint8_t dr_now[EN_N];   // (this frame's send is run_off's (1) or a stop's (2): counted in the second's line)
 static uint8_t dr_sec[EN_N];   // (each animal's run_off sends this second, against RUNOFF_PER_S)
+// A stop's state goes again on the tier's next frames: STATE is sent unreliable, and once one with a velocity of about 0
+// is sent the stop test below (the last velocity sent still moving) no longer holds, so a lost stop left the copy on its
+// last moving state, run on 0.25 s and then held, until the once-a-second state (a review of 2026-12-18). stop_left:
+// how many more standing states of the stop go, set by coop_an_sent when a standing state follows a moving one, by
+// whichever rule sent it, and spent by each standing state sent after.
+#define STOP_AGAIN 2
+static uint8_t stop_left[EN_N];
 static uint32_t sec_dr, sec_dr_held, sec_stop;
 // At most this many run_off sends of one animal a second, and none once the animals' bytes this second (sec_bytes,
 // each send's own and its MOUNT's) are at the budget the tiers were planned to (AN_BUDGET_BPS): the tiers' plan charges
@@ -265,11 +272,12 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     // a hold's start). The wolf of the sixth wolf run (below) was the same fault, mended for a near idle one alone.
     // Only on the tier's own frames, which its cost already counts, and not from run_off's cap: one its game moves in
     // steps (one frame in 3 to 7) stands between them, and a stop at each such frame used up the cap that the run-offs
-    // of a real stop then needed (the review of 2026-12-18).
+    // of a real stop then needed (the review of 2026-12-18). And on the STOP_AGAIN tier frames after it while it still
+    // stands (stop_left), on the same frames and from the same cost.
     int stop = 0;
     if (t && t < 3 && d2 <= 1e-6f && sent_st_ns[i]) {
         const float *sv = sent_vel[i], *v = e->cur.s.vel;
-        stop = sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f;
+        stop = (sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f || stop_left[i]) && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f;
     }
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
@@ -285,6 +293,11 @@ void coop_an_sent(const En *e, uint32_t bytes) {
     int i = (int)(e - en_tab);
     est[i] = est[i] > 0 ? 0.9f * est[i] + 0.1f * (float)bytes : (float)bytes;
     sec_states++, sec_bytes += bytes, sec_half += flee_half[i], sec_dr += dr_now[i] == 1, sec_stop += dr_now[i] == 2, dr_now[i] = 0;
+    {   // (a stop's repeats: stop_left)
+        const float *sv = sent_vel[i], *v = e->cur.s.vel;
+        int was = sent_st_ns[i] && sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f, still = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f;
+        stop_left[i] = !still ? 0 : was ? STOP_AGAIN : stop_left[i] ? (uint8_t)(stop_left[i] - 1) : 0;
+    }
     memcpy(sent_pos[i], e->cur.s.pos, 12), memcpy(sent_vel[i], e->cur.s.vel, 12), sent_st_ns[i] = e->cur.s.ns;   // (what the copy now runs on from: run_off)
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
@@ -296,7 +309,7 @@ void coop_an_flock_sent(const En *e, uint32_t bytes) {
     est_flock[i] = est_flock[i] > 0 ? 0.9f * est_flock[i] + 0.1f * (float)bytes : (float)bytes;
     sec_bytes += bytes;
 }
-void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0, sent_st_ns[i] = 0, dr_now[i] = 0, dr_sec[i] = 0; }   // (leave[] is checked by id and epoch)
+void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0, sent_st_ns[i] = 0, dr_now[i] = 0, dr_sec[i] = 0, stop_left[i] = 0; }   // (leave[] is checked by id and epoch)
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
