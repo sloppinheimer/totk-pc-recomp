@@ -150,6 +150,7 @@ static struct {
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t kid; uint32_t kid_at;   // (copies) an item its owner holds, alone, and when it was first this one (carry_leave)
+    float pp[CARRY_N][3], pq[CARRY_N][4]; uint32_t pok[CARRY_N]; int pn; int64_t pns; uint64_t take_ns;   // (copies) the message before m, and when m was taken here (part_now)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
@@ -287,7 +288,15 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     if (!ok) { atomic_fetch_add(&n_bad, 1); return; }
     int s = slot_of(cell, 1);
     if (s < 0) return;
-    if (!cs[s].have_m || m.ns > cs[s].m.ns) cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
+    if (!cs[s].have_m || m.ns > cs[s].m.ns) {
+        cs[s].pn = 0;
+        if (cs[s].have_m) {   // (the one before, for part_now's step between two messages)
+            for (int i = 0; i < cs[s].m.n; i++)
+                memcpy(cs[s].pp[i], cs[s].m.part[i].p, 12), coop_quat_unit_of_rot(cs[s].m.part[i].r, cs[s].pq[i]), cs[s].pok[i] = cs[s].m.part[i].okey;
+            cs[s].pn = cs[s].m.n, cs[s].pns = cs[s].m.ns;
+        }
+        cs[s].m = m, cs[s].have_m = 1, cs[s].take_ns = coop_sess_frame_ns(), atomic_fetch_add(&n_taken, 1);
+    }
     for (int q = 0; q < CARRY_GONE; q++) {   // ("A part destroyed": its owner's part of this key destroyed there, this game's too, once)
         uint32_t gk = m.gone[q];
         int done = !gk;
@@ -336,6 +345,30 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 #define CARRY_ALL_M 0.2f      // the root this far below its place: the whole build moved with it, not the root alone
 #define CARRY_ALL_OK_M 0.02f  // until it is this near
 #define CARRY_PULL_MPS 15.f   // the pull toward the target, at most (a root far off between two puts)
+#define CARRY_PUT_MPS 20.f    // a put's speed, from its target's last step, at most: a faster step is the target's frame put over, not a speed
+// A part's place and turn in its enemy's frame now. Its owner states them every other frame, and the tick drives the root
+// by the change of its target from one frame to the next: taken from the latest message alone, that change was all of a
+// message's step on the frame it came and none on the next, so the root went at twice its owner's speed, then at none. In
+// the play of 2026-12-18 (build/sessions/20261218-023947, game B) a Moriblin_Dark's lifted TimerBarrelBomb moved 0.3 to
+// 1.1 m and 0.01 to 0.06 m on alternate frames while its owner's moved 0.37 to 0.41 m on each (check.py "carried": it
+// shakes, 23 jumps), and the lag it left set off two of its three puts at once. So between two messages the part goes on
+// at the step of the last two, for at most the time between them: on the frame a message comes it is where the message
+// says, on the next about halfway to where the next will say. Not when the two are more than 0.1 s apart or the step is
+// over 2 m (a put or a new grip in its owner's game, not a motion).
+static void part_now(int s, int i, uint64_t now_ns, float lp[3], float lr[9]) {
+    const CPart *o = &cs[s].m.part[i];
+    memcpy(lp, o->p, 12), memcpy(lr, o->r, 36);
+    int64_t dm = cs[s].m.ns - cs[s].pns;   // (the owner's clock: both its numbers, so only their difference is used)
+    if (i >= cs[s].pn || cs[s].pok[i] != o->okey || dm <= 0 || dm > 100000000 || now_ns < cs[s].take_ns) return;
+    float d[3] = {o->p[0] - cs[s].pp[i][0], o->p[1] - cs[s].pp[i][1], o->p[2] - cs[s].pp[i][2]};
+    if (len3(d) > 2.f) return;
+    uint64_t e = now_ns - cs[s].take_ns;
+    float u = e >= (uint64_t)dm ? 1.f : (float)e / (float)dm, q[4], qn[4];
+    for (int j = 0; j < 3; j++) lp[j] += d[j] * u;
+    coop_quat_unit_of_rot(o->r, q);
+    coop_quat_nlerp(cs[s].pq[i], q, 1.f + u, qn);
+    coop_rot_of_quat(qn, lr);
+}
 // A build nothing holds up in the copy's game. The Yiga rider's vehicle hangs in the air in its owner's game, held there by
 // its rider's own AI (its Vehicle_Magic, made by main+0x249021c in the owner's record; a copy runs no AI), and fell in the
 // copy's: in survey-builder's build/moves-b13-Assassin_Rider (step2-refusals worktree) the copy's parts travelled 10,488 m
@@ -434,8 +467,11 @@ void coop_enemy_carry_tick(Cpu *c) {
         cs[s].n = cs[s].m.n;
         uint64_t root = cs[s].part[0];
         float tp[CARRY_N][3], tr[CARRY_N][9];
+        uint64_t now_ns = coop_sess_frame_ns();
         for (int i = 0; i < cs[s].m.n; i++) {
-            from_local(P, R, cs[s].m.part[i].p, cs[s].m.part[i].r, tp[i], tr[i]);
+            float lp[3], lr[9];
+            part_now(s, i, now_ns, lp, lr);
+            from_local(P, R, lp, lr, tp[i], tr[i]);
             if (cs[s].part[i]) en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
         }
         for (int i = 1; i < cs[s].m.n; i++)   // (a part not glued to this game's build: on its own)
@@ -467,6 +503,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             if (cs[s].lt_us > 0 && now > cs[s].lt_us && now - cs[s].lt_us <= 500000) {
                 float dt = (float)(now - cs[s].lt_us) / 1e6f;
                 for (int j = 0; j < 3; j++) pv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
+                if (len3(pv) > CARRY_PUT_MPS) memset(pv, 0, sizeof pv);   // (the 2026-12-18 play's third put took ~90 m/s from its frame's turn stepping 0.8 rad: two 1.5 m steps after it)
             }
             for (int i = 0; !far && i < cs[s].m.n; i++)
                 if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) {

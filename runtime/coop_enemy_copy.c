@@ -7303,9 +7303,9 @@ void en_copy_phase0(Cpu *c) {
         EnCell *m = e->cell >= 0 ? &en_map[e->cell] : NULL;
         if (e->owner == me) {
             EnState *s = &e->cur;
-            float was[3];
+            float was[3], was_q[4];
             int64_t was_ns = s->s.ns;
-            memcpy(was, s->s.pos, 12);
+            memcpy(was, s->s.pos, 12), memcpy(was_q, s->s.quat, 16);
             float pose[7];
             en_pose_of(e->actor, pose);
             memcpy(s->s.pos, pose, 12), memcpy(s->s.quat, pose + 3, 16);
@@ -7317,6 +7317,9 @@ void en_copy_phase0(Cpu *c) {
                 d2 += d * d;
                 s->s.vel[k] = dt > 0.001 && dt < 0.2 ? (float)(d / dt) : 0;
             }
+            float q2 = 0, qd = 0;   // (its turn's change this frame: about half the angle, squared)
+            for (int k = 0; k < 4; k++) qd += was_q[k] * s->s.quat[k];
+            for (int k = 0; k < 4; k++) { float d = s->s.quat[k] - (qd < 0 ? -was_q[k] : was_q[k]); q2 += d * d; }
             if (was_ns && d2 > 1.5f * 1.5f) e->teleports++, memset(s->s.vel, 0, 12);   // (a jump, 1.5 m in a frame: not a path to follow; a Yiga footsoldier's blinks of 3 m were shown as a slide)
             s->s.teleports = e->teleports;
             uint32_t cmds[EN_SLOT_N];
@@ -7594,8 +7597,11 @@ void en_copy_phase0(Cpu *c) {
             // every frame while a player is within EN_SEEN_M (40 m before 2026-11-25: past it, in survey's
             // beh-b1-spear-move, A stated the Junior p8e74 once in 399 and 933 ms as it threw a stone 63 to 67 m from B's
             // Link, and B's copy made none of its dig2, v_jump and v_Throw), every second frame while it moved, else once a
-            // second (S 6.1)
-            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
+            // second (S 6.1). Turning moves it as walking does: a Moriblin_Dark 62 to 65 m from both Links turned on the spot
+            // with a barrel bomb in its hand in the play of 2026-12-18 (build/sessions/20261218-023947), its place unchanged,
+            // so it was stated once a second; its copy's turn stood 23 degrees behind and stepped at each state, and the barrel
+            // put in the copy's frame (coop_enemy_carry.c) stood 2 m off for a quarter second and jumped 3.3 m
+            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || q2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
             if (en_kind_animal(e->kind)) {   // (an animal's own rates and budget: coop_animal.c)
                 due = coop_an_due(e, frame, now, d2);
             }
