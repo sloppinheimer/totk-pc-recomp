@@ -338,7 +338,8 @@ static int pend_room(uint32_t frame) {   // (under pend_lock) a free entry, else
 // Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_destroys.c destroy_apply;
 // the sender's number is the lower one): when it broke here by itself too within the last 5 s, both games dropped. This
 // game's drops of it go: those made, those taken, and those still to come once they are there (yield_tick). Things that
-// fell or were pushed lie apart in the two games: 6 m. What is never sent (an arrow bundle) is each game's own and stays.
+// fell or were pushed lie apart in the two games: 6 m. What is never sent (a single arrow, Obj_ArrowNormal_A_01) is each
+// game's own and stays.
 #define YIELD_M 6.0f
 #define YIELD_FRAMES 300
 static const char yield_why[] = "both games broke it: the lower player number's drop stays";
@@ -437,6 +438,25 @@ static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
     }
     return 0;
 }
+// (under pend_lock) The waiting note of that name an object at p is for: of those pend_near takes, the one whose dropper
+// was nearest it; PEND_N none. Not the first in the table: an older note looks 40 m off past its grace, and in the tester's
+// play of 2026-12-18 a Bokoblin's bundle of arrows answered for another Bokoblin's, 34 m off, which had died a minute
+// before (the record then gave the wrong reason for the second).
+static int pend_best(const char *nm, uint64_t a, const float p[3]) {
+    int best = PEND_N;
+    float bd = 0;
+    for (int i = 0; i < PEND_N; i++) {
+        const Pend *e = &pend[i];
+        if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
+        float d = 0;
+        if (!e->autop && e->has_at) {
+            float da = coop_dist2(p, e->at), dl = coop_dist2(p, e->last);
+            d = da < dl ? da : dl;
+        }
+        if (best == PEND_N || d < bd) best = i, bd = d;
+    }
+    return best;
+}
 // The object mirror (coop_objects.c prop_fn) did not take an object of a noted name, for why (a reason it states).
 void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     float p[3];
@@ -447,17 +467,17 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     }
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     plock();
-    for (int i = 0; i < PEND_N; i++) {
+    int i = 0;
+    while (i < PEND_N && !taken_is(&pend[i], a)) i++;
+    if (i == PEND_N) i = pend_best(nm, a, p);
+    if (i < PEND_N) {
         Pend *e = &pend[i];
-        if (taken_is(e, a) || (e->state == 2 && !strncmp(e->name, nm, sizeof e->name) && pend_near(e, a, p))) {
-            e->why = why, e->refused++;
-            if (e->autop) {   // (an auto note at once: it names its actor, so the mirror's no is final; the lead's review)
-                ev_push(3, e, 0, why);
-                static int said_ref;
-                if (said_ref++ < 40) rt_log("coop: en: roll: noted drop %u (%s) given up: the object mirror did not take it: %s", e->serial, e->name, why);
-                pend_free(e);
-            }
-            break;
+        e->why = why, e->refused++;
+        if (e->autop) {   // (an auto note at once: it names its actor, so the mirror's no is final; the lead's review)
+            ev_push(3, e, 0, why);
+            static int said_ref;
+            if (said_ref++ < 40) rt_log("coop: en: roll: noted drop %u (%s) given up: the object mirror did not take it: %s", e->serial, e->name, why);
+            pend_free(e);
         }
     }
     punlock();
@@ -587,8 +607,9 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
 // A copy of another game's object that breaks here by itself still drops here: its owner is told it went away and deletes
 // its own, which drops nothing.
 // And only a drop whose items are all of names the mirror sends (x3: the count, the items at +8, 200 bytes each, the
-// name's pointer first): an arrow bundle, a chest or an animal is never sent, so each game keeps its own, as before (a
-// crate in build/play-20261129-fuse held arrows in both games).
+// name's pointer first): a single arrow (Obj_ArrowNormal_A_01), a chest or an animal is never sent, so each game keeps
+// its own, as before (a crate in build/play-20261129-fuse held arrows in both games). A bundle of arrows is sent since
+// 2026-12-18 (coop_objects.c arrow_bundle).
 // A drop refused here is another game's to send; should that player leave before it has, the thing would be in no game.
 // So what was refused is kept: the items' names and counts, where, and whose it was (who set the thing off, or the player
 // whose game runs the enemy; not known, anyone's). Within 10 s: listed there of late, it came, and stays by the
@@ -943,13 +964,22 @@ int coop_enemy_loot_take(uint64_t a, const char *nm) {
     int got = 0;
     plock();
     for (int i = 0; i < PEND_N && !got; i++) if (taken_is(&pend[i], a)) got = 1;   // (taken before, not made yet)
-    for (int i = 0; i < PEND_N && !got; i++) {
-        Pend *e = &pend[i];
-        if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
-        e->state = 3, e->taken = a, e->taken_id = coop_actor_id(a), got = 2;
-    }
+    int b = got ? PEND_N : pend_best(nm, a, p);   // (the note of the nearest dropper)
+    if (b < PEND_N) pend[b].state = 3, pend[b].taken = a, pend[b].taken_id = coop_actor_id(a), got = 2;
     punlock();
     return got != 0;
+}
+// A drop of this game's by the actor itself, not by its name and place: an object made for a note, a weapon let go of, or
+// one taken for a note and not made yet (coop_objects.c prop_fn: such a one is no copy being made there).
+int coop_enemy_loot_known(uint64_t a, const char *nm) {
+    if (made_has(a, nm)) return 1;
+    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return 1;
+    if (!atomic_load(&n_pend)) return 0;
+    int got = 0;
+    plock();
+    for (int i = 0; i < PEND_N && !got; i++) got = taken_is(&pend[i], a);
+    punlock();
+    return got;
 }
 // A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
 int coop_enemy_loot_ours(uint64_t a, const char *nm) {

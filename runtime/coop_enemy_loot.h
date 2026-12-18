@@ -38,6 +38,8 @@ int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]);
 void en_loot_phase0(Cpu *c);
 int coop_enemy_loot_noted(uint64_t a, const char *nm);
 int coop_enemy_loot_ours(uint64_t a, const char *nm);
+// a drop of this game's by the actor itself (made for a note, let go of, taken for a note), not by its name and place
+int coop_enemy_loot_known(uint64_t a, const char *nm);
 
 #ifdef __cplusplus
 }
