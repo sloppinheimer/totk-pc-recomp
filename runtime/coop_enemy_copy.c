@@ -2830,17 +2830,6 @@ static const BkKey bk_keys[] = {
     {"Enemy_DungeonBoss_Goron", "FirstBrokenLeg", BBT_S32},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
-    // (the Gibdo's chemical knock-down: IsChemicalDown, an actor-blackboard bool of its EnemyZombie table that only its AI
-    // sets (ExecuteBlackboardSetBool in Zombie.action.chemicalreaction, interruptchemical and the chemical ragdoll)
-    // [read: research enemy/gaps/R59-data use.tsv], is one of the SLink users' property names, beside
-    // IsConfusePresentation and IsFanLaserOn [seen: the bslnk's name pool]. In the enemy tour of 2026-12-18 the owner
-    // made Vo_Damage_Chemical_Down from the property pass (main+0x3921f8) at an electric shock and the copy, holding the
-    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; and that
-    // Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own AI ran [seen]. That this
-    // key's trigger stands on IsChemicalDown is [inferred: the names and that; the user's property table not parsed]. Its damage
-    // step reads it too (main+0x1cc07f8, R59 hit_owner.tsv), so a blow on a copy in its chemical down is now weighed in
-    // the striker's game as its owner's would be.)
-    {"Enemy_Zombie", "IsChemicalDown", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
     // (the Zonai constructs' fan laser: their ELink and SLink users' property trigger IsFanLaserOn makes Sensor and
     // SearchFanLaserStart (and its loop) [read: the users' property tables, Enemy_Zonau_Robot_* and Enemy_Zonau_Golem_*],
@@ -2882,6 +2871,19 @@ static const BkKey bk_keys[] = {
     {"Enemy_", "IsReturnedHome", BBT_BOOL},
     {"Enemy_", "TemporaryReturnState", BBT_S32},
     {"Enemy_", "PathFindingResultToTargetMain", BBT_S32},
+    // (After the shared keys, so the indices bk_of and bk_write give the Gibdo's earlier keys stay as they were: a game of
+    // the same net version from before this entry reads them as before; Codex's review of 2026-12-18.)
+    // (the Gibdo's chemical knock-down: IsChemicalDown, an actor-blackboard bool of its EnemyZombie table that only its AI
+    // sets (ExecuteBlackboardSetBool in Zombie.action.chemicalreaction, interruptchemical and the chemical ragdoll)
+    // [read: research enemy/gaps/R59-data use.tsv], is one of the SLink users' property names, beside
+    // IsConfusePresentation and IsFanLaserOn [seen: the bslnk's name pool]. In the enemy tour of 2026-12-18 the owner
+    // made Vo_Damage_Chemical_Down from the property pass (main+0x3921f8) at an electric shock and the copy, holding the
+    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; and that
+    // Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own AI ran [seen]. That this
+    // key's trigger stands on IsChemicalDown is [inferred: the names and that; the user's property table not parsed]. Its damage
+    // step reads it too (main+0x1cc07f8, R59 hit_owner.tsv), so a blow on a copy in its chemical down is now weighed in
+    // the striker's game as its owner's would be.)
+    {"Enemy_Zombie", "IsChemicalDown", BBT_BOOL},
 };
 #define BK_N ((int)(sizeof bk_keys / sizeof *bk_keys))
 static uint32_t bk_hash(int i) {
