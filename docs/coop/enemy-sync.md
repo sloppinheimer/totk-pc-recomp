@@ -908,8 +908,8 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   name only its own ASB's keys (`coop_mount.c gait_names`). A received MOUNT with a value not finite, a rider's
   place over 10 m off or a seat or type out of range is dropped (`coop_mount_take`).
 - **Send rate** (`coop_animal.c`). An owned horse's or animal's STATE goes by its distance to the nearest Link of
-  another game: within 40 m every frame (as an enemy), 60 m every third, 120 m every twelfth, else once a second; one
-  standing beyond 40 m once a second; 3 frames after a change. Once a frame the owned animals are ordered: the kept
+  another game, across the ground (the metric of an animal's shown range): within 40 m every frame (as an enemy),
+  60 m every third, 120 m every twelfth, else once a second; one standing beyond 40 m once a second; 3 frames after a change. Once a frame the owned animals are ordered: the kept
   ones first (within 40 m, a target naming a player, a battle verb 6, 10, 12 or 22, or ridden by this game's actor), then the
   rest nearest first, against 80 KB/s. A kept one keeps its tier. Any other one past the budget drops
   tiers until it fits or is sent once a second, so the farthest are cut first.

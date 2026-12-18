@@ -280,6 +280,16 @@ static float keep_range_of(uint64_t a) {
     keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14, V);
     return why ? -1 : r;
 }
+// The metric the far test measures keep_range_of's range by: the row's DisplayRadiusDistanceType (R+0xb0, coop_math.h
+// coop_dist_kind), across the ground for every animal and every row without the key [read: docs/coop/facts/engine.md
+// 4.3]; 1 (across the ground, the rows' default) when it does not read or is out of range, as the spawn sync's
+// show_note takes it.
+static int keep_metric_of(uint64_t a) {
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
+    int32_t m = 1;
+    if (!R || !coop_rd(R + 0xb0, &m, 4) || m < 0 || m > 11) m = 1;
+    return m;
+}
 // The far gate of the actor's calc (S 4.1): closed, the game does not run its graphs.
 static int en_gate_open(uint64_t a) {
     uint64_t comps = coop_actor_comps(a), bsa = en_bsa(a);
@@ -1099,11 +1109,11 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     if (r) {   // (nor a rested one beyond its keep range of this game's Link: its own game deletes it as far in a moment, and an
         // offer refused by that rule (take_far) that rested would be claimed here all the same. A first claim is as
         // before, so a new actor of this game's own is never left unsynced by a range not read for its kind. Looked at
-        // again)
+        // again. Measured by the far test's own metric, keep_metric_of: across the ground for an animal)
         uint64_t link = coop_player_actor();
         float lp[3], ap[3], range = keep_range_of(actor);
         if (range > 0 && link && coop_rd(link + COOP_ACTOR_POS, lp, 12) && coop_rd(actor + COOP_ACTOR_POS, ap, 12)
-            && coop_dist2(lp, ap) > range * range) {
+            && coop_dist_kind(keep_metric_of(actor), lp, ap) > range) {
             unclaimed_why(m, actor, "this game's Link is beyond its keep range");
             atomic_store(&m->state, EM_OWN);
             return;
@@ -1717,9 +1727,13 @@ static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, floa
 static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
     float p[3], range;
     if (e->cell < 0 || !hand_have_me || !coop_actor_is(e->actor, e->gen) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !((range = keep_range_of(e->actor)) > 0)) return 0;
-    float dm = 0;
-    for (int k = 0; k < 3; k++) dm += (p[k] - hand_me[k]) * (p[k] - hand_me[k]);
-    dm = sqrtf(dm);
+    // (measured by the far test's own metric, keep_metric_of: across the ground for every animal and every row without
+    // the key, in 3D for the rows that state EuclideanXYZ. In 3D an animal far below or above a Link, its range across
+    // the ground, would be refused here as beyond it while its game keeps it [read from the code and facts/engine.md
+    // 4.3, not seen in a record: the squirrels 143 m below both Links in build/survey-2026-12-18/Zonau_Robot had their
+    // far test off, so no keep range was read for them])
+    int metric = keep_metric_of(e->actor);
+    float dm = coop_dist_kind(metric, p, hand_me);
     static _Atomic uint32_t n_far;
     if (dm > range) {
         static Enid said_id[EN_N];
@@ -1738,9 +1752,9 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
     for (int i = 0; i < hand_n; i++) {
         int id = hand_ids[i];
         if (id == owner_id || id <= 0 || id > COOP_MAX_PLAYERS || !peer[id].ready || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
-        float d = 0;
-        for (int k = 0; k < 3; k++) d += (p[k] - hand_them[i][k]) * (p[k] - hand_them[i][k]);
-        if (d < dm * dm && d <= range * range && (e->id.b != EN_RT || d <= REMAKE_M * REMAKE_M)) return 2;
+        // (the re-make's reach by its own measure: across the ground for an animal, in 3D for an enemy, remake_pass)
+        float d = coop_dist_kind(metric, p, hand_them[i]), dr = strncmp(e->name, "Animal_", 7) ? coop_dist3(p, hand_them[i]) : coop_dist_kind(1, p, hand_them[i]);
+        if (d < dm && d <= range && (e->id.b != EN_RT || dr <= REMAKE_M)) return 2;
     }
     return 0;
 }

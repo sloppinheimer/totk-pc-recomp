@@ -5,7 +5,7 @@
 // within 40 m or the enemy moved (coop_enemy_copy.c en_copy_phase0). A STATE is about 220 bytes (the median of the
 // "en: sent" lines, build/gate-c2 and rider3) and an animal's MOUNT goes with it, so 99 placed animals within 40 m of
 // a Link (the densest place, research horses/H1) would be over 2 MB/s. So an animal's STATE goes by its distance to
-// the nearest Link of another game, the one that sees its copy:
+// the nearest Link of another game across the ground, the one that sees its copy:
 //   within 45 m every frame, within 60 m every third frame, within 120 m every twelfth, else once a second;
 // one standing still beyond 40 m once a second; and for the 3 frames after a change, as an enemy's (send_burst).
 // (The PLAN's design had every frame within 20 m and every third within 50 m. In the first judged wolf run the copies
@@ -46,8 +46,8 @@
 
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
-// (every frame to 45 m, not 40: the distance is 3D to the other Link's reported place, and a copy is judged and seen
-// within 40 m of it on the ground, so a deer running outward was on every third frame while still judged, its copy's
+// (every frame to 45 m, not 40: the distance was 3D to the other Link's reported place (across the ground since
+// 2026-12-18, nearest_sq), and a copy is judged and seen within 40 m of it on the ground, so a deer running outward was on every third frame while still judged, its copy's
 // acceleration spiking at 39 to 42 m: two fleeing deer's stutter fails in the fourth deer run,
 // build/survey-animals-r4-Animals_Deer)
 static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
@@ -92,11 +92,16 @@ static void orphans(void);
 // The Links' places as phase 0 last read them (this game's and the others'), for the insects' admission
 // (coop_an_near_link, any thread): a torn read gives a place a frame old.
 static float link_pts[COOP_MAX_PLAYERS + 1][3];
-// The squared distance from p to the nearest of n places (1e30 none).
+// The squared distance from p to the nearest of n places across the ground (1e30 none): the metric of an animal's
+// shown range (its row's DisplayRadiusDistanceType, EuclideanXZ for every Animal_ row [read: docs/coop/facts/engine.md
+// 4.3]), by which the other game has its copy at all. Measured in 3D, a squirrel 143 m below both Links on their sky
+// island, 23 to 44 m from them across the ground, went once a second (tier 3 "@163" in its owner's tiers lines); its
+// copy, shown and judged there, held each state a second, its clip stood up to 42 frames while its owner's ran and ran
+// 13 units past its owner's end, lag 390 ms (build/survey-2026-12-18/Zonau_Robot, Animal_Squirrel_A db4dad02).
 static float nearest_sq(const float (*pts)[3], int n, const float p[3]) {
     float best = 1e30f;
     for (int k = 0; k < n; k++) {
-        float dx = pts[k][0] - p[0], dy = pts[k][1] - p[1], dz = pts[k][2] - p[2], q = dx * dx + dy * dy + dz * dz;
+        float dx = pts[k][0] - p[0], dz = pts[k][2] - p[2], q = dx * dx + dz * dz;
         if (q < best) best = q;
     }
     return best;
