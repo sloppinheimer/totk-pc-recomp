@@ -42,6 +42,7 @@
 #include "coop_blast.h"
 #include "coop_standin_fx.h"
 #include "coop_standin_beam.h"
+#include "coop_glow_test.h"
 #include "coop_sage.h"
 #include "coop_sess.h"
 #include "coop_spawn.h"
@@ -426,6 +427,7 @@ static int beam_hook(Cpu *c, uint64_t addr) {
     rt_dispatch(c);
     inside = 0;
     coop_beam_drawn(part, ctx);   // (coop_standin_beam.c: this Link's beam, for its stand-ins in the other games)
+    coop_glow_part(c, part);      // (coop_glow_test.c: TOTK_COOP_TEST_GLOW only)
     plat_mutex_unlock(&beam_lock);
     return 1;
 }

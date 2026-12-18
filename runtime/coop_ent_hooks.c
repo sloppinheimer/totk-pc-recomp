@@ -18,6 +18,7 @@
 #include "coop_ent_id.h"
 #include "coop_ent_log.h"
 #include "coop_ent_saved.h"
+#include "coop_glow_test.h"
 #include "coop_players.h"
 
 
@@ -34,6 +35,7 @@ void coop_ent_tick(Cpu *c, uint64_t me) {
     coop_ent_saved_tick(c);
     coop_fuse_tick(c);   // coop_ent_fuse.c
     coop_ent_bench_tick(c, me);
+    coop_glow_tick(c);   // coop_glow_test.c (TOTK_COOP_TEST_GLOW only)
     coop_ent_log_tick(c, me);
     coop_autobuild_tick(c, me);
 }
