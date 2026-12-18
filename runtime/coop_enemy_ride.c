@@ -21,6 +21,7 @@
 #include "coop_ent.h"
 #include "coop_game.h"
 #include "coop_life.h"
+#include "coop_mount.h"
 #include "coop_notices.h"
 #include "coop_players.h"
 #include "coop_world.h"
@@ -387,6 +388,16 @@ void en_rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
 // over 1.5x of both copies. A deck is under its rider: the rider's root (its feet) not below its deck's root; and two
 // enemies are never each other's: in the game that runs the rider (en_rider_owner) and in the copy's (en_rider_copy, where
 // the two may be run by different games).
+// ---- A horse is no deck ----------------------------------------------------------------------------------------------
+// A horse's root is at its hooves, so whatever stands on the ground against it passes the test above, and what sits on
+// one is seated by coop_mount.c, not put on a body. In the survey of 2026-12-18 (Bokoblin_D) a skeleton horse ridden at
+// a gallop brushed two enemies, each stated on it while its contact was held: Enemy_Bokoblin_Middle 2c740deb552b416d, on
+// the ground beside it, on body 1 at 1.31 -0.08 0.94, and Enemy_Bokoblin_Bone_Junior_AllDay 3524ff392aea3115, seated on
+// another horse, on body 2 at 0.44 1.71 2.20. That body of the copy horse was not where its owner's was: game B put the
+// Middle 3 m up and off, and in turn back near its place, each frame from 15030.42 to 15030.57, the horse's root within
+// 0.05 m all the while (its stutter 39x) [read: B's log and record; why the body went to and fro is not read]. So no
+// horse is stated as a deck, whichever body is touched; the ownership's "A rider goes with its platform" then leaves it
+// alone too.
 // The enemy a rider stands on, by id (0 none): the game that runs it, the support it holds (en_rider_owner); a copy here,
 // its owner's newest state, if it came within 0.5 s. For coop_enemy.c own_pass, "A rider goes with its platform", at
 // phase 0 under the enemy lock, the same thread and lock as the writers of sup_* (en_rider_owner) and st[] (pass 1).
@@ -433,7 +444,7 @@ void en_rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
         int16_t pe = pm ? atomic_load(&pm->en) : (int16_t)-1;
         float ey[3], ay[3];
         int under = k >= 0 && pe >= 0 && coop_rd(e->actor + COOP_ACTOR_POS, ey, 12) && coop_rd(A + COOP_ACTOR_POS, ay, 12) && ey[1] >= ay[1];
-        int found = k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used;
+        int found = k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used && !coop_is_horse_name(en_tab[pe].name);   // ("A horse is no deck")
         if (found && under && !stands_on(&en_tab[pe], e)) e->sup_actor = A, e->sup_k = (int8_t)k, e->sup_id = en_tab[pe].id, e->sup_ns = en_now();
         else if (found && A == e->sup_actor) e->sup_actor = 0;   // (its deck no more: above it, or standing on it)
     }

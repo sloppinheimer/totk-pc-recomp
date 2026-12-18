@@ -6363,6 +6363,11 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
 // a holder or reserve child (coop_enemy_rel.c), with its owner's state shown, is put at its owner's place in each pre-calc
 // of its warm-up as after it; its thinking is left as it was. Not other enemies: their own walk would fight a put in
 // every frame of it. Counted.
+// A horse too. One made here for another game's walks on there, its interrupt graph does not start in the 30 frames, and
+// its rider's copy is seated on it and goes where it goes: GameRomHorseBone_AllDay 4f14948d (the survey of 2026-12-18,
+// Bokoblin_D), made in game A at 14987.35, stood in its own Wait until its brain was switched off at 14987.89 as its
+// owner walked 1.4 m, then both went there in one frame (the rider 3524ff392aea3115's stutter 2.86x) [read: A's log and
+// record]. Its own walk is slight beside that: it drifted 0.5 m in its Wait in those 30 frames.
 static _Atomic uint32_t n_warm_put;
 static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     int32_t ast = 0;
@@ -6379,15 +6384,16 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     if (!on) return;
     uint64_t pa = 0;
     uint32_t pb = 0;
-    if (!coop_enemy_rel_parent(actor, &pa, &pb)) return;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    if (!coop_is_horse_name(nm) && !coop_enemy_rel_parent(actor, &pa, &pb)) return;
     float was[3] = {0, 0, 0};
     coop_rd(actor + COOP_ACTOR_POS, was, 12);
     put(c, actor, pos, quat);
     uint32_t n = atomic_fetch_add(&n_warm_put, 1) + 1;
     if (n <= 40 || !(n % 200)) {
-        char nm[48];
         float d = coop_dist3(pos, was);
-        rt_log("coop: en: warm: the copy part %s %llx put at its owner's place in its warm-up (frame %u), %.2f m from its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+        rt_log("coop: en: warm: the copy %s %llx put at its owner's place in its warm-up (frame %u), %.2f m from its own (%u so far)", nm, (unsigned long long)actor,
                coop_sess_frame_no() - m->born_frame, d, n);
     }
 }
@@ -6562,7 +6568,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
     }
     if (!off && !m->sw_on && st == EM_OWNED) { en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
-    if (!off && st == EM_COPY && !atomic_load_explicit(&m->warm, memory_order_relaxed)) warm_part_put(c, actor, m);   // (a part in its warm-up: above)
+    if (!off && st == EM_COPY && !atomic_load_explicit(&m->warm, memory_order_relaxed)) warm_part_put(c, actor, m);   // (a part or a horse in its warm-up: above)
     if (!off && !m->sw_on) {
         {   // (its target put back to the player it had: B.22)
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
