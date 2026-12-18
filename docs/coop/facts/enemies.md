@@ -1591,6 +1591,12 @@ only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); 
   owner's pose is drawn. **measured** 2026-12-18 (build/survey-2026-12-18/Golem_Fort, the "bonebody" and "rider"
   lines of both games); that the warp reads the copy's own clip pose, and that body 10 is set 0's body 9 (the main
   body first, then the set's ten), are **inferred**.
+- The warp's keyframed WarpMode 0 branch (main+0x2a61c4, L_70002a66cc on) starts its bone target (main+0x469ba0) from
+  the body's next transform: the pending block's matrix ([body+0x60]+8) while its +0xd4 bit 6 is set, else +0x98. The
+  getter main+0xa14d78 (x0 body, x1 a 3x4 matrix written, no x8 return) reads it the same way, and the warp's static
+  branch calls it for its start. SetTransform main+0x25a450 sets bit 6 and leaves +0x98 to the physics step, so +0x98
+  read after a put in the same frame is the transform before it. **read** (the lifted f_70002a61c4, f_7000a14d78,
+  f_700025a450)
 - Motion type main+0xae4300(body, 0 static / 1 keyframed / 2 dynamic); body = [[[comps+0x50]+0x20]+0x150]. A static
   main body under ForceSetMatrix each frame: actor and body at the pose asked the next frame, to the millimetre,
   upright. A keyframed body sank 3.3 m through the floor. **measured** 2026-11-15 (runs 6, 7).
