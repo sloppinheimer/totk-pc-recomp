@@ -795,7 +795,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
                 uint8_t told[4], pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4], lastnplay[4]; uint32_t told_at[4], pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40];
                 int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; uint32_t renamed_at[4];
-                int32_t carry[4]; uint8_t rel[4]; } asp[EN_MAP_N];   // (renamed_at: the frame "played again unseen" named the slot again)   // (told_*: the last word's frame, the frame before it, its name's CRC)   // (carry, rel: "A loop's wrap of the copy's own" below)
+                int32_t carry[4], carry_was[4], lastd[4]; uint32_t carry_at[4]; uint8_t rel[4]; } asp[EN_MAP_N];   // (renamed_at: the frame "played again unseen" named the slot again)   // (told_*: the last word's frame, the frame before it, its name's CRC)   // (carry, rel: "A loop's wrap of the copy's own" below)
 // A loop's wrap of the copy's own (the enemy tour of 2026-12-18): an owner's AS[k] record is given (int) of its slot's
 // +0xf8 by the XLink component's bridge (main+0x253cb0, from main+0x2526e4 under its +0x18 bit 13), named when the
 // slot's +200 bit 5 says a new play, else its frame alone written [read]. That frame need not wrap with the loop: the
@@ -807,10 +807,11 @@ static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; u
 // node's frame, node +4, which main+0x5770f4 wraps; that path does not show a running frame).
 // The owner tells every fall of an AS[k] record that holds an action (ENM_ASBACK, asb_send), so the record steps back
 // on the copy only where its owner's did: a wrap of the copy's own with no word is not given as a fall but carried on
-// (carry: frames added to the slot's frame, so the given frame goes on from the last given by about the lap), and the
-// carry is dropped (the frame given is the slot's own again) at a naming, at a wrap paired with its owner's word
-// (first, or within ASB_WIN after), or at the next own wrap after a word came while the frame was carried (rel: the
-// word came with no wrap of the copy's in its window, as the Lynel's 408 -> 0 against the copy's 18-unit laps).
+// (carry: frames added to the slot's frame, so the given frame goes on from the last given by its last step), and the
+// carry is dropped (the frame given is the slot's own again, so the pass reads the fall) at a naming, at a wrap paired
+// with its owner's word (the word first, or the word within ASB_WIN after the wrap it carried: carry_at), or at the next
+// own wrap after a word that came later than that while the frame was carried (rel: as the Lynel's 408 -> 0 against
+// its copy's 18-unit laps).
 // Not held as cf2b30843 held it: the copy's frame moves on, so frame-timed triggers past the wrap are not cut, and the
 // emits that commit's revert counted against it (the Guard Lizalfos' Lizalfos_Vo_Roar_Wait_Blow) hang on another of
 // its users' records: its AS[0] record (2) holds no action in either user, its sound user's record 4, under the same
@@ -912,7 +913,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0, asp[cell].lastu[k] = 0, asp[cell].told[k] = asp[cell].pend[k] = asp[cell].tail[k] = 0, asp[cell].missp[k] = 0;
             asp[cell].lastclk[k] = -1.f, asp[cell].lastf[k] = 0, asp[cell].lastlen[k] = 0, asp[cell].lastok[k] = 0, asp[cell].held[k] = 0;
             asp[cell].lastctx[k] = 0, asp[cell].lastp[k] = 0, asp[cell].told_at[k] = asp[cell].pend_at[k] = 0, asp[cell].pend_u[k] = 0;   // (none of the old actor's)
-            asp[cell].carry[k] = 0, asp[cell].rel[k] = 0;
+            asp[cell].carry[k] = 0, asp[cell].carry_at[k] = 0, asp[cell].carry_was[k] = 0, asp[cell].lastd[k] = 0, asp[cell].rel[k] = 0;
             asp[cell].lastnplay[k] = m->as_nplay[k], asp[cell].renamed_at[k] = 0;
         }
     }
@@ -935,9 +936,11 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 atomic_fetch_add_explicit(&n_asb_late, told[k], memory_order_relaxed);
                 asp[cell].renamed_at[k] = 0, asp[cell].pend[k] = 0;
             } else if (told[k]) {
-                if (asp[cell].carry[k]) asp[cell].rel[k] = 1;   // (a word while its frame is carried: its next own wrap is given, "A loop's wrap of the copy's own")
                 asp[cell].told[k] = (uint8_t)(asp[cell].told[k] + told[k] > 4 ? 4 : asp[cell].told[k] + told[k]), asp[cell].told_at[k] = fno;
                 asp[cell].told_fr[k] = atomic_load(&asb_fr[cell][k]), asp[cell].told_was[k] = atomic_load(&asb_was[cell][k]), asp[cell].told_crc[k] = atomic_load(&asb_crc[cell][k]);
+                // (a word under the name its frame is carried under: its next own wrap is given, "A loop's wrap of the
+                // copy's own". Under another name (a late word of the command before) it is not: the commit review)
+                if (asp[cell].carry[k] && asp[cell].last[k][0] && asp[cell].told_crc[k] == name_crc(asp[cell].last[k])) asp[cell].rel[k] = 1;
             }
             else if (asp[cell].told[k] && fno - asp[cell].told_at[k] > ASB_WIN) atomic_fetch_add_explicit(&n_asb_unused, asp[cell].told[k], memory_order_relaxed), asp[cell].told[k] = 0;
             if (asp[cell].pend[k] && fno - asp[cell].pend_at[k] > ASB_WIN) atomic_fetch_add_explicit(&n_asb_nowords, 1, memory_order_relaxed), asp[cell].pend[k] = 0;
@@ -1022,7 +1025,9 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                     crc_ok = rec && coop_rd(rec + 0x20, &rc, 4) && rc == asp[cell].told_crc[k];
                 }
                 uint8_t yield = 0;
-                if (crc_ok && tf >= 0 && tf < lu && abs(lu - tw) <= 2 && xl_frame_ok(actor, xl, r, lu, &yield, "AS")) {
+                // (a wrap of its own carried within ASB_WIN before: the word's was is matched against the frame it wrapped from)
+                int32_t lw = asp[cell].carry[k] && fno - asp[cell].carry_at[k] <= ASB_WIN ? asp[cell].carry_was[k] : lu;
+                if (crc_ok && tf >= 0 && tf < lu && abs(lw - tw) <= 2 && xl_frame_ok(actor, xl, r, lu, &yield, "AS")) {
                     asb_say(actor, k, "under the name the slot left, given its frame alone", asp[cell].last[k], tf, tw, lu, (int32_t)u, eu, su, r);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)tf, (uint64_t)(uint32_t)r, 0);
                     asp[cell].told[k]--, asp[cell].pend[k] = 0;
@@ -1155,15 +1160,24 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 made = 1;
                 continue;
             }
-            if (back && !owners && asp[cell].rel[k]) {   // (a word came while its frame was carried: this wrap is given as its owner's fall)
+            if (!back && owners && asp[cell].carry[k] && fno - asp[cell].carry_at[k] <= ASB_WIN && asp[cell].told_crc[k] == name_crc(nt)) {
+                // (its own wrap came first and was carried, its owner's word within ASB_WIN after: the fall is given now,
+                // the slot's own frame, as a held step back is given at its late word above)
+                asb_say(actor, k, "the copy's own wrap first, carried, given its own frame at the word", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k] + asp[cell].carry[k], (int32_t)u, eu, su, r);
+                asp[cell].told[k]--, asp[cell].pend[k] = 0;
+                atomic_fetch_add_explicit(&n_asb_late, 1, memory_order_relaxed), atomic_fetch_add_explicit(&n_as_carry_drop, 1, memory_order_relaxed);
+                asp[cell].carry[k] = 0, asp[cell].rel[k] = 0;
+            } else if (back && !owners && asp[cell].rel[k]) {   // (a word came while its frame was carried: this wrap is given as its owner's fall)
                 asb_say(actor, k, "no word now, one came while carried: its loop's wrap let through", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k] + asp[cell].carry[k], (int32_t)u, eu, su, r);
                 atomic_fetch_add_explicit(&n_as_carry_rel, 1, memory_order_relaxed);
                 asp[cell].carry[k] = 0, asp[cell].rel[k] = 0;
             } else if (back && !owners) {   // (its own loop's wrap, no word: carried on, "A loop's wrap of the copy's own")
-                int32_t len = (int32_t)asp[cell].lastlen[k], d = len > 0 ? (int32_t)u + len - asp[cell].lastu[k] : 1;
-                if (d < 1 || d > 4 * (int32_t)AS_TAIL_MAX) d = 1;   // (about the frames the clip ran past the frame given last; else one)
+                // (by its last forward step in frames, lastd: the clip's length over its speed, en_slot_clip_len, is in clock
+                // units, not the node's frames u counts; the commit review)
+                int32_t d = asp[cell].lastd[k] > 0 ? asp[cell].lastd[k] : 1;
                 int32_t g = asp[cell].lastu[k] + asp[cell].carry[k] + d;
                 if (g > 1000000) g = 1000000;   // (bounded: the users' frames are ints, a clock wraps at 1e6)
+                asp[cell].carry_at[k] = fno ? fno : 1, asp[cell].carry_was[k] = asp[cell].lastu[k];   // (a word within ASB_WIN after this wrap is its pair)
                 asp[cell].carry[k] = g - (int32_t)u;
                 uint32_t q = atomic_fetch_add_explicit(&n_as_carried, 1, memory_order_relaxed);
                 if (q < 30 || !((q + 1) % 500)) asb_say(actor, k, "no word: its loop's wrap carried on", nt, -1, -1, asp[cell].lastu[k], (int32_t)u, eu, su, r);
@@ -1174,6 +1188,10 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         asp[cell].lastci[k] = ci, asp[cell].lastocur[k] = scur[k], asp[cell].lastplay[k] = splay[k], asp[cell].lastok[k] = sok[k], asp[cell].held[k] = 0;
         asp[cell].lastnplay[k] = m->as_nplay[k];   // (the plays up to this frame given: "A command played again unseen")
         asp[cell].lastlen[k] = en_slot_clip_len(actor, k);   // coop_enemy_copy.c
+        {   // (its last forward step in frames, for a wrap carried on: "A loop's wrap of the copy's own")
+            int32_t st = (int32_t)u - asp[cell].lastu[k];
+            if (st > 0 && st <= (int32_t)AS_TAIL_MAX) asp[cell].lastd[k] = st;
+        }
         asp[cell].lastu[k] = (int32_t)u, asp[cell].lastf[k] = fr > 0 ? fr : 0, asp[cell].lastctx[k] = ctx, asp[cell].lastclk[k] = clk;   // (not while held: the wrap test reads the controller's clock against the frame given last)
         asp[cell].lastp[k] = name;
         made = 1;

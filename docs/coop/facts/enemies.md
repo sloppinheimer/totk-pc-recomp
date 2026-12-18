@@ -635,9 +635,10 @@ every enemy). Continuous inputs across 20 enemy ASBs: DirectionAngle, GroundNorm
   Bokoblin Middle's jump and v_noise and the cliff Bokoblin's dig and throw were not re-read. The Bokoblins' Run
   records (683be220) held no action at any foot line either.
 - So a copy's AS[k] record now steps back only where its owner's did: a no-word wrap of the copy's own is carried on
-  (its frame given goes on by about the lap) until a paired word, a naming, or the next own wrap after a word that
-  came while it was carried (coop_enemy_fx.c, "A loop's wrap of the copy's own"); and the owner tells a fall under an
-  action either user holds (it read the sound user's record alone before). Written 2026-12-18; not run.
+  (its frame given goes on from the last given by its last step) until a paired word (before the wrap, or within
+  ASB_WIN after it), a naming, or the next own wrap after a word under the same name that came while it was carried
+  (coop_enemy_fx.c, "A loop's wrap of the copy's own"); and the owner tells a fall under an action either user holds
+  (it read the sound user's record alone before). Written 2026-12-18; not run.
 - A Toby's owner renamed its Fly record mid-command (Fly_Glige from the naming at 2266.39, then Vo_Flying from the
   pass) and its copy did neither. **measured** (same tour); the cause is **open**, not addressed by the carry.
 - The two sides can also hold different names: under UseHorn the Bokoblin Boss's owner held Order_NearAttack_Loop (CRC
