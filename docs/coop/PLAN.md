@@ -109,10 +109,15 @@ runs; much of it was only built and read.
 - 5, follow camera pitch: kept at the leader's, its sense found by a probe. Check: game 2's view tilts with game 1's.
 - 6, arrow trails: the copy's flight object was read one pointer short, so no trail start ever ran; fixed. Whether
   the trail now draws is the play's question; if not, the "made but not drawn" problem is next (`coop: arrow trail:`
-  lines in the log say which case).
+  lines in the log say which case). Played 2026-12-18 (marks 1-3 at 02:41:23): still no trail in either window. Every
+  flying copy logged "flies but has no flight object": the object at [[arrow+0x228]+0x3d8]+0x340 is there, but its
+  vtable is main+0x3694268, not the main+0x3693970 the code expects, so the start is never run. Next: find what
+  main+0x3694268 is and where a shot arrow's flight object really lives.
 - 7, ZL in follow mode: passed to game 2, its camera left to its own lock-on while ZL is held.
 - 8, Ultrahand beam: built; the other player's cord, end glow and dust are drawn at their stand-in. The green glow on
   what they hold is still missing (what draws it is not found). Check: hold something in one window, watch the other.
+  Played 2026-12-18: the first draw crashed game 2 (the emit's handle went in x0, not x8; fixed in 1fb066ee). After
+  the fix the beam shows in the other window; the green glow does not, as expected.
 - 9, skeleton camp copies vanishing and coming back after a head came off: a head's link back to its body re-keyed
   the body, so the other game was told the skeletons were gone; fixed. Still open: a skeleton riding a skeleton horse
   drawn 4 m off its horse in the other game; and a body taken over by this game while its head is off keeps the copy's
