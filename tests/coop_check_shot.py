@@ -81,13 +81,19 @@ CASES += [
 ]
 
 
-def nodes(errs, name='Enemy_Treant_E', stood=()):
-    """a copy's motion lines, one a second, with its nodes' largest error and how many were within half a unit"""
+def nodes(errs, name='Enemy_Treant_E', stood=(), link_m=None, listed=True, rid='p000000004898f97a'):
+    """a copy's motion lines, one a second, with its nodes' largest error and how many were within half a unit; with
+    link_m, its game's records of those seconds, its one Link that far from the copy (listed False: the copy not in them;
+    rid: its id there, a spawn key shortened to 8 hex as the record writes one)"""
     L = []
     for k, (e, w) in enumerate(errs):
         L += ['[host] coop: clock: 22:14:13 t %.3f world 1.0 ms 1' % (1000 + k),
               '[host] coop: en: motion: 000000004898f97a %s: delay 51 ms, x; nodes 120 paired (%d within half a unit), 0 with none or another length, the largest node error %.2f units; controller weights off by 0.00' % (name, w, e)]
-    return len(check.nodes_off(L, list(stood)))
+    snaps = None
+    if link_m is not None:
+        a = [{'id': rid, 'n': name, 'p': [10.0, 0.0, 20.0]}] if listed else []
+        snaps = {1000 + k: {'t': 1000.2 + k, 'links': [[10.0 + link_m, 5.0, 20.0]], 'a': a} for k in range(len(errs))}
+    return len(check.nodes_off(L, list(stood), snaps))
 
 
 CASES += [
@@ -96,6 +102,10 @@ CASES += [
     ('three seconds with one of two nodes on its place', nodes([(44.5, 60)] * 3), 0),
     ('three seconds while its game sat in a menu', nodes([(44.5, 4)] * 3, stood=[(999, 1003)]), 0),
     ('an animal', nodes([(44.5, 4)] * 3, name='Animal_Fox_A'), 0),
+    ('a copy 30 m from its Link, its nodes 44 units off for two seconds', nodes([(44.5, 4)] * 2, link_m=30.0), 1),
+    ('the same 104 m from it: each game\'s own LOD runs its clip there', nodes([(33.5, 0)] * 48, link_m=104.0), 0),
+    ('the same past the record\'s reach, not in it', nodes([(33.5, 0)] * 5, link_m=30.0, listed=False), 0),
+    ('a spawned copy 30 m from its Link, its record id the key\'s 8 hex', nodes([(44.5, 4)] * 2, link_m=30.0, rid='k4898f97a'), 1),
 ]
 
 def bounce(copy60, end, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
