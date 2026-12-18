@@ -209,8 +209,8 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
 // in every game: the entries come from the enemy's own parameter list). When an entry's actor that was alive goes
 // (state 7 to 11), the others are told its enemy, index and name (an OBJS packet of kind 6, coop_players.c), and each
 // takes the life of its own entry of that index and name, so its board breaks by its own death. Not when more than
-// two of one enemy's go in one look (its unload), nor for one this game broke on another's word in the last 2 s (the
-// echo). Counted.
+// two of one enemy's go in one look while the enemy itself is going or the game loads (its unload), nor for one this
+// game broke on another's word in the last 2 s (the echo). Counted.
 #define WPB_N 256
 static struct { Enid id; int idx; uint64_t actor; uint32_t gen; uint32_t unlinked; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each, its +0x10, and the frame its entry stopped linking it, 0 linked)
 static struct { Enid id; int idx; uint32_t frame; } wpb_applied[16];
@@ -276,7 +276,14 @@ static void wpb_watch(En *e, uint32_t frame) {
     keep:
         coop_rd(c + COOP_ACTOR_POS, wpb[k].pos, 12);   // (its latest place, for the notice)
     }
-    if (gone_now > 2) { atomic_fetch_add(&n_wpb_unload, (uint32_t)gone_now); return; }   // (its unload, not a break)
+    // (more than two of one enemy's at once: its unload, not a break, unless the enemy itself is alive and the game is
+    // not loading. One bomb on a Frox breaks three of its five rocks in one look; taken as an unload, that break was never
+    // told: the tester's follow play, 2026-12-18, mark 4, Enemy_Mogurudo_Junior a9305156d60a6b06)
+    if (gone_now > 2) {
+        int32_t est = 0;
+        int alive = coop_rd(e->actor + COOP_ACTOR_STATE, &est, 4) && COOP_STATE_LIVE(est) && !coop_sess_loading();
+        if (!alive) { atomic_fetch_add(&n_wpb_unload, (uint32_t)gone_now); return; }
+    }
     for (int g = 0; g < gone_now; g++) {
         int echo = 0;
         for (int j = 0; j < 16; j++) echo |= enid_eq(wpb_applied[j].id, e->id) && wpb_applied[j].idx == gone_idx[g] && frame - wpb_applied[j].frame < 120;
