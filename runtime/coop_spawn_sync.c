@@ -142,11 +142,18 @@ static void arm_held_tick(uint64_t now) {
                arm_held[i].name, key, arm_held[i].talus, atomic_load(&arm_held_n), atomic_load(&arm_released_n), n);
     }
 }
+// An entry taken before its actor is there, for a copy asked for (made[].slot: its index + 1, 0 none free): the copy's SPAWN is
+// answered as it is asked for, so nobody sends it again, and with no entry left at its claim it stood under no key.
+static int keyed_reserve(void) {
+    for (int i = 0; i < KEYED_N; i++) if (entry_take(&keyed[i].used)) return i + 1;
+    return 0;
+}
+static void keyed_unreserve(int slot) { if (slot) atomic_store(&keyed[slot - 1].used, 0u); }
 // Gives the actor a that key. 1: it has it; 0: every entry is taken (or the other thread keyed it otherwise meanwhile), and
 // nothing may be said or answered as if it had: each caller leaves what it was doing to be asked again. was: an actor that
 // gives its key up to a (0 none): its entry serves a when a has none, so a full table does not stop the hand-over, and it
-// is keyed no more once this says 1.
-static int keyed_give(uint64_t a, uint32_t key, uint64_t was) {
+// is keyed no more once this says 1. slot: an entry kept for a (keyed_reserve, 0 none), used or let go of here.
+static int keyed_give(uint64_t a, uint32_t key, uint64_t was, int slot) {
     if (!a) return 0;
     int f = -1;
     for (int i = 0; i < KEYED_N && f < 0; i++) {   // (its own entry, taken back: no other fills or clears it meanwhile)
@@ -157,6 +164,8 @@ static int keyed_give(uint64_t a, uint32_t key, uint64_t was) {
         uint64_t x = was;
         if (atomic_load(&keyed[i].actor) == was && atomic_compare_exchange_strong(&keyed[i].actor, &x, 0ull)) f = i;
     }
+    if (f >= 0) keyed_unreserve(slot);
+    else f = slot - 1;
     for (int i = 0; i < KEYED_N && f < 0; i++) if (entry_take(&keyed[i].used)) f = i;
     if (f < 0) {
         static _Atomic uint32_t n_full;
@@ -177,11 +186,7 @@ static int keyed_give(uint64_t a, uint32_t key, uint64_t was) {
     arm_held_release(key);
     return 1;
 }
-static int keyed_set(uint64_t a, uint32_t key) { return keyed_give(a, key, 0); }
-static int keyed_room(void) {   // (a free entry now: the other thread may take it)
-    for (int i = 0; i < KEYED_N; i++) if (!atomic_load_explicit(&keyed[i].used, memory_order_relaxed)) return 1;
-    return 0;
-}
+static int keyed_set(uint64_t a, uint32_t key) { return keyed_give(a, key, 0, 0); }
 // Entries of actors gone (or another actor at the address) let go of, once a second (spawn_tick).
 static void keyed_prune(void) {
     for (int i = 0; i < KEYED_N; i++) {
@@ -255,9 +260,9 @@ void coop_actor_marked(uint64_t a) {
         return;
     born_add(a, 1);
 }
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said, nokey; _Atomic uint32_t drop; uint32_t sess, pres;
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said; int slot; _Atomic uint32_t drop; uint32_t sess, pres;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made;
-                                                                             // gone: its GONE came before it was ready, spawn_tick; nokey: made_keyless)
+                                                                             // gone: its GONE came before it was ready, spawn_tick; slot: keyed_reserve)
 // The game's own link to a copy, which its claim fills (main+0x1877160 -> main+0x61aa24(link, actor, 1): link+8 the
 // actor's reference object [actor+0x1a8], link+0x10 the actor's id [actor+0x10] then, and a count on the reference
 // object at +0x50 [ghidra]); live while [ref+0x48] is that id, its actor [ref+0x40] (coop_enemy_rel.c, "an actor link").
@@ -293,20 +298,9 @@ static void made_link_release(Cpu *c, int k) {
 // made copy (the lead's reviews of edaad5957 and 2a13d5e19).
 static void made_clear(Cpu *c, int k) {
     made_link_release(c, k);
-    made[k].state = 0, made[k].actor = 0, made[k].gone = 0, made[k].lk_said = 0, made[k].nokey = 0;
+    keyed_unreserve(made[k].slot);   // (never claimed)
+    made[k].state = 0, made[k].actor = 0, made[k].gone = 0, made[k].lk_said = 0, made[k].slot = 0;
     atomic_store(&made[k].drop, 0u);
-}
-// A copy claimed with no entry of keyed[] free (nokey): its SPAWN was answered as it was asked for, so nobody sends it
-// again, and it is given its key here, each tick until there is room. 1: it stands here still without one, and its slot is
-// kept past the 10 s (spawn_tick): let go of, it stood on under no key, followed by no owner and deleted by no GONE. One
-// whose link is dead is gone; one keyed meanwhile by its relation (coop_spawn_key_child) has its key.
-static int made_keyless(int k) {
-    uint32_t id = 0, rid = 0;
-    uint64_t ra = 0, a = made[k].actor;
-    if (made[k].state != 2 || !made[k].nokey || !made_link(k, &id, &rid, &ra) || ra != a) return 0;
-    if (!coop_world_spawn_key(a) && !keyed_set(a, made[k].key)) return 1;
-    made[k].nokey = 0;
-    return 0;
 }
 // Keys whose copy was let go of here at its 10 s (spawn_tick), for a GONE that comes after and finds no copy by its
 // key (spawn_take: keyed_prune may have let go of its key): said in the log, once a key.
@@ -714,7 +708,7 @@ static int spawn_send(uint64_t a, const char *nm) {
         if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || coop_dist3(q, p) > 3)) continue;   // (sp.key is still the place key here: the salt below comes after this match)
         uint32_t key = made_held[k].key;
         int from = made_held[k].from;
-        if (!keyed_give(a, key, b)) { send_soft = 1; return 0; }   // (the copy stays, under its key: asked again)
+        if (!keyed_give(a, key, b, 0)) { send_soft = 1; return 0; }   // (the copy stays, under its key: asked again)
         made_held_drop(k, b);
         for (int i = 0; i < 8; i++) {
             uint64_t z = 0;
@@ -991,7 +985,6 @@ void spawn_tick(Cpu *c) {
                 if (made[k].gone || !live || ra != made[k].actor || n_lk++ < 40) made_link_say(k, "at its first ready");
             }
         }
-        int keyless = !made[k].gone && made_keyless(k);   // (one whose GONE came is deleted below by its link, key or none)
         if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
@@ -1025,7 +1018,7 @@ void spawn_tick(Cpu *c) {
             }
             if (ka && ka != made[k].key) made[k].gone = 0;   // (keyed again meanwhile: not this copy's to delete)
         }
-        if (made[k].state == 2 && now - made[k].ns > 10000000000ull && !keyless) {
+        if (made[k].state == 2 && now - made[k].ns > 10000000000ull) {
             // (said with a reason where it may leave a copy or show a free: its GONE came and no delete was made, its
             // link reads dead, or the address reads a state outside 0 to 6; the line gives +0x40, +0x48 and the
             // address's +0x10 then, so a copy freed before its let-go shows what its link reads after the free)
@@ -1049,7 +1042,7 @@ void spawn_tick(Cpu *c) {
         if (st == 3) {
             made_link_release(c, k);   // (none should be left: every clear is made_clear's; kept for a slot filled another way)
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
-            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].nokey = !keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
+            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, keyed_give(a, made[k].key, 0, made[k].slot), made[k].slot = 0, made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
             else made_clear(c, k);
             if (a) show_note(a, made[k].name);
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
@@ -1098,11 +1091,13 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
     // Dummy here woke its own: this game's own child takes the key and the made one goes, as in spawn_send; else the two
     // stood under one key, the made one its owner's copy and this game's own running on as its own [seen: the Treant
     // census run, 2026-11-21])
+    int took = 0;
     for (int k = 0; k < 64 + 32; k++) {   // (made_held, then made[]: a copy still in made[] is let go of there)
         uint64_t b = k < 64 ? made_held[k].actor : made[k - 64].actor;
         uint32_t bk = k < 64 ? made_held[k].key : made[k - 64].key;
         if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || coop_world_spawn_key(b) != key || !coop_actor_live(b)) continue;
-        keyed_drop(b);
+        if (!keyed_give(a, key, b, 0)) return;   // (the made one stays, under its key: the relation's walk calls again in ten frames)
+        took = 1;
         if (k < 64) made_held_drop(k, b);
         else atomic_store(&made[k - 64].drop, bk);   // (cleared by spawn_tick, on its own thread, if still that key's: made_clear)
         for (int i = 0; i < 8; i++) {
@@ -1120,7 +1115,10 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
     // re-make makes again ("missing: in A only" for the five later bodies of build/survey-swarm, 2026-11-22).
     if (!k && coop_enemy_rel_derived(a)) {
         char nm1[48];
-        if (spawn_send(a, coop_actor_name(a, nm1, sizeof nm1))) return;
+        send_late = took;   // (keyed above already, by its relation)
+        int sent = spawn_send(a, coop_actor_name(a, nm1, sizeof nm1));
+        send_late = 0;
+        if (sent) return;
     }
     if (!keyed_set(a, key)) return;   // (no room: the relation's walk calls again in ten frames)
     static int said;
@@ -1142,8 +1140,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 // the higher one, a key made again after its GONE too; a resend keeps its own. The answer gives it back (its pad). The
 // channel keeps no order: spawn_take ignores a word older than the newest it took of that key from that player (rev_in).
 // The count says nothing between two runs of a game, so each word also names its sender's run (SpawnPacket.inc, its
-// incarnation, coop_ctr.h), checked before any revision: spawn_take takes only words of the run that the CTR channel knows
-// in that seat. Told by how far apart two counts were, a late GONE of a player's run before was newer than its new
+// incarnation, coop_ctr.h), checked before any revision (run_ok). Told by how far apart two counts were, a late GONE of a player's run before was newer than its new
 // run's SPAWN, as that SPAWN was newer than it, and deleted the new copy. An answer names the run of the word it answers
 // too (SpawnPacket.of). Stamped at each send, a resend too: this game's incarnation changes as it joins again, its words
 // still hold, and its count goes on.
@@ -1236,6 +1233,18 @@ static void rev_note(uint32_t key, uint32_t rev, int from, uint64_t inc) {   // 
         if (rev_in[from][k].at < rev_in[from][f].at) f = k;   // (a free one's at is 0)
     }
     rev_in[from][f].key = key, rev_in[from][f].rev = rev, rev_in[from][f].inc = inc, rev_in[from][f].at = ++n;
+}
+// Whether a word is one to take by its sender's run: the run in that seat now, as the CTR channel knows it (0: not known). A
+// GONE is also held against the run whose word of its key was the last taken: the next run's copy is not the one it
+// speaks of, even while a late packet of the run before has that channel name that run again (coop_ctr.c receive takes any
+// other incarnation for a new one). And a last GONE read after its sender's LEAVE, when that channel names no one, still
+// counts for what that run made: refused, no one would send it again.
+static int run_ok(const SpawnPacket *sp, int from) {
+    uint64_t now = coop_ctr_incarnation(from);
+    if (!sp->inc || (now && now != sp->inc)) return 0;
+    for (int k = 0; sp->kind == SPAWN_GONE && k < REV_IN_N; k++)
+        if (rev_in[from][k].key == sp->key && rev_in[from][k].at) return rev_in[from][k].inc == sp->inc;
+    return now != 0;
 }
 static void sp_taken(const SpawnPacket *sp, int from) {
     for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)   // (a SPAWN after a GONE of a copy being made: the newer word)
@@ -1352,8 +1361,8 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
 }
 // (one of that key held for later is let go of by the caller, asleep_drop, once this says 1: its sender was answered as it was
 // kept, so one let go of with no copy asked for was lost)
-// (0: it could not be asked for now, no free made[] slot, the create refused, or no room to give this game's own one the key
-// (keyed_give); 1: here, being made, or not to be made)
+// (0: it could not be asked for now, no free made[] slot, the create refused, or no room to key this game's own one or
+// the copy (keyed_give, keyed_reserve); 1: here, being made, or not to be made)
 static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in[3], const float rot[9], int from, const char *why, int remake) {
     float pos[3];
     memcpy(pos, pos_in, sizeof pos);
@@ -1488,12 +1497,14 @@ static int spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in
             return 1;
         }
     }
-    if (!keyed_room()) return 0;   // (a copy made now could not be given its key: made_keyless)
     for (int k = 0; k < 32; k++) {
         if (made[k].state) continue;
         memset(made[k].handle, 0, sizeof made[k].handle);
         snprintf(made[k].name, sizeof made[k].name, "%s", name);   // (kept: the create may read it later)
-        if (!horse_create(c, made[k].name, pos, rot, made[k].handle)) return 0;
+        int slot = keyed_reserve();
+        if (!slot) return 0;
+        if (!horse_create(c, made[k].name, pos, rot, made[k].handle)) { keyed_unreserve(slot); return 0; }
+        made[k].slot = slot;
         made[k].key = key, made[k].state = 1, made[k].actor = 0, made[k].ns = plat_now_ns(), made[k].from = from, made[k].gone = 0;
         made[k].sess = coop_net_session(), made[k].pres = coop_net_presence(from);   // (made_peer_check)
         memcpy(made[k].pos, pos, 12);
@@ -1682,9 +1693,9 @@ static int gone_sender_ok(uint32_t key, int from) {
 }
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     if (!coop_net_valid_id(from)) return;
-    // Only a word of the run in that seat now, as the CTR channel knows it. One of a run before, or of the seat's player
-    // before, is refused unanswered, and so is one that comes before that channel heard its sender: it is sent again.
-    if (!sp->inc || sp->inc != coop_ctr_incarnation(from)) {
+    // One of a run before, or of the seat's player before, is refused unanswered, and so is one that comes before the CTR
+    // channel heard its sender: it is sent again.
+    if (!run_ok(sp, from)) {
         static uint32_t n_run;
         if (++n_run <= 20 || !(n_run % 200))
             rt_log("coop: spawn sync: a %s of %08x from player %d is not of the run known in that seat (%016llx): refused (%u so far)",

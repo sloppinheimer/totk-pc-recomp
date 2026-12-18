@@ -11,14 +11,13 @@
 #include "coop_net.h"
 #include "coop_spawn_sync.h"
 #include "coop_state.h"
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ns; int from; uint8_t gone, nokey; uint32_t sess, pres; _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ns; int from; uint8_t gone; int slot; uint32_t sess, pres; _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];
 static struct { uint32_t key; uint64_t ns; char name[48]; uint8_t gone; } let_go[64];
 static _Atomic uint32_t test_foe_key;
 static uint32_t make_look;
 static uint64_t now_ns = 10000000000ull;
 static uint32_t t_sess = 1, t_pres = 1, t_id;   // (t_id: the id of the actor at the address)
 static uint64_t t_there;                        // the address an actor in state 3 is at
-static uint64_t t_ref;                          // the reference object its claim's link names
 static uint64_t t_run = 0xb1, t_me = 0xa1;      // the run in the sender's seat, and this game's
 static uint64_t t_own;                          // this game's own enemy at 0 0 0, of the name word() gives, 0 none
 static float sender[3];          // the sender's last place here
@@ -34,14 +33,12 @@ static int coop_rd_t(uint64_t a, void *p, int n) {
     memset(p, 0, n);
     if (t_own && a == t_own + COOP_ACTOR_STATE) return *(int32_t *)p = 3, 1;
     if (t_own && a == t_own + COOP_ACTOR_POS) return 1;
-    if (t_ref && a == t_ref + 0x48) return *(uint32_t *)p = t_id, 1;
     if (t_there && a == t_there + 0x28) return *(uint32_t *)p = t_flags, 1; return t_there && a == t_there + COOP_ACTOR_STATE ? *(int32_t *)p = 3, 1 : 0;
 }
 #define coop_rd(a, p, n) coop_rd_t(a, p, n)
 #define coop_player_actor() 1
 static int id_other(uint32_t kept, uint64_t a) { return kept && t_id && kept != t_id; }
 #define coop_actor_live(a) live
-#define coop_rd_ptr(a) (t_ref && (a) == t_ref + 0x40 ? t_there : 0ull)
 #define coop_world_name_hash(a) 1u
 #define coop_ctr_me() t_me
 #define coop_ctr_incarnation(id) t_run
@@ -84,7 +81,7 @@ static SpawnPacket word(uint32_t key, uint32_t rev, uint32_t kind, float x) {
     return p;
 }
 static void made_go(void) {   // (the copies asked for so far made and let go of since, their keys with them)
-    for (int k = 0; k < 32; k++) if (made[k].state == 1 && made[k].handle[0]) made[k].state = 0, made[k].handle[0] = 0;
+    for (int k = 0; k < 32; k++) if (made[k].state == 1 && made[k].handle[0]) keyed_unreserve(made[k].slot), made[k].slot = 0, made[k].state = 0, made[k].handle[0] = 0;
 }
 static int take(SpawnPacket p) {   // 1: answered, with its kind, place, revision and run
     int n = n_out;
@@ -115,12 +112,19 @@ int main(void) {
     want(take(word(1, 12, SPAWN_KIND, 2850)) && held(1) == 2800, "its presence changed (its first STATE): the older one still is");
     SpawnPacket old_gone = word(1, 15, SPAWN_GONE, 0), old_spawn = word(1, 16, SPAWN_KIND, 2800);   // (of this run, late)
     t_run = 0;
-    n_out = 0, spawn_take(NULL, &old_gone, 2);
-    want(n_out == 0 && held(1) == 2800, "its run not known yet: refused, not answered");
+    SpawnPacket first = word(1, 1, SPAWN_KIND, 2950), first_gone = word(1, 2, SPAWN_GONE, 0);
+    first.inc = first_gone.inc = 0xb2;
+    n_out = 0, spawn_take(NULL, &first, 2), spawn_take(NULL, &first_gone, 2);
+    want(n_out == 0 && held(1) == 2800, "a run not known yet: its SPAWN and GONE refused, not answered");
+    SpawnPacket left = word(50, 17, SPAWN_KIND, 2800);
+    left.inc = t_run = 0xb1, take(left), t_run = 0, left.kind = SPAWN_GONE, left.to = 18;
+    want(held(50) == 2800 && take(left) && held(50) == -1, "a GONE read after its sender left: taken for what that run made");
     t_run = 0xb2;
     want(take(word(1, 1, SPAWN_KIND, 2950)) && held(1) == 2950, "another run of its game, its count from 1 again: taken");
     n_out = 0, spawn_take(NULL, &old_gone, 2), spawn_take(NULL, &old_spawn, 2);
     want(n_out == 0 && held(1) == 2950, "a GONE and a SPAWN of the run before, late: refused, the new run's stays");
+    t_run = 0xb1, spawn_take(NULL, &old_gone, 2), t_run = 0xb2;
+    want(n_out == 0 && held(1) == 2950, "... nor is that GONE taken while a late packet has the channel name that run again");
     want(take(word(1, 2, SPAWN_KIND, 2960)) && held(1) == 2960 && take(word(1, 1, SPAWN_GONE, 0)) && held(1) == 2960, "... and the new run's own words still go by their count");
     want(take(word(1, 3, SPAWN_KIND, 2950)) && held(1) == 2950, "... (put back)");
     far_off = 0, can_make = 0, now_ns += 1000000000ull, asleep_tick(NULL, now_ns);
@@ -181,16 +185,22 @@ int main(void) {
     for (uint32_t i = 1; i < KEYED_N; i++) keyed_set(0x100000 + i * 0x1000, 0x7000 + i);
     t_own = 0x3000, t_id = 0, n_made = 0;
     want(!take(word(10, 300, SPAWN_KIND, 1)) && !coop_world_spawn_key(t_own) && !n_made, "this game's own one there, no room for its key: not answered, none made");
-    want(keyed_give(t_own, 0x7001, 0x101000) && coop_world_spawn_key(t_own) == 0x7001 && !coop_world_spawn_key(0x101000), "a key handed over: in the entry of the one that had it, though full");
-    want(keyed_give(0x101000, 0x7001, t_own) && !coop_world_spawn_key(t_own), "... (and back)");
+    want(keyed_give(t_own, 0x7001, 0x101000, 0) && coop_world_spawn_key(t_own) == 0x7001 && !coop_world_spawn_key(0x101000), "a key handed over: in the entry of the one that had it, though full");
+    want(keyed_give(0x101000, 0x7001, t_own, 0) && !coop_world_spawn_key(t_own), "... (and back)");
     want(!take(word(11, 301, SPAWN_KIND, 200)) && !n_made, "none of its own there: no copy asked for that could not be keyed, not answered");
-    // a copy whose claim came as the table was full
-    made[5].state = 2, made[5].key = 12, made[5].actor = t_there = 0x5000, made[5].nokey = 1, t_ref = 0x6000, t_id = 91;
-    memcpy(made[5].link + 8, &t_ref, 8), memcpy(made[5].link + 0x10, &t_id, 4);
-    want(made_keyless(5) && !coop_world_spawn_key(0x5000), "a copy claimed with no room for its key: waits");
-    keyed_drop(0x101000);
-    want(!made_keyless(5) && coop_world_spawn_key(0x5000) == 12 && !made[5].nokey, "... keyed once there is room");
-    keyed_drop(0x5000), made[5].state = 0, t_ref = t_there = 0, t_id = 0;
+    // one entry free, two copies asked for
+    keyed_drop(0x101000), t_own = 0;
+    SpawnPacket c1 = word(12, 302, SPAWN_KIND, 200), c2 = word(13, 303, SPAWN_KIND, 300);
+    n_out = 0, spawn_take(NULL, &c1, 2), spawn_take(NULL, &c2, 2);
+    want(n_made == 1 && n_out == 1 && out[0].key == 12, "one entry free, two copies asked for: the first has it kept, the second is not answered");
+    want(!keyed_set(0x7000, 99), "... and no other takes it meanwhile");
+    int mk = 0;
+    while (made[mk].key != 12 || made[mk].state != 1) mk++;
+    want(keyed_give(0x5000, 12, 0, made[mk].slot) && coop_world_spawn_key(0x5000) == 12, "... the first keyed at its claim");
+    made[mk].state = 0, made[mk].slot = 0, keyed_drop(0x5000);
+    can_make = 0;
+    want(!take(word(13, 303, SPAWN_KIND, 300)) && keyed_set(0x7000, 99), "a create refused: its entry is free again");
+    can_make = 1, keyed_drop(0x7000), t_own = 0x3000, n_made = 0;
     want(take(word(10, 300, SPAWN_KIND, 1)) && coop_world_spawn_key(t_own) == 10 && !n_made, "the SPAWN sent again, room now: its own one has the key, answered");
     t_own = 0;
 
