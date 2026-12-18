@@ -13,6 +13,7 @@ int coop_ent_ice_made(uint64_t a, const char *nm);
 int coop_ent_ice_unsent(void);
 void coop_ent_test_mint(uint64_t actor);
 int coop_ent_delete_hook(Cpu *c, uint64_t addr);
+int coop_ent_delete_takes(uint64_t actor);   // (whether coop_ent_delete_hook runs that actor's delete request itself)
 void coop_ent_death_seen(uint64_t actor, uint32_t kind);
 // posted for a non-zero edge only
 void coop_ent_glue_made(uint64_t ba, uint64_t bb, uint64_t edge);

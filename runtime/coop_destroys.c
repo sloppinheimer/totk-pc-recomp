@@ -691,20 +691,22 @@ void placed_death_note(uint64_t a, uint32_t kind) {   // (any thread: a death re
     }
     plat_mutex_unlock(&dnote_lk);
 }
-void coop_players_placed_delete(uint64_t a, uint32_t reason) {   // (any thread: the delete request's hook, before the game answers it)
+// Accepted unloads (3 to 6) of placed objects, by actor and id: a placed object that goes alone in a small scan is
+// told as a break unless its accepted delete was an unload's, death noted or not (Codex's review of 2026-12-18).
+#define UNL_N 256
+static struct { uint64_t a; uint32_t no; } unl[UNL_N];
+static int unl_at;
+int coop_players_placed_delete_watched(uint64_t a, uint32_t reason) {   // (any thread, before the request runs)
+    return a >= 0x10000 && (reason == 0 || (reason >= 3 && reason <= 6)) && coop_actor_placed(a);
+}
+void coop_players_placed_delete(uint64_t a, uint32_t reason) {   // (any thread: a delete request the game accepted, w0 1)
     if (a < 0x10000 || (reason != 0 && (reason < 3 || reason > 6))) return;
     uint32_t no = coop_actor_id(a);
     plat_mutex_lock(&dnote_lk);
+    if (reason) unl[unl_at].a = a, unl[unl_at].no = no, unl_at = (unl_at + 1) % UNL_N;
     for (int i = 0; i < DNOTE_N; i++)
         if (dnote[i].used && dnote[i].a == a && dnote[i].no == no) {
-            // (The hook runs before the game answers. The game accepts at most one delete of an actor and marks it then,
-            // +0x28 bit 17, answering 0 to every ask after (facts/engine.md 4.1); an ask may also be refused before that,
-            // while a lane of the actor's lock is held. So an ask made with the bit already set is a refusal and changes
-            // nothing, and of the asks made before it, the last is the one the game accepted: each new one replaces the
-            // reason kept. Codex's review of 2026-12-18: keeping the first, or any unload's, misjudged a refused destroy
-            // then an accepted unload, and an accepted destroy then a refused unload)
-            uint32_t fl = 0;
-            if (coop_rd(a + 0x28, &fl, 4) && (fl >> 17 & 1)) break;
+            // (the game accepts one delete of an actor (facts/engine.md 4.1), so this is its reason)
             dnote[i].asked = 1, dnote[i].why = (uint8_t)reason;
         }
     plat_mutex_unlock(&dnote_lk);
@@ -722,11 +724,12 @@ static int dnote_died(uint64_t a, uint32_t no, uint64_t now, uint8_t seen) {
     plat_mutex_unlock(&dnote_lk);
     return r;
 }
-// Whether a's death was noted and its accepted delete was an unload's (3 to 6): not a break, whatever the scan.
+// Whether a's accepted delete was an unload's (3 to 6), its death noted or not: not a break, whatever the scan.
 static int dnote_unloaded(uint64_t a, uint32_t no) {
     int r = 0;
     plat_mutex_lock(&dnote_lk);
     for (int i = 0; i < DNOTE_N; i++) r |= dnote[i].used && dnote[i].a == a && dnote[i].no == no && dnote[i].asked && dnote[i].why != 0;
+    for (int i = 0; i < UNL_N && !r; i++) r = unl[i].a == a && unl[i].no == no;
     plat_mutex_unlock(&dnote_lk);
     return r;
 }
@@ -1436,18 +1439,9 @@ static void destroy_watch(uint64_t me) {
             if (twatch[i].actor > TW_DEAD && (twatch[i].struck_ns ? now_ns - twatch[i].struck_ns > 10000000000ull : dtick - twatch[i].seen > 60)) tw_del(i);
     }
     if (dtick < quiet_until) { CoopObj drop[COOP_OBJS_PER_PACKET]; while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {} return; }   // (an area going away: its weak points sent nothing)
-    {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6; sent in a crowded
-        // scan too, as one bomb breaks a Frox's rocks with the stones around it: that file leaves out an enemy's unload)
-        CoopObj wg[COOP_OBJS_PER_PACKET];
-        int nwg;
-        while ((nwg = coop_enemy_wp_gone(wg, COOP_OBJS_PER_PACKET)) > 0) {
-            uint8_t pk6[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
-            uint16_t h[2] = {(uint16_t)nwg, COOP_OBJS_WEAKPOINT};
-            memcpy(pk6, h, 4), memcpy(pk6 + 4, wg, nwg * sizeof(CoopObj));
-            coop_net_objs_send(pk6, 4 + nwg * (int)sizeof(CoopObj));
-        }
-    }
     if (going > 4) {   // more at once: an area going away, not a blast; but what died here broke here ("A placed thing's death seen here")
+        CoopObj drop[COOP_OBJS_PER_PACKET];
+        while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {}
         // (the far and struck ones were not added in such a scan: far_quiet, so the only marks this scan made are the
         // watch's own for what goes. They are taken back, ring and cursor, so a later notice of what is not sent, a drop's,
         // is not held back, and the marks of earlier sends stay; then the ones sent are marked)
@@ -1469,6 +1463,16 @@ static void destroy_watch(uint64_t me) {
             }
         }
         return;
+    }
+    {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
+        CoopObj wg[COOP_OBJS_PER_PACKET];
+        int nwg = coop_enemy_wp_gone(wg, COOP_OBJS_PER_PACKET);
+        if (nwg) {
+            uint8_t pk6[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)nwg, COOP_OBJS_WEAKPOINT};
+            memcpy(pk6, h, 4), memcpy(pk6 + 4, wg, nwg * sizeof(CoopObj));
+            coop_net_objs_send(pk6, 4 + nwg * (int)sizeof(CoopObj));
+        }
     }
     if (!ng && !nw) return;
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];

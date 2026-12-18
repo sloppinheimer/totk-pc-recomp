@@ -28,6 +28,7 @@
 #include "coop_check.h"
 #include "coop_enemy_loot.h"
 #include "coop_ent_id.h"
+#include "coop_destroys.h"
 #include "coop_ent_own.h"
 #include "coop_ent_rec.h"
 #include "coop_mount.h"
@@ -179,9 +180,10 @@ int coop_ent_delete_hook(Cpu *c, uint64_t addr) {
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
-    if (c->x[0] & 1) ent_post(&ev);
+    if (c->x[0] & 1) ent_post(&ev), coop_players_placed_delete(actor, ev.reason);   // (accepted: coop_destroys.c "A placed thing's death seen here")
     return 1;
 }
+int coop_ent_delete_takes(uint64_t actor) { return ent_set_has(ENT_SET_ENT, actor); }
 void coop_ent_death_seen(uint64_t actor, uint32_t kind) {   // an accepted death request (coop_life.c, after G4)
     if (!ent_set_has(ENT_SET_OWNED, actor)) return;
     Ev ev = {0};

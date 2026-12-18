@@ -107,15 +107,15 @@ runs; much of it was only built and read.
     the request. So (a) a destroy that the game refused followed by an accepted unload leaves `unload` set, which keeps
     it out of a crowded scan's `gone_d`, yet a scan of four or fewer goers still tells every goer (`gone`) as a break;
     and (b) an accepted destroy followed by a refused unload sets both flags, so a crowded scan drops a real break.
-    Fixed (not played): an ask made while the actor's +0x28 bit 17 (a delete accepted) is set is a refusal and is
-    ignored; of the asks before it the last is the accepted one, and its reason is kept. A noted death whose kept
-    reason is an unload's is left out of `gone` too.
+    Fixed (not played): `coop_life.c` runs a placed object's delete request inside its hook and notes the reason only
+    when the game accepted it (w0 1), as the entity sync's hook does; accepted unloads (3 to 6) are kept by actor and
+    id, and a placed object whose accepted delete was an unload's is not told as a break in any scan.
 18. "Broke a rock on a Frox's back and it did not sync" (2026-12-18, mark 4 at 02:46:15). Game 1 ran the Frox
     (Enemy_Mogurudo_Junior a9305156d60a6b06) when its bomb broke three of its five rocks (Enemy_Mogurudo_WeakPoint) in
-    one look. `coop_enemy_rel.c` wpb_watch takes more than two of one enemy's weak points going at once as its unload
-    and told nothing; and a crowded destroy scan threw weak-point breaks away too. Fixed (not played): more than two
-    count as an unload only while the enemy itself is going or the game loads, and weak-point breaks are sent in a
-    crowded scan as well (not in the quiet after a warp or a load).
+    one look; game 1's log has no line telling them. Not fixed: a first guess (wpb_watch's "more than two at once is an
+    unload") was wrong and taken back, as Codex's review found that watch skips them: Enemy_Mogurudo_WeakPoint is a
+    spawn-synced enemy part (`coop_enemy.c` coop_enemy_part_name), carried by the spawn and enemy syncs, not by
+    wpb_watch. Which of those paths should tell the break is not yet traced.
 
 ### Where each item stands (2026-12-18: all merged into main and built; none played yet)
 
