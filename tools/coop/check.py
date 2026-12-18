@@ -4467,8 +4467,8 @@ def open_romfs(root):
 # deletes an actor once every observer pair is out of range, pair 0 at that radius and the others at 40 m more
 # (facts/engine.md 4.3); [measured] game B deleted camp Juniors as far 2 s after its Link stood 176 m off, past their
 # 150 + 10 m (coop_enemy.c keep_range_of, build/beh-e1b-one-hand), so no observer near the Link held them to 200 m;
-# [inferred] observer 0 is the Link. Not read: the metric (the row's R+0xb0; this check is horizontal, and a horizontal
-# distance past the range is past it in 3D, by XZ and by Manhattan too, though not always by Chebyshev). The
+# [inferred] observer 0 is the Link. The metric, the row's R+0xb0, is across the ground for every Animal_ row (none
+# has the key, and its default is EuclideanXZ [read: docs/coop/facts/engine.md 4.3]), as this check measures. The
 # CalcRadius (the DisplayRadius again for every insect kind but Insect_EP) is not used: the ActorInfo parser
 # main+0x8798c0 stores it at the row's +0x90, and the lifetime function reads it there in a second range, CalcRadius
 # plus the row's +0x98, taken for the classes with [[P+0x18]+0xbc] bit 17 (main+0x2f5290 on), which was not followed

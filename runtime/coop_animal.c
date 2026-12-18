@@ -670,7 +670,14 @@ static void orphans(void) {
         uint64_t a = e->actor;
         float range, pos[3];
         if (!coop_actor_delete_range(a, &range) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
-        float near = nearest_sq(link_pts, nl, pos);
+        // (across the ground, the far test's metric for every animal: its row's DisplayRadiusDistanceType default,
+        // EuclideanXZ [read: docs/coop/facts/engine.md 4.3]; in 3D a fox on a cliff 76 m above the Links would be ended
+        // while their games keep it)
+        float near = 1e30f;
+        for (int k = 0; k < nl; k++) {
+            float h = coop_dist_kind(1, link_pts[k], pos);
+            if (h * h < near) near = h * h;
+        }
         if (near <= range * range) continue;
         leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 3, leave[i].on = 1, leave[i].ns = now;
         EnCell *m = &en_map[e->cell];

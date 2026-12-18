@@ -2198,14 +2198,19 @@ static void remake_pass(uint64_t now) {
         if (!id || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float pos[3], quat[4], r[9];
         if (!en_owner_place(e, pos, quat)) continue;
-        float d = coop_dist3(pos, lp);
+        // (an animal measured across the ground, its kind's far test's metric: every Animal_ row of 1.4.3 has the default
+        // DisplayRadiusDistanceType, EuclideanXZ [read: docs/coop/facts/engine.md 4.3]. Measured in 3D, B's fox on a cliff
+        // 76 m above A's Link, 30 m from it across the ground and 82 m in 3D, was not made again after B claimed it and was
+        // missing in A for 105 s, build/survey-2026-12-18/LikeLike. Enemies' rows are left in 3D: some state EuclideanXYZ)
+        float d = strncmp(e->name, "Animal_", 7) ? coop_dist3(pos, lp) : coop_dist_kind(1, pos, lp);
         if (d > REMAKE_M) continue;
         // (nor beyond its kind's own far range of this Link (far_kind_m): this game's far unload deletes an actor there
         // as soon as it is made, and the re-make asked it again 10 s later, round and round. An insect's is under
         // REMAKE_M: Insect_H's DisplayRadius 45 + DeleteRadiusOffset 10, so 55 m; Insect_E and _Q 50 (1.4.3's
         // RSDB/ActorInfo). A kind no actor of which has bound here yet goes by REMAKE_M as before.)
-        // (measured across the ground: the far test's metric for these rows, R+0xb0, is not read, and a horizontal test
-        // only errs toward a re-make, one a 10 s. Measured in 3D, Insect_H de388904 owned by B, 53 m from A's Link
+        // (measured across the ground: the far test's metric for these rows, R+0xb0, is the row's own, across the ground
+        // for every animal and the rows without the key [read: facts/engine.md 4.3], and for a row in 3D a horizontal
+        // test only errs toward a re-make, one a 10 s. Measured in 3D, Insect_H de388904 owned by B, 53 m from A's Link
         // across the ground and 55.7 m in 3D, was not made again and missing in A for 12 s, build/review-lynel.)
         float fk = far_kind_m(e->name), dh = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
         if (fk > 0 && dh > fk) {
@@ -2218,7 +2223,7 @@ static void remake_pass(uint64_t now) {
         }
         // (at most REMAKE_BURST re-makes of one entry within REMAKE_BURST_NS of its first, then none for REMAKE_BURST_NS: a copy this game's
         // far unload deletes at once, as one made past its kind's far range by a metric other than the one above (the
-        // game's, R+0xb0, is not read), would else be made again every 10 s for as long as its owner stays there; the
+        // row's R+0xb0, 3D for some enemies; not read here per actor), would else be made again every 10 s for as long as its owner stays there; the
         // lead's review of 99865dc6e. Counted.)
         // (the count runs from its first re-make; the third within REMAKE_BURST_NS starts a wait of REMAKE_BURST_NS from then)
         static Enid burst_id[EN_N];

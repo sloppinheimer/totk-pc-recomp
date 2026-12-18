@@ -1402,39 +1402,48 @@ static void remake_tick(Cpu *c) {
 // +0xac: coop_enemy.c keep_range_of; an insect's 45 m), noted by name off an animal of it this game had. Not known: made
 // at once, as before. It goes with its GONE, its player or the session; an owner's claim makes it by the enemy sync's
 // re-make (coop_enemy.c remake_pass). Full: made at once. On spawn_tick's thread alone.
+// The distance is the row's own metric, its DisplayRadiusDistanceType (R+0xb0, coop_math.h coop_dist_kind), which for
+// every animal is across the ground [read: the row's default, docs/coop/facts/engine.md 4.3]. Measured in 3D, a fox on a
+// cliff 76 m above both Links, 30 m from A's Link and 36 m from B's across the ground (82 and 84 m in 3D, past its 80),
+// was held here in A while B's game ran its own, awake, a second after making it: missing in A for 105 s
+// (build/survey-2026-12-18/LikeLike, Animal_Fox_A e960540f).
 #define ASLEEP_N 128
 #define SHOW_N 64
 static struct { SpawnPacket sp; int from; uint32_t sess, pres; uint8_t used; } asleep[ASLEEP_N];
-static struct { uint32_t h; float m; } show_kind[SHOW_N];
+static struct { uint32_t h; float m; int metric; } show_kind[SHOW_N];
 static uint32_t n_asleep, n_asleep_made, n_asleep_gone;
 static uint32_t show_h(const char *nm) {
     uint32_t h = COOP_FNV_SEED;
     h = coop_fnv1a_str(h, nm);
     return h | 1;
 }
-static float show_m(const char *nm) {
+static float show_m(const char *nm, int *metric) {
     uint32_t h = show_h(nm);
-    for (int k = 0; k < SHOW_N && show_kind[k].h; k++) if (show_kind[k].h == h) return show_kind[k].m;
+    for (int k = 0; k < SHOW_N && show_kind[k].h; k++)
+        if (show_kind[k].h == h) { if (metric) *metric = show_kind[k].metric; return show_kind[k].m; }
     return 0;
 }
 static void show_note(uint64_t a, const char *nm) {
-    if (strncmp(nm, "Animal_", 7) || show_m(nm) > 0) return;
+    if (strncmp(nm, "Animal_", 7) || show_m(nm, NULL) > 0) return;
     uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
     float dr = 0;
+    int32_t metric = 1;
     if (!R || !coop_rd(R + 0xac, &dr, 4) || !(dr >= 20 && dr <= 500)) return;
+    if (!coop_rd(R + 0xb0, &metric, 4) || metric < 0 || metric > 11) metric = 1;   // (not read: the default, across the ground)
     for (int k = 0; k < SHOW_N; k++) {
         if (show_kind[k].h) continue;
-        show_kind[k].m = dr, show_kind[k].h = show_h(nm);
-        rt_log("coop: spawn sync: %s: shown within %.0f m of a Link", nm, dr);
+        show_kind[k].m = dr, show_kind[k].metric = metric, show_kind[k].h = show_h(nm);
+        rt_log("coop: spawn sync: %s: shown within %.0f m of a Link (distance type %d%s)", nm, dr, metric, metric == 1 ? ", across the ground" : "");
         return;
     }
 }
 static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Links' sight
-    float m = strncmp(sp->name, "Animal_", 7) || (sp->pad & 1) ? 0 : show_m(sp->name), p[3];
+    int metric = 1;
+    float m = strncmp(sp->name, "Animal_", 7) || (sp->pad & 1) ? 0 : show_m(sp->name, &metric), p[3];
     uint64_t link = coop_player_actor(), age;
     NetState st;
-    if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || coop_dist3(p, sp->pos) <= m) return 0;
-    return coop_net_remote(from, &st, &age) && age < COOP_STATE_FRESH_NS && coop_dist3(st.pos, sp->pos) > m;
+    if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || coop_dist_kind(metric, p, sp->pos) <= m) return 0;
+    return coop_net_remote(from, &st, &age) && age < COOP_STATE_FRESH_NS && coop_dist_kind(metric, st.pos, sp->pos) > m;
 }
 static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
     if (!asleep_far(sp, from)) return 0;
