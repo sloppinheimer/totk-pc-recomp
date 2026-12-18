@@ -1392,12 +1392,6 @@ static void charge_drop(Cpu *c, uint64_t actor, const char *why);
 // copy alike (counted). The parent is [B+0x78]+0x40 while [B+0x78]+0x48 is B's id at B+0x80 (main+0x24c6c4 reads it so,
 // and coop_enemy_pose.c wp_expect); the first version read [[B+0x70]+0x40], which named "another actor" for every arrow,
 // owner's and copy's alike (build/survey-2026-12-18/Bokoblin_Boss).
-static uint64_t bind_parent(uint64_t b) {   // (whom the bind B follows: 0 none)
-    int32_t id = -1, hid = 0;
-    uint64_t hs = b ? coop_rd_ptr(b + 0x78) : 0;
-    if (!hs || !coop_rd(b + 0x80, &id, 4) || id == -1 || !coop_rd(hs + 0x48, &hid, 4) || hid != id) return 0;
-    return coop_rd_ptr(hs + 0x40);
-}
 #define BF_N 32
 static struct { _Atomic uint64_t proj; uint64_t shooter; uint32_t frame; uint8_t copy; char bone[24]; } bfq[BF_N];
 static _Atomic uint32_t n_bf[2][3];   // [owner, copy][linked to its shooter, to another, not linked]
@@ -1417,7 +1411,7 @@ static void bf_phase0(void) {
     for (int i = 0; i < BF_N; i++) {
         uint64_t p = atomic_load(&bfq[i].proj);
         if (p < 2 || fr - bfq[i].frame < 4) continue;
-        uint64_t b = coop_rd_ptr(coop_actor_comps(p) + 0x18), to = bind_parent(b), nm = b ? coop_rd_ptr(b + 0x88) : 0;
+        uint64_t b = coop_rd_ptr(coop_actor_comps(p) + 0x18), to = b ? coop_link_actor(b + 0x70) : 0, nm = b ? coop_rd_ptr(b + 0x88) : 0;
         int32_t bi = 0, st = 0;
         float pp[3] = {0}, sp[3] = {0};
         char c0 = 0;
@@ -1437,63 +1431,71 @@ static void bf_phase0(void) {
         atomic_store(&bfq[i].proj, 0);
     }
 }
-// ---- A copy's held shot found at its bone before its shoot (the enemy tour of 2026-12-18, Bokoblin_Boss) -----------------
-// Game A's copy of a Bokoblin shot arrow 669e0164/10 from its feet, 24 degrees off its owner's: its bind still named no
-// bone index ("bone index -1, 0.00 m from its shooter's root") 4 frames after the prepare, and the shoot came about 47 frames
-// later. 14 of its 16 copy arrows were found at the hand; the other one was prepared and shot in the same frame after A's
-// menu pause, so its projectile never passed through its held state. Across the kept records a copy's held arrow had no
-// index in 46 of 1039 bone-follow lines, an owner's in none while still held (its 5 were after the shot, state 6).
+// ---- A copy's held arrow found at its bone before its shoot (the enemy tour of 2026-12-18, Bokoblin_Boss) ----------------
+// Game A's copy of a Bokoblin shot arrow 669e0164/10 from its feet, 24 degrees off its owner's: its bind had no bone index
+// ("bone index -1, 0.00 m from its shooter's root") 4 frames after the prepare, and the shoot came about 47 frames later.
+// 14 of its 16 copy arrows were found at the hand; the other one was prepared and shot in the same frame after A's menu
+// pause, so its arrow never passed through its held state. Across the kept records a copy's held arrow had no index in 46
+// of 1039 bone-follow lines; an owner's arrow none while still held (its 5 were after the shot, state 6).
 // What fills the index [read]: each model phase main+0x257310 runs the bind's +0xe8, main+0x25cf88(B, out matrix, out
-// scale, the projectile, its parent), only once main+0x24c6c4 gives it the parent (B's link [B+0x78]+0x40 with the id
-// at B+0x80, the parent in state 4 or 5, ordered before it in the frame). 25cf88 takes the parent's model ([[parent+0x228]
-// +8], its vtable +0xf0, or its +0x28) and, while B+0x38 (unit, s16) or B+0x3a (bone, s16) is -1 and the name at B+0x88
-// is not empty, looks the name up with main+0x7f4e90(B+0x10, model, &B+0x88), which registers B in the model's list
-// (model+0x1a0 under the mutex at +0x1b8) and writes unit | bone << 16 to B+0x38 (Weapon_L of a Bokoblin: 0xe0000). Then
-// the parent's final of that bone times B's offset at B+0x40, by B's mode at +0x1a0, is the projectile's place. With the
-// name empty it gives the parent's root; with the index unfound it gives nothing (the projectile stays where it lies).
-// main+0x1d30aa8, the held state's enter, is what names the bone and links B (the note above). Which gate failed for /10
-// (the bind skipped, the follow not given its parent, or the lookup made and failed) is not read; the bone-follow line
-// above now says whether B names a bone and whom it follows, for the next tour.
-// So at the copy's replayed SHOOT, a held projectile (R+0x50 names a bone) whose B has no index is looked up through the
-// game's own path: when B names no bone or another one, the bind for this hold was never made, and B is given the name
-// and the record's offset as 1d30aa8 gives them (the record's rows +0x58, +0x64, +0x70, three floats each, and the
-// column +0x94, +0x98, +0x9c); then 25cf88 is called with the shooter as its parent (x0..x4, its answer in w0 bit 0;
-// it returns nothing through x8 [read: its disassembly]). Found, and within BIND_MAX_M of the shooter: the projectile's
-// place (actor+0x2b4, which the shoot's launch takes as its start) and its body (SetTransform, its turn kept) are put at
-// the hand. Not found: said, and the shot goes as before.
+// scale, the projectile, its parent), once main+0x24c6c4 gives it the parent: B's link at B+0x70 (the parent's state 4 or
+// 5, and a check of the frame's job order [guess: that it orders the parent first; not read]). 25cf88 takes the parent's
+// model ([[parent+0x228]+8], its vtable +0xf0, or its +0x28) and, while B+0x38 (unit, s16) or B+0x3a (bone, s16) is -1
+// and B+0x88 names a bone, looks the name up with main+0x7f4e90(B+0x10, model, &B+0x88), which registers B in the
+// model's list (model+0x1a0 under the mutex at +0x1b8) and writes unit | bone << 16 to B+0x38 (a Bokoblin's Weapon_L:
+// 0xe0000). Then the parent's final of that bone times B's offset at B+0x40, by B's mode at +0x1a0, is the projectile's
+// place; with B+0x88 empty it is the parent's root, and with the bone unfound there is none. The flight state's enter
+// (main+0x1d2df0c, a frame or two after the SHOOT: the copy's /8 was in its component state 0 one frame after, 2 the
+// next) takes actor+0x2b4 as the launch start (Shootable+0x100) and only then drops the bind (main+0x954074) [read]. So an
+// arrow bound with an empty name is held at its shooter's root to the end and launched from there, its body wherever it
+// is put: /10's body was put 1.55 m off at its shoot ("started where its owner's body stood") and the shot still went off
+// [inferred: that /10's bind was linked with no name is what fits 0.00 m; which gate failed is not read, and the
+// bone-follow line above now says whether B names a bone and whom it follows].
+// So at the copy's replayed SHOOT of its equipment user's arrow (the record's key is EU+0x3ef8: other shooters' binds,
+// a Water Lizalfos's Chin, a Gibdo's Root, have no index in their owners' games too, and are left alone) whose B has no
+// index and follows its shooter or no one: when B names no bone or another one, it is named, and given the record's
+// offset, as main+0x1d30aa8 does (the rows R+0x58, +0x64, +0x70, three floats each, the column R+0x94, +0x98, +0x9c;
+// 1d30aa8 keeps B's own offset when main+0x1d20f94's answer names something, which is not read here); then 25cf88 is
+// called with the shooter as its parent (x0..x4, its answer in w0 bit 0; nothing through x8 [read: its disassembly]),
+// which looks the bone up. Found, and within BIND_MAX_M of the shooter, the arrow's body is put at the hand (SetTransform,
+// its turn kept): a linked bind's follow holds the arrow there itself from the next model phase, and an unlinked one's
+// arrow takes its place from its body (main+0x257310 copies the body into actor+0x2b4, facts/engine.md). Not found: said,
+// and the shot goes as before; the name and offset written stay, as the game's own bind would have written them.
 #define FN_BIND_PLACE 0x25cf88
 #define BIND_MAX_M 4.0f
 static _Atomic uint32_t n_bind_had, n_bind_found, n_bind_named, n_bind_not;
-static void bind_fix(Cpu *c, uint64_t r, uint64_t shooter) {
-    uint64_t name = r ? coop_rd_ptr(r + 0x50) : 0, p = rec_proj(r), b = p ? coop_rd_ptr(coop_actor_comps(p) + 0x18) : 0;
+static void bind_fix(Cpu *c, uint64_t r, uint32_t key, uint64_t shooter) {
+    uint64_t eu = shooter ? coop_eq_field(shooter) : 0, name = r ? coop_rd_ptr(r + 0x50) : 0, p = r ? coop_link_actor_live(r + 0x20) : 0;
+    uint64_t b = p ? coop_rd_ptr(coop_actor_comps(p) + 0x18) : 0;
+    uint32_t ek = 0;
     char want[BONE_SZ] = {0}, have[BONE_SZ] = {0};
     int16_t ui = -1, bi = -1;
-    if (!name || !b || !shooter || !coop_actor_live(p)) return;
-    for (int k = 0; k < BONE_SZ - 1 && coop_rd(name + (uint64_t)k, &want[k], 1) && want[k]; k++) {}
-    want[BONE_SZ - 1] = 0;
-    if (!want[0] || !coop_rd(b + 0x38, &ui, 2) || !coop_rd(b + 0x3a, &bi, 2)) return;
+    if (!eu || !coop_rd(eu + 0x3ef8, &ek, 4) || ek != key || !name || !b) return;
+    int k = 0;
+    while (k < BONE_SZ - 1 && coop_rd(name + (uint64_t)k, &want[k], 1) && want[k]) k++;
+    if (!k || k == BONE_SZ - 1 || want[k] || !coop_rd(b + 0x38, &ui, 2) || !coop_rd(b + 0x3a, &bi, 2)) return;   // (a name unread or too long: left)
     if (ui != -1 && bi != -1) { atomic_fetch_add(&n_bind_had, 1); return; }
     static _Atomic int said;
     char pn[40];
-    uint64_t vt = coop_rd_ptr(b), buf = coop_rd_ptr(b + 0x88);
+    uint64_t vt = coop_rd_ptr(b), buf = coop_rd_ptr(b + 0x88), par = coop_link_actor(b + 0x70);
     int32_t cap = 0;
     const char *why = NULL;
-    if (!vt || coop_rd_ptr(vt + 0xe8) != MOD_MAIN_BASE + FN_BIND_PLACE) why = "its bind is of another kind";
-    else if (!buf || !coop_rd(b + 0x90, &cap, 4) || cap < 2 || cap > 0x1000) why = "its bind has no room for a name";
+    if (par && par != shooter) why = "its bind follows another actor";
+    else if (!vt || coop_rd_ptr(vt + 0xe8) != MOD_MAIN_BASE + FN_BIND_PLACE) why = "its bind is of another kind";
+    else if (!buf || !coop_rd(b + 0x90, &cap, 4) || cap <= k || cap > 0x1000) why = "its bind has no room for the name";
     int named = 0;
     if (!why) {
-        for (int k = 0; k < BONE_SZ - 1 && k < cap - 1 && coop_rd(buf + (uint64_t)k, &have[k], 1) && have[k]; k++) {}
-        if (strcmp(have, want)) {   // (the bind for this hold was never made: named, and given the record's offset, as 1d30aa8 does)
+        int j = 0, rd = 1;
+        while (j < k + 1 && (rd = coop_rd(buf + (uint64_t)j, &have[j], 1)) && have[j]) j++;
+        have[j < BONE_SZ ? j : BONE_SZ - 1] = 0;   // (its first k + 1 bytes: a longer name differs at k)
+        if (!rd) why = "its bind's name unread";
+        else if (strcmp(have, want)) {   // (the bind for this hold was never made: named, and given the record's offset, as 1d30aa8 does)
             float rt[9], col[3];
             if (!coop_rd(r + 0x58, rt, sizeof rt) || !coop_rd(r + 0x94, col, sizeof col)) why = "its record's offset unread";
             else {
-                size_t n = strlen(want);
-                if (n > (size_t)cap - 1) n = (size_t)cap - 1;
                 float off[12] = {rt[0], rt[1], rt[2], col[0], rt[3], rt[4], rt[5], col[1], rt[6], rt[7], rt[8], col[2]};
-                memcpy((void *)(uintptr_t)buf, want, n), ((char *)(uintptr_t)buf)[n] = 0;
-                memcpy((void *)(uintptr_t)(b + 0x40), off, sizeof off);
-                named = 1;
-                atomic_fetch_add(&n_bind_named, 1);
+                if (!mem_guest_write(buf, want, (uint64_t)k + 1) || !mem_guest_write(b + 0x40, off, sizeof off)) why = "its bind not written";
+                else named = 1, atomic_fetch_add(&n_bind_named, 1);
             }
         }
     }
@@ -1507,6 +1509,7 @@ static void bind_fix(Cpu *c, uint64_t r, uint64_t shooter) {
     }
     float sp[3] = {0}, at[3] = {m[3], m[7], m[11]};
     if (!why && (!isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2]) || !coop_rd(shooter + COOP_ACTOR_POS, sp, 12) || !(coop_dist3(at, sp) <= BIND_MAX_M))) why = "its place far from its shooter";
+    if (!why && coop_link_actor_live(r + 0x20) != p) why = "its record's arrow changed";
     if (why) {
         uint32_t n = atomic_fetch_add(&n_bind_not, 1) + 1;
         if (atomic_fetch_add(&said, 1) < 24 || !(n % 100))
@@ -1515,13 +1518,12 @@ static void bind_fix(Cpu *c, uint64_t r, uint64_t shooter) {
         return;
     }
     uint64_t body = coop_main_body(p);
-    _Alignas(16) float bm[12];
-    memcpy((void *)(uintptr_t)(p + COOP_ACTOR_POS), at, 12);
+    static __thread _Alignas(16) float bm[12];
     if (body && coop_rd(body + 0x98, bm, sizeof bm)) { bm[3] = at[0], bm[7] = at[1], bm[11] = at[2]; coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)bm, 0, 0); }
     uint32_t n = atomic_fetch_add(&n_bind_found, 1) + 1;
     if (atomic_fetch_add(&said, 1) < 24 || !(n % 100))
-        rt_log("coop: en: shot: bind: the copy's held %s %llx (bone %s) had no bone index at its shoot: %sfound, unit %d bone %d, put at its hand %.2f m from its shooter's root (found %u, not %u, had one %u)", coop_actor_name(p, pn, sizeof pn),
-               (unsigned long long)p, want, named ? "named here and " : "", (int)ui, (int)bi, coop_dist3(at, sp), n, atomic_load(&n_bind_not), atomic_load(&n_bind_had));
+        rt_log("coop: en: shot: bind: the copy's held %s %llx (bone %s) had no bone index at its shoot: %sfound, unit %d bone %d, %s, put at its hand %.2f m from its shooter's root (found %u, not %u, had one %u)", coop_actor_name(p, pn, sizeof pn),
+               (unsigned long long)p, want, named ? "named here and " : "", (int)ui, (int)bi, par ? "following its shooter" : "following no one", coop_dist3(at, sp), n, atomic_load(&n_bind_not), atomic_load(&n_bind_had));
 }
 // A shot captured here, stated to every other game: its request block with its runs of zeros squeezed (phase 0).
 static void shot_state(Shot *h, Enid id, const char *name) {
@@ -2170,7 +2172,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         }
                         if (h->bare && h->eu_tries) atomic_fetch_add(pj && COOP_STATE_LIVE(ps) ? &n_shoot_req_ok : &n_shoot_req_none, 1);
                     }
-                    if (!h->sub) bind_fix(c, r, coop_rd_ptr(s + 0x18));   // ("A copy's held shot found at its bone before its shoot")
+                    if (!h->sub) bind_fix(c, r, h->key, coop_rd_ptr(s + 0x18));   // ("A copy's held arrow found at its bone before its shoot")
                     if (!h->sub) held_clear(c, r);   // ("A held throw leaves its hand still")
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                     if (!h->sub) start_give(c, r, h->start);   // ("Where a held throw starts")
