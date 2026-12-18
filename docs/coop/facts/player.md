@@ -520,18 +520,36 @@ in the Link's frame), and back on its back after.
     each frame; from the grab (24.2 s) SPR +0x20 0x30002 (0x34002 for one frame), +0x150 0x86 (0x186 in the frame
     the accept runs: main+0x4bf998's bit 8, gone the next), +0x90 0x8044 (request 3 and state 2); back to 0x2 / 0x80
     after the release at 38 s. The copy in the other game keeps 0x2 / 0x80 / 0x8000 throughout.
-    - With SPR +0x20 bits 16 and 17 set on the copy by hand (from 27 s), the other game itself set +0x150 to 0x86 and
+    - With SPR +0x20 bits 16 and 17 set on the copy by hand (from 27 s on the other game's clock, which ran about
+      5.6 s behind the holder's: the hold there was 18.6 to 32.5 s), the other game itself set +0x150 to 0x86 and
       began alternating +0x90 0x8002 / 0x8004; with request 3 set too (from 31 s) the copy had the holder's three
-      words exactly. It showed no glow in any picture to 36 s [seen].
+      words exactly. In its pictures from 27.5 to 32.5 s the copy is in view, carried in the air with the beam's dust,
+      and has no glow [seen].
     - In the holder's game the two fans not held glow orange (the targets to attach to) with plain words 0x2 / 0x80,
       and the held fan glows green from the aim on [seen]. So the colour is not kept on the object.
-    - The part's effect 8 UltraHand_Grab (part +0xcf50) ended at 32 s (main+0x6e34e8, handle pair, -1): it stayed
-      ended (not made again while held), and the fan glowed green on to the release [seen]. Not the glow.
+    - The part's effect 8 UltraHand_Grab (part +0xcf50) ended every frame from 32 s (main+0x6e34e8, handle pair, -1;
+      logged ended five times, then not alive): the fan glowed green on to the release [seen]. The fan also glows
+      green from the aim on, before the grab makes that effect, and the unheld fans glow orange with none. Not the
+      glow.
+  - **Component 80 (comps+0x280) +0xa0 marks the aim and the hold, and does not draw the glow either** [measured
+    2026-12-18, second run, build/glow-test-2; its block of 0x120 bytes for every fan four times a second]. In the
+    holder's game the fan's +0xa0 is 0x10049 at rest, 0x10059 from the aim (bit 4, when the green starts), 0x10079 in
+    the grab's frame and 0x10069 while held (bit 5), 0x10049 again at the release; the two fans lit orange keep
+    0x10049, and no other word of the block differs between the three fans. The copy in the other game keeps 0x10049.
+    Set there by hand (0x20 from 1.5 s into the hold, 0x10 too from 4.5 s, with the SPR bits and request 3 from 10.5
+    s), the words stayed as set and the copy, in view while carried, showed no glow in any picture [seen]. The code
+    that sets these bits was not found in the lifted C by its store (an OR of 0x10 or 0x20 stored at +0xa0, plain or
+    exclusive): it may write the word whole.
   - **What is left** [inferred]: a renderer that the Ultrahand ability feeds each frame with the actors to outline,
-    green for the one aimed at or held, orange for attach targets. A parameter table of outline, focus-outline and
+    green for the one aimed at or held, orange for attach targets: nothing measured on the object (SPR, comps+0xb0,
+    component 80) differs for the orange fans, and the holder's words copied onto the other game's copy draw nothing.
+    Next step [proposed]: a frame dump (TOTK_DUMP) of the holder's game at a held frame and at one before the aim,
+    to find the pass that draws the outline and from it the list it reads. A parameter table of outline, focus-outline and
     scrolling-highlight colours ("OutlineColor", "FocusOutlineColor", "ScrollHighlightColor", "FinalModelColor"; its
-    reader main+0x1ebbcec, vtable near main+0x36b4cc0) and a "GuideRendererParam" (main+0x2c80f0e, read by
-    main+0xe63dc4) are candidates; which one and its entry adder are not found.
+    reader main+0x1ebbcec, vtable near main+0x36b4cc0) is a candidate; which renderer owns it is not read (the name
+    string "game__gfx__GuideRendererParam" at main+0x2c80f0e is referenced from main+0x1eb2cd0, near that reader
+    but in no function Ghidra knows; "GuideRendererParam" at main+0x2ccb522 from main+0xe63dc4). The model passes
+    "Model(Outline/Opa+AlphaMask)" (main+0x2c84dd5, referenced in main+0x2853510) are the other lead.
 Source: Ghidra, main+0x916860 and the functions named; re-notes "Zonai devices: what turns one on".
 
 **Abilities** [read, likely]: the ability end call main+0x205719c takes ids 1 UltraHand, 2 OneTouchBond (Fuse), 3
