@@ -206,7 +206,7 @@ typedef struct {
     int16_t rq[4];                        // with sbone: the rider's turn in the seat bone's frame, x y z w over 32767
     float gait[GAIT_N];                   // the gait values, by the kind's list
     uint32_t tack[3];                     // what slots 0xf, 0x10, 0x11 hold (name hash), a horse's
-    uint32_t serial;                      // its sender's count of the MOUNTs it sent (0 not stated): mount_late
+    uint32_t serial;                      // its sender's count of the MOUNTs it sent (0 not stated): mount_pass_over
     Enid ride; uint8_t ride_seat, ride_type, pad[2];   // what this actor rides (ride.a 0: nothing); pad[1] bit 0: it rides something the enemy sync does not run (MOUNT_RIDES_UNSYNCED)
 } MMount;
 // pad[1] bit 0: the rider sits on a ridable that is no entry of the enemy sync, so ride.a cannot name it: a Yiga rider at the
@@ -218,6 +218,7 @@ typedef struct {
 // air, and the other died there after a hit from its own balloon plate; the play of 2026-11-27 (build/sessions/20261127-151139, game 2) shows the same
 // get-off of both riders. What the copy sits on is this game's own build, which the carry places from its owner's message.
 #define MOUNT_RIDES_UNSYNCED 1
+#define MOUNT_RODE 2   // pad[0] bit 1: it has ridden (rode), so that a later owner that heard only its "rides nothing" says it again too
 _Static_assert(sizeof(MMount) <= 160, "MOUNT is one small unreliable message");
 int coop_mount_msg_bytes(void) { return (int)sizeof(MMount); }
 
@@ -237,7 +238,7 @@ static int mount_rides(const MMount *m) { return m->ride.a != 0 || (m->pad[1] & 
 #define OFF_REFRESH_NS SEC
 static uint8_t off_left[EN_N];
 static uint64_t off_ns[EN_N];
-static Enid rode[EN_N];   // the entry last stated riding in this slot, by this game or another (by id, so a change of owner keeps it)
+static Enid rode[EN_N];   // the entry last stated riding in this slot, by this game or another, or said to have ridden (by id, so a change of owner keeps it)
 // Whether an enemy with no seat that rides nothing says so now (1: the caller sends it).
 static int ride_off_due(int i, Enid id, uint64_t now) {
     if (mt_sent_ride[i] || mt_fresh[i]) { off_left[i] = OFF_AGAIN, off_ns[i] = now; return 1; }
@@ -247,15 +248,22 @@ static int ride_off_due(int i, Enid id, uint64_t now) {
     off_ns[i] = now;
     return 1;
 }
-// Whether a copy's owner sent this MOUNT before the one last taken: the channel's latest-only slot holds the packet that
-// came last, not the one sent last (coop_ctr.c take_unreliable), so a late "rides nothing" took a seated copy off, and a Yiga's
-// is not seated again. Only against one taken under 2 s ago, so a game started again, its count at 1, is heard.
+// Whether a copy passes over this MOUNT of its owner's. The channel's latest-only slot holds the packet that came last, not
+// the one sent last (coop_ctr.c take_unreliable), and is read again every frame, so one sent before the one last taken is
+// passed over for as long as the sender's game is the same (inc, its incarnation: a game started again counts from 1). And
+// a copy that rides is taken off only by a second "rides nothing" with no ride between: one that came late, over a newer
+// ride no frame had read yet, has nothing behind it to be told by, and a Yiga's copy once off is not seated again. The
+// owner's comes again OFF_GAP_NS after the first (ride_off_due).
 static uint32_t in_serial[EN_N];
-static uint64_t in_serial_ns[EN_N];
-static int mount_late(int i, uint32_t serial, uint64_t now) {
-    if (mt_have[i] && serial && in_serial[i] && (int32_t)(serial - in_serial[i]) < 0 && now - in_serial_ns[i] < 2 * SEC) return 1;
-    if (!mt_have[i] || serial != in_serial[i]) in_serial[i] = serial, in_serial_ns[i] = now;
-    return 0;
+static uint32_t in_off[EN_N];   // the first "rides nothing" since a ride, by its count (0 none)
+static uint64_t in_inc[EN_N];
+static int mount_pass_over(int i, const MMount *m, uint64_t inc) {
+    if (!mt_have[i] || inc != in_inc[i]) in_off[i] = 0;
+    else if (m->serial && in_serial[i] && (int32_t)(m->serial - in_serial[i]) < 0) return 1;
+    in_serial[i] = m->serial, in_inc[i] = inc;
+    if (mount_rides(m) || !mt_have[i] || !mount_rides(&mt[i]) || !m->serial) { in_off[i] = 0; return 0; }
+    if (!in_off[i]) in_off[i] = m->serial;
+    return in_off[i] == m->serial;
 }
 // What a copy's pre-calc applies (phase 0 writes it under the sequence; pre-calc on the actor's thread).
 typedef struct {
@@ -651,6 +659,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     int16_t ri = en_of_actor(rides);
     if (rides && ri >= 0 && en_tab[ri].used) m.ride = en_tab[ri].id, m.ride_seat = (uint8_t)seat, m.ride_type = (uint8_t)type;
     else if (rides) m.pad[1] |= MOUNT_RIDES_UNSYNCED;   // (a ridable the enemy sync does not run: a Yiga's vehicle)
+    if (enid_eq(rode[i], e->id)) m.pad[0] |= MOUNT_RODE;
     float pose[7];
     en_pose_of(e->actor, pose);
     m.sunit = m.sbone = 0xffff;
@@ -667,7 +676,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
         else if (mt_have[i]) memcpy(m.gait, mt[i].gait, sizeof m.gait);
         for (int k = 0; k < GAIT_N; k++) if (!isfinite(m.gait[k])) m.gait[k] = 0;
         m.ngait = (uint8_t)n;
-        if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack), m.pad[0] = horse_own(e) ? 1 : 0;   // (pad[0] bit 0: its player's own horse here)
+        if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack), m.pad[0] |= horse_own(e) ? 1 : 0;   // (pad[0] bit 0: its player's own horse here)
     }
     int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack) || m.pad[0] != mt[i].pad[0] ||
                   m.pad[1] != mt[i].pad[1];
@@ -912,8 +921,8 @@ static void mount_take_in(En *e, int from) {
     // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_frame_of)
     if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
     if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
-    if (mount_late(i, m.serial, en_now())) return;
-    if (mount_rides(&m)) rode[i] = e->id;
+    if (mount_pass_over(i, &m, coop_ctr_incarnation(from))) return;
+    if (mount_rides(&m) || (m.pad[0] & MOUNT_RODE)) rode[i] = e->id;
     if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || m.pad[1] != mt[i].pad[1])
         rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u%s", e->name, (unsigned long long)e->id.a,
                m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type,

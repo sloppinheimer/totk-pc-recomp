@@ -65,6 +65,8 @@ static void coop_an_mount_sent(uint32_t n) { (void)n; }
 static void mring_put(int i, const En *e, const MMount *m) { (void)i, (void)e, (void)m; }
 static void arrive(const MMount *m) { slot = *m, slot_ns = now_ns, has_slot = 1; }   // (as coop_ctr.c: the last to come stands)
 static int coop_ctr_send(int to, int t, int f, const void *d, int n) { (void)to, (void)t, (void)f; memcpy(&last, d, (size_t)n), n_sent++; if (lose) lose--; else arrive(&last); return 1; }
+static uint64_t peer_inc = 7;
+static uint64_t coop_ctr_incarnation(int id) { (void)id; return peer_inc; }
 static int coop_ctr_latest(int from, int t, uint64_t k, void *o, int max, uint64_t *age) { (void)from, (void)t, (void)k, (void)max; if (!has_slot) return 0; memcpy(o, &slot, sizeof slot), *age = now_ns - slot_ns; return (int)sizeof slot; }
 #define rt_log(...) ((void)0)
 #include SRC
@@ -84,8 +86,8 @@ static void dismount(uint64_t on, uint64_t id, const char *who) {
     snprintf(s, sizeof s, "%s: its get-off lost once reaches the copy in 10 frames", who), want(!seated(), s);
     rides_on = on, frames(30), rides_on = 0, lose = 6, frames(60);
     snprintf(s, sizeof s, "%s: all the quick ones lost, the copy still has it riding", who), want(seated(), s);
-    frames(30);
-    snprintf(s, sizeof s, "%s: the refresh tells it", who), want(!seated(), s);
+    frames(90);
+    snprintf(s, sizeof s, "%s: two refreshes tell it", who), want(!seated(), s);
     n_sent = 0, frames(600);
     snprintf(s, sizeof s, "%s: at rest about one a second (%d in 10 s)", who, n_sent), want(n_sent >= 9 && n_sent <= 10, s);
 }
@@ -98,18 +100,30 @@ int main(void) {
     want(mc[1].on && !seated(), "a new owner's first word lost, the copy hears it rides nothing");
     frames(60), n_sent = 0, frames(600);
     want(!n_sent, "one that never rode says no more after that");
-    // one late packet
+    // late packets
     fresh(14), rides_on = 900, frames(5), rides_on = 0, frames(1);
     MMount off = last;
     rides_on = 900, frames(5);
     arrive(&off), mount_take_in(&en_tab[1], 1);
     want(seated(), "a 'rides nothing' come after a newer 'rides' leaves the copy seated");
+    for (int k = 0; k < 200; k++) now_ns += SEC / 60, slot_ns = now_ns - SEC, mount_take_in(&en_tab[1], 1);
+    want(seated(), "nor is it taken by being read again for 3 s");
+    frames(5), rides_on = 0, lose = 1, frames(1), off = last, rides_on = 900, lose = 1, frames(1);
     MMount on = last;
-    rides_on = 0, frames(1), arrive(&on), mount_take_in(&en_tab[1], 1);
-    want(!seated(), "nor does a late 'rides' seat it again");
+    arrive(&on), arrive(&off), mount_take_in(&en_tab[1], 1);
+    want(seated(), "nor one that came over a newer 'rides' before either was read");
+    frames(5), on = last, rides_on = 0, frames(10), arrive(&on), mount_take_in(&en_tab[1], 1);
+    want(!seated(), "a late 'rides' does not seat it again");
     // the owner's game started again: its count begins anew
-    off.serial = 1, now_ns += 3 * SEC, rides_on = 900, frames(1);
-    now_ns += 3 * SEC, arrive(&off), mount_take_in(&en_tab[1], 1);
-    want(!seated(), "a lower count after 2 s of nothing newer is heard");
+    on.serial = 1, peer_inc = 8, arrive(&on), mount_take_in(&en_tab[1], 1);
+    want(seated(), "a game started again is heard, its count at 1");
+    // a later owner that heard only the get-off
+    fresh(15), rides_on = 900, frames(5), rides_on = 0, frames(60);
+    MMount told = last;
+    fresh(15), memset(rode, 0, sizeof rode), arrive(&told), mount_take_in(&en_tab[1], 1);
+    rode[0] = rode[1], has_slot = 0, mc[1].on = 0, lose = 6, frames(90);
+    want(mc[1].on && !seated(), "a later owner that heard only the get-off says it again, its first six lost");
+    fresh(16), frames(60), n_sent = 0, frames(600);
+    want(!n_sent, "another enemy in the same slot is not taken for it");
     return bad;
 }

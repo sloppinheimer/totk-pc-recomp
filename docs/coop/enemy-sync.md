@@ -876,8 +876,8 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
     after a change of owner included (`coop_mount_ride_hook`).
   - Two claims at one epoch go to one game (`en_apply_owner`), and the other's Link is put off. A lost MOUNT is sent
     again with the next STATE, and an enemy rider's "rides nothing" five times more and then once a second
-    (`ride_off_due`); one that comes late, after a newer one, is not taken (`mount_late`); an owner in a menu keeps its
-    rider; one in a load or gone loses the mount as before.
+    (`ride_off_due`); one sent before the last taken is passed over, and a copy gets off at the second "rides nothing"
+    (`mount_pass_over`); an owner in a menu keeps its rider; one in a load or gone loses the mount as before.
 - **The ridden state** (`lynel_rodeo`; not run). A Lynel's graph asks its rodeo verb, 26, once
   when a Player is found on it. Turned away by the hold after a take-over, that left it fighting with its rider seated for
   good. A seated Lynel in any other verb for half a second is asked it again, five times a sitting at most.
