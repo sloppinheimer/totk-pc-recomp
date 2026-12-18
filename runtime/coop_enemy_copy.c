@@ -1217,7 +1217,8 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     {"Enemy_Horablin", "DirectionAngle", AK_ANGLE},    // (Horablin.action.turn and .hoverturn, ragdoll; Horablin, 32 blenders)
     {"Enemy_Lizalfos", "DirectionAngle", AK_ANGLE},    // (.sidestep, WallMimic turn, Fire turn, ragdoll; 8 ASBs, 15 each)
     {"Enemy_Lynel", "DirectionAngle", AK_ANGLE},       // (Lynel.action.turn, QuickTurn, turnjump; Lynel, 22) (its third key: EN_AK_N is 3)
-    {"Enemy_Zombie", "DirectionAngle", AK_ANGLE},      // (Zombie.action.lookaround, ragdoll; Enemy_Zombie, 21)
+    {"Enemy_Zombie", "DirectionAngle", AK_ANGLE},      // (Zombie.action.lookaround, ragdoll; Enemy_Zombie, 21; DownWait and DownRecover pick
+                                                       // the back or front clip by it: a copy got up the wrong side, tour 2026-12-18)
     {"Enemy_Golem", "DirectionAngle", AK_ANGLE},       // (Golem_Middle.action.SpinAttack, ragdoll; Golem, Enemy_Golem_*, Golem_Fort, 1 to 2)
     {"Enemy_Giant", "DirectionAngle", AK_ANGLE},       // (ForestGiant.action.turn, the Stalnox's rangedattack; Enemy_Giant*, 6)
     {"Enemy_Mogurudo", "DirectionAngle", AK_ANGLE},    // (inhale, jumpattack; Mogurudo, 8)
@@ -2804,6 +2805,17 @@ static const BkKey bk_keys[] = {
     {"Enemy_DungeonBoss_Goron", "FirstBrokenLeg", BBT_S32},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
+    // (the Gibdo's chemical knock-down: IsChemicalDown, an actor-blackboard bool of its EnemyZombie table that only its AI
+    // sets (ExecuteBlackboardSetBool in Zombie.action.chemicalreaction, interruptchemical and the chemical ragdoll)
+    // [read: research enemy/gaps/R59-data use.tsv], is one of the SLink users' property names, beside
+    // IsConfusePresentation and IsFanLaserOn [seen: the bslnk's name pool]. In the enemy tour of 2026-12-18 the owner
+    // made Vo_Damage_Chemical_Down from the property pass (main+0x3921f8) at an electric shock and the copy, holding the
+    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; and that
+    // Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own AI ran [seen]. That this
+    // key's trigger stands on IsChemicalDown is [inferred: the names and that; the user's property table not parsed]. Its damage
+    // step reads it too (main+0x1cc07f8, R59 hit_owner.tsv), so a blow on a copy in its chemical down is now weighed in
+    // the striker's game as its owner's would be.)
+    {"Enemy_Zombie", "IsChemicalDown", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
     // (the Zonai constructs' fan laser: their ELink and SLink users' property trigger IsFanLaserOn makes Sensor and
     // SearchFanLaserStart (and its loop) [read: the users' property tables, Enemy_Zonau_Robot_* and Enemy_Zonau_Golem_*],

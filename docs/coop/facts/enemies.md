@@ -1408,6 +1408,19 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
   2026-11-16; where is **open**.
 - The magic weather request main+0x21cdf44(manager, type, reserve, actor): the manager keeps a claim for four updates
   and reads nothing of the actor. **read**; **measured** 2026-11-16 (type 1 while a Wizzrobe's weather was on).
+- The Gibdo's down poses: in AS/Enemy_Zombie.root.asb, DownWait and DownRecover are each a 1D blender, -180 to 0 the
+  back clip (Down_Back_Wait, Down_Back_Getup) and 0 to 180 the front one (Down_Wait, Down_Getup); the ASB's only float
+  key is DirectionAngle (flag 00), set by the AI's ExecuteBlackboardSetF32 in Common.action.smash and the chemical
+  ragdoll module. **read** (the ASB; research enemy/gaps/R62-data). That the blenders read DirectionAngle is
+  **inferred** (the only float). In the enemy tour of 2026-12-18 an owner made SwoonBackGetUp and its copy, in the same
+  DownRecover, SwoonGetUp, each from its users' trigger pass. **measured** (Zombie_Boss, 6607)
+- The Gibdo's `IsChemicalDown` (actor blackboard, set only by its chemical-reaction modules: research enemy/gaps/R59) is
+  an SLink user property name, beside IsConfusePresentation. **read** (the bslnk's name pool). An owner's
+  Vo_Damage_Chemical_Down came from the users' property pass (main+0x3921f8) at an electric shock and its copy, in the
+  same command, made none; that Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own
+  AI ran. **measured** (the same tour, Zombie_Boss 6621.97, Zombie 6281.18 and 6286.155). That this key's property
+  trigger stands on IsChemicalDown is **inferred** (the user's property table not parsed). Both are stated to copies
+  since (coop_enemy_copy.c ak_keys, bk_keys).
 
 ### 12.6 Other state
 
