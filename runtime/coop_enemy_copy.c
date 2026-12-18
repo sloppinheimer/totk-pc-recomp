@@ -1303,6 +1303,20 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     // from its vehicle's stick (research enemy/gaps/R2 2.2, R50-data asbb_writers.txt) [read]; read by 2 blenders over
     // -0.3 to 0.3 in Enemy_Assassin_Junior_Rider.root [read]. [guess: the stick's value stays within -1 to 1])
     {"Enemy_Assassin_Junior_Rider", "LeftStickX", AK_UNIT},
+    // (A Gloom hand's ExpantionRatio. AS/MiasmaTentacle.root.asb: Wait_Battle's first child, node 179, picks by calc
+    // cache entry 31, whose source is float index 1, ExpantionRatio: 0 to 1 Move_Back, 0.8 to 1 node 126, the
+    // DirectionAngle blend of Move_Normal and its sides; Disappear's root, node 230, plays Disappear_Back under the tag
+    // set {LeanBack}, else Disappear [read: the ASB's bytes; what node 230's type tests is inferred]. Its writer is the
+    // hand's AI action main+0x2371bc4, which eases it toward a 0 to 1 reach and sets it by the AS blackboard's float
+    // setter by name (vt+0xa8) [read: Ghidra], so a copy keeps the value its own AI or ak_write left, not its owner's
+    // now [inferred]: over the six Gloom logs the copies' record held Move_Back in 392 pairs of foot lines running, the
+    // owners' in 34 [seen]. In the enemy tour of 2026-12-18 the
+    // two copies whose game never made their owner's Die (Gloom-hands 539aede2, Gloom-hold e4782937, both in B) held
+    // Move_Back on their effect user's node record before Disappear and then Disappear_Back (CRC 61772161), which no
+    // ELink action names, so its frame-0 Die never came; their owners and the four other Disappears in Gloom, Gloom-hands
+    // and Gloom-hold held Move_Normal, Wait_Battle or Appear before and Disappear after [seen: the foot lines' record 3,
+    // 2 s apart]. That Move_Back's LeanBack is what picks Disappear_Back is inferred from that. Written 2026-12-18; not run)
+    {"MiasmaTentacle", "ExpantionRatio", 0, 0.f, 1.f},
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
