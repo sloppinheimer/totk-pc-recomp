@@ -428,11 +428,46 @@ and used again; it is never new a second time. Source: contraption-sync-v4-spec 
 **Shield surf** [measured 2026-11-05]: the surfing Link's shield is out of hand, under its feet (about -0.15, 0.15, 0
 in the Link's frame), and back on its back after.
 
-**Ultrahand's beam** [read, inferred]: main+0x916860 (a Player's Ultrahand part, x0) draws the beam into one global
-pool of segments at `[main+0x395f6f8]` (+0x1f0 count, +0x1f4 capacity, +0x1f8 used, +0x200 free list), first giving
-every used segment back; main+0x19164e0 pushes onto it. Two Players running it at once on two worker threads broke
-the free list (a read of -1 in main+0x19164e0, from the actor job; seen 2026-11-05) [inferred cause]. The same global
-holds the contraption group table (zonai.md 2). Source: re-notes "Zonai devices: what turns one on".
+**Ultrahand's beam** [read 2026-12-18, Ghidra, unless marked]
+- The draw main+0x916860 (x0 a Player's Ultrahand part, x1 `{float dt, +8 the Link}`) runs once a frame for each
+  Link that has a part; a PlayerPuppet stand-in has none. It first gives every used segment of the global pool at
+  `[[main+0x395f6f8]]` back (+0x1f0 count, +0x1f4 capacity, +0x1f8 the used list of pointers, +0x200 the free list).
+  Two Players running it at once broke the free list (a read of -1 in main+0x19164e0, 2026-11-05) [inferred cause];
+  coop_spawn.c beam_hook runs one at a time.
+- In part states 3 (the hand flies; the end is part +0x298) and 5 (holding; the end is the held actor's grab point:
+  main+0x1b0ede0 on `[[held+0x228]+0x480]`, which is its body's matrix (main+0x1c092b4: +0x98..+0xc0) moved by a local
+  offset) it draws; in any other state it ends its effects and returns. The hand is the Link's model matrix at the part's
+  +0xd0a0 (model) and +0xd0a2 (bone index), less its x axis times a constant (DAT main+0x2d02618); with no bone, the
+  Link's own matrix.
+- **The pool is not the beam.** The draw pushes three segments (main+0x19164e0, 0x18 bytes: two points) along a
+  quadratic curve from the hand through `hand*0.75 + end*0.25 + 1.5*clamp(VX,-1,1)*side` to the end, ray-casts each, and
+  writes the nearest hit to `[[[main+0x395dc78]]+0x128]+0xae8` (+0x8c..+0xb8, flag bits 3 and 4 at +0xc). Who reads
+  the pool's segments: not found.
+- **The beam is three effects**, made by index through main+0x21d4b88(handle pair, -, index) on one actor per game,
+  the link at `[[main+0x3a4f4c0]+0x9dc0]` (the global the slot main+0x395f398 points at; its +0x9da8 links the map
+  markers' effect actor), through its XLink holder comps+0x68 with effect and sound (main+0x6d24a4 mode 2). Names by
+  index: the table at main+0x373a150 (0 UltraHand_Launch ... 9 UltraHand_PlayerConnection, 17
+  UltraHand_PlayerConnectionTop, 18 UltraHand_FollowDust, 19 UltraHand_Failure).
+  - 9, handle at part +0xcf20: the cord, placed by matrix (main+0x28e33e8, 3x4 rows): columns the side axis
+    `normalize(-d.z, 0, d.x)`, the hand-to-end direction d times the length, their cross product; at the hand.
+  - 17, part +0xcf30, state 5 only: at the end (main+0x6d2354, a place).
+  - 18, part +0xcf60, 20 handles of 0x10: one a metre along the curve (floor(length), at most 20), each at the curve's
+    point i/length, z axis the curve's direction there, x `normalize(z.z, 0, -z.x)`; the rest ended.
+- Seven named floats on that actor's users, set every frame of a draw through main+0x21d4ed4 -> main+0x6e3efc (names
+  by main+0x6e3fd4 from `[holder+0x60]`, values at `[[holder+0x70]+0x98]` and `[[holder+0x78]+0x98]`, one per name):
+  the cord's length, its bend VX, VY, VZ (in the cord's frame: the part's smoothed hold offset, +0xa8..+0xb0, rate
+  +0xb4), a near-the-limit rate (from the camera's limits, `[[main+0x395f700]+0x5118]+0x150`), and the cord's
+  transparency and draw rates (part +0x290, +0x294, toward a target the pool manager's +0x270 bit 0 and +0x274 set).
+  The names are Japanese strings in main (0x2cc1d4b, 0x2bfb435, 0x2ca160c, 0x2c675f3, 0x2cb1cc7, 0x2c6f6da, 0x2c57460).
+  So two cords made on that actor share these floats.
+- Carried (coop_standin_beam.c, 2026-12-18, built, not run): the owner reads the hand and end from the pool's first
+  and last points after its draw, in its Link's frame, with the seven floats; the other games make the three effects at
+  the stand-in with handles of their own, by the steps above.
+- **The held object's green glow** [open]: not found. Not the accept main+0x1c0b83c (holder link, SPR +0x20 bit 16, a
+  request flag on comps+0xb0 through main+0x4e6a4c, message 0x20510021). The UltraHandVoxel renderer
+  (main+0xb907b0, shaders ultra_hand_voxel_renderer and _cs, textures VFX_UltraHand_Connection_A_Alb/Nrm) is a lead;
+  what it draws from was not read.
+Source: Ghidra, main+0x916860 and the functions named; re-notes "Zonai devices: what turns one on".
 
 **Abilities** [read, likely]: the ability end call main+0x205719c takes ids 1 UltraHand, 2 OneTouchBond (Fuse), 3
 CeilingClipper (Ascend), 4 ReverseRecorder (Recall), 5 AutoBuilderMaker. What Recall, Fuse and Ascend do to
