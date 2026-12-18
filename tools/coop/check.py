@@ -2543,16 +2543,19 @@ NODES_NEAR = 60.0   # m, horizontal: the copy's clip is driven within this of a 
 
 
 def nodes_far(snaps, key, t):
-    """whether the copy `key` (16 hex) stood beyond NODES_NEAR of every Link its game listed in the second's record around
-    t, or was not in a record of that second at all (past the record's 120 m); None when the record has no such second.
+    """where the copy `key` (the motion line's 16 hex) stood in its game's record of the second around t: 0 within
+    NODES_NEAR of a Link listed there, 1 listed beyond it from every Link, 2 not in that record at all (past the record's
+    120 m); None when the record has no such second. Ids compare as numbers: the record shortens a spawn key to 8 hex
+    ("k4dde7269" for the motion line's 000000004dde7269).
     Beyond it each game's own LOD decides whether its clip runs, and the two decide alike only by chance (history/PLAN.md
     O16): the follow session of 2026-12-18 had eight runs of 16 to 100 units, every one 75 to 200 m from both Links, its
     copy in the reduced body and its owner updated each frame or the other way round"""
     s = snaps.get(int(t)) or snaps.get(int(t) - 1)
     if not s:
         return None
-    ent = next((a for a in s.get('a', []) if a['id'][1:] == key), None)
-    return ent is None or not any(hdist(ent['p'], lk) <= NODES_NEAR for lk in s.get('links', []))
+    k = int(key, 16)
+    ent = next((a for a in s.get('a', []) if re.fullmatch(r'[0-9a-f]+', a['id'][1:]) and int(a['id'][1:], 16) == k), None)
+    return 2 if ent is None else 0 if any(hdist(ent['p'], lk) <= NODES_NEAR for lk in s.get('links', [])) else 1
 
 
 def nodes_off(lines, stood, snaps=None, far_out=None):
@@ -2560,8 +2563,9 @@ def nodes_off(lines, stood, snaps=None, far_out=None):
     half a unit, in NODES_S motion lines running with the copy's game running: [(id, name, seconds, largest error, first at)].
     What a copy's clip arms comes at its nodes' times, whatever its clock says: the Treant_E of build/night-moves/Treant_D
     struck a Link in game B at 201307.33 with its clock its owner's and its nodes 44.5 units behind (history/PLAN.md O16).
-    snaps: that game's records by second ({int t: record}); a line of a copy far from every Link then (nodes_far) is left
-    out and ends its run, and its id is added to far_out when given"""
+    snaps: that game's records by second ({int t: record}); a line of a copy far from every Link then (nodes_far 1 or 2)
+    is left out and ends its run, and when off, its id is added to far_out[1] (listed beyond) or far_out[2] (not in the
+    record) when given"""
     runs, out, t = {}, {}, None
     for l in lines:
         m = CLOCK_LINE.search(l)
@@ -2572,9 +2576,9 @@ def nodes_off(lines, stood, snaps=None, far_out=None):
         if not m or not m.group(2).startswith('Enemy_'):
             continue
         n, w, e = int(m.group(3)), int(m.group(4)), float(m.group(5))
-        far = snaps is not None and t is not None and nodes_far(snaps, m.group(1), t)
+        far = nodes_far(snaps, m.group(1), t) if snaps is not None and t is not None else None
         if far and far_out is not None and n >= 40 and w <= NODES_SHARE * n and e >= NODES_OFF:
-            far_out.add(m.group(1))
+            far_out[far].add(m.group(1))
         if far or n < 40 or w > NODES_SHARE * n or e < NODES_OFF or t is None or any(a - 2 <= t <= b + 2 for a, b in stood):
             runs.pop(m.group(1), None)
             continue
@@ -2588,10 +2592,10 @@ def nodes_off(lines, stood, snaps=None, far_out=None):
 
 def nodes_judged(args, stood, fail, S=None):
     for g, d in enumerate(args[:2]):
-        far = set()
+        far = {1: set(), 2: set()}
         bad = nodes_off(log_lines(d), stood[g], {int(s['t']): s for s in S[g]} if S else None, far)
         print(f"Clip nodes in game {'AB'[g]}: {len(bad)} runs of {NODES_S} seconds or more in which an enemy copy's stood {NODES_OFF:.0f} units or more off its owner's"
-              f" within {NODES_NEAR:.0f} m of a Link ({len(far)} copies off beyond it, not counted)")
+              f" within {NODES_NEAR:.0f} m of a Link (not counted, off beyond it: {len(far[1])} copies listed farther from every Link, {len(far[2])} not in the record)")
         for i, n, k, e, t in bad:
             fail.append(f"{n} {i} (a copy in {'AB'[g]}): its clip nodes stood up to {e:.1f} units off its owner's for {k} s from {t:.0f}, so what its clip arms comes that far off (history/PLAN.md O16)")
 
