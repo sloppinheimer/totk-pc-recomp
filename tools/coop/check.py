@@ -132,7 +132,8 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               Links). For a thrown or fired shot the "aim point" is its launch place, not a target (a Drake's at its
               first sample is that sample's place, a rock's 0.3 m behind it), so early samples are short vectors whose
               angle is the start's lag: those are left to the start test. Nor the angle of a sample after both games'
-              shots struck something, where at frame 90 the two lie SHOT_END_M or less apart (shot_rests)
+              shots struck something, where at frame 90 the two lie SHOT_END_M or less apart (shot_rests: struck is told
+              against the shot's first sample that flies, as a Like Like's flame lies at rest at its root at frame 1)
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -7657,8 +7658,9 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
 def shot_rests(S, C, o, x):
     """whether the owner's thrown shot (its samples S) had struck something by its sample o, the copy's (C) by its x, and the
     two lay SHOT_END_M or less apart at frame 90: each world's own small bounce, whose direction is not judged. Struck: the
-    level speed under SHOT_STRUCK_SHARE of the first sample's, or the level velocity SHOT_TURN_SHARE of that speed or more
-    away from the first sample's (a thrown body's does not change in the air). Both, and the
+    level speed under SHOT_STRUCK_SHARE of its launch's (the first sample that flies), or the level velocity
+    SHOT_TURN_SHARE of that speed or more away from the launch's (a thrown body's changes little in the air: a Like
+    Like's flame, dragged, goes from 4.3 to 3.9 m/s level by frame 30, under a tenth). Both, and the
     end: an owner's that struck and a copy's that flew on, or the two that came to rest apart, stay findings (the report
     checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, history/PLAN.md E27)"""
     def at(L, e, fr):
@@ -7667,13 +7669,23 @@ def shot_rests(S, C, o, x):
              and abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0)) <= SHOT_PAIR_S]
         return min(n, key=lambda y: abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0))) if n else None
 
+    def launched(L, e):
+        # (the shot's first sample before e that flies: its frame-1 sample may be taken before the launch, at rest where
+        # its reserve kept it. build/survey-2026-12-18/Keese: a Fire Like Like's flames (LikeLikeFlame) lie at its root
+        # with no velocity at frame 1 and leave its mouth, 8 m on, at frame 2; a copy's record may have no frame 1 at all)
+        for f in sorted({y['fr'] for y in L if y['fr'] < e['fr']}):
+            y = at(L, e, f)
+            if y and y.get('vel') and math.hypot(y['vel'][0], y['vel'][2]) > SHOT_VEL_MIN:
+                return y
+        return None
+
     def struck(L, e):
-        f = at(L, e, 1)
-        if e['fr'] == 1 or not e.get('vel') or not f or not f.get('vel'):
+        f = launched(L, e)
+        if not e.get('vel') or not f:
             return False
         v0 = math.hypot(f['vel'][0], f['vel'][2])
-        # (or turned: a body's level velocity does not change in the air, so one SHOT_TURN_SHARE of it or more away from
-        # the first sample's has struck something, though it left as fast. build/survey-2026-12-18/Bokoblin_Boss: a Dark
+        # (or turned: a body's level velocity changes little in the air, so one SHOT_TURN_SHARE of it or more away from
+        # its launch's has struck something, though it left as fast. build/survey-2026-12-18/Bokoblin_Boss: a Dark
         # Bokoblin's rock, its owner's struck its Link in game B at frame 59, its copy in A bounced off the ground beyond
         # that Link's stand-in at 16 m/s against its 13 at the start, and the two lay 0.7 to 1.5 m apart at frame 90)
         turn = math.hypot(e['vel'][0] - f['vel'][0], e['vel'][2] - f['vel'][2])
