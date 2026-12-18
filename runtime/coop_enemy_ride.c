@@ -396,8 +396,8 @@ void en_rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
 // another horse, on body 2 at 0.44 1.71 2.20. That body of the copy horse was not where its owner's was: game B put the
 // Middle 3 m up and off, and in turn back near its place, each frame from 15030.42 to 15030.57, the horse's root within
 // 0.05 m all the while (its stutter 39x) [read: B's log and record; why the body went to and fro is not read]. So no
-// horse is stated as a deck, whichever body is touched; the ownership's "A rider goes with its platform" then leaves it
-// alone too.
+// horse is a deck, whichever body is touched: not stated by the game that runs the rider, nor taken where another game
+// states one, for the copy's place or for the ownership's "A rider goes with its platform" (README rule 7).
 // The enemy a rider stands on, by id (0 none): the game that runs it, the support it holds (en_rider_owner); a copy here,
 // its owner's newest state, if it came within 0.5 s. For coop_enemy.c own_pass, "A rider goes with its platform", at
 // phase 0 under the enemy lock, the same thread and lock as the writers of sup_* (en_rider_owner) and st[] (pass 1).
@@ -412,6 +412,8 @@ int en_rider_platform(const En *p, Enid *pid) {
     if (st != EM_COPY || !p->snap_w || en_now() - p->st_new_ns > RIDE_HOLD_NS + 200000000ull) return 0;   // (its owner silent: no support kept)
     const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
     if (!x->sup_on) return 0;
+    const En *pl = en_find(x->sup_id);
+    if (pl && coop_is_horse_name(pl->name)) return 0;   // ("A horse is no deck")
     *pid = x->sup_id;
     return 1;
 }
@@ -476,6 +478,7 @@ int en_rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double t, f
     uint64_t bl[64];
     int n = A ? bodies_cached(c, A, bl, 64) : 0, why = !A ? 1 : x->sup_k >= n ? 2 : 0;
     if (!why && stands_on(&en_tab[pi], e)) why = 5;   // (each on the other: "Two enemies that touch are not each other's deck")
+    if (!why && coop_is_horse_name(en_tab[pi].name)) why = 6;   // ("A horse is no deck")
     float bp[3], br[9], lr[9], w[9], at[3], np[3], nr[9];
     if (!why && !deck_now(bl[x->sup_k], bp, br, np, nr)) why = 3;
     if (!why) {   // (the measure, for the record line: the copy where last frame's put left it, on the deck as last drawn)
@@ -499,7 +502,7 @@ int en_rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double t, f
     if (why) {
         e->cp_actor = 0, e->cp_have = 0;
         if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put by the world: %s", e->name, (unsigned long long)e->id.a,
-                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : why == 5 ? "its platform is stated on it" : "its platform's body is over 20 m from its place");
+                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : why == 5 ? "its platform is stated on it" : why == 6 ? "its platform is a horse" : "its platform's body is over 20 m from its place");
         return 0;
     }
     memcpy(pos, at, 12), coop_quat_of_rot(w, quat);

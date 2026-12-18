@@ -6367,7 +6367,8 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
 // its rider's copy is seated on it and goes where it goes: GameRomHorseBone_AllDay 4f14948d (the survey of 2026-12-18,
 // Bokoblin_D), made in game A at 14987.35, stood in its own Wait until its brain was switched off at 14987.89 as its
 // owner walked 1.4 m, then both went there in one frame (the rider 3524ff392aea3115's stutter 2.86x) [read: A's log and
-// record]. Its own walk is slight beside that: it drifted 0.5 m in its Wait in those 30 frames.
+// record]. Its own walk is slight beside that: it drifted 0.5 m in its Wait in those 30 frames. Not the horse this
+// game's Link sits on: it is this game's once its claim is through (coop_mount_claim), and is not moved under him meanwhile.
 static _Atomic uint32_t n_warm_put;
 static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     int32_t ast = 0;
@@ -6386,7 +6387,7 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t pb = 0;
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
-    if (!coop_is_horse_name(nm) && !coop_enemy_rel_parent(actor, &pa, &pb)) return;
+    if (coop_is_horse_name(nm) ? coop_mount_link_on() == actor : !coop_enemy_rel_parent(actor, &pa, &pb)) return;
     float was[3] = {0, 0, 0};
     coop_rd(actor + COOP_ACTOR_POS, was, 12);
     put(c, actor, pos, quat);
