@@ -2327,17 +2327,23 @@ static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     if (!(want & 0x80) || strncmp(name, "Enemy_Zonau_Golem", 17)) return;
     uint64_t d = slot0_device(actor);
     uint32_t fr = coop_sess_frame_no();
-    if (want != m->devon_want) m->devon_want = want, m->devon_tries = 0;
-    // (tries spent long ago start again: the tries are kept while this game runs the enemy and its pre-calc does not come
-    // here, so a game that becomes the copy again under the same stated state went on from them. The tour of 2026-12-18:
-    // game A's copy of the Dark captain resumed at its sixth try, its last, after its own turn as the owner)
-    if (m->devon_tries >= 6 && fr - m->devon_frame >= 600) m->devon_tries = 0;
-    if (d && coop_ctn_dev_on(d) == (want & 1) && m->devon_tries && m->devon_tries <= 6) {   // (it took: said once)
+    // (the tries are for one stated state, one ownership and one device: a new state, a change of owner or epoch (this
+    // game ran it in between, and its own AI switched the device), or another device on the weapon starts them again.
+    // The tries were kept while this game ran the enemy, so a game that became the copy again under the same stated
+    // state went on from them: the tour of 2026-12-18, game A's copy of the Dark captain resumed at its sixth try, its
+    // last, after its own turn as the owner; and a device switched while it was the owner was left unmatched for up to
+    // 600 frames: Codex's review of 1733575c)
+    int16_t ei = atomic_load(&m->en);
+    uint32_t okey = ei >= 0 && ei < EN_N && en_tab[ei].used ? (uint32_t)en_tab[ei].owner ^ (uint32_t)(en_tab[ei].owner >> 32) ^ en_tab[ei].epoch * 2654435761u : 0;
+    if (want != m->devon_want || okey != m->devon_okey || d != m->devon_dev) m->devon_want = want, m->devon_okey = okey, m->devon_dev = d, m->devon_tries = 0;
+    if (m->devon_tries >= 6 && fr - m->devon_frame >= 600) m->devon_tries = 0;   // (6 spent: none for 600 frames, then again)
+    if (d && coop_ctn_dev_on(d) == (want & 1)) {   // (as its owner's: the tries spent are done with, so a later difference starts afresh)
         static _Atomic int said_ok;
-        if (atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
-        m->devon_tries = 7;
+        if (m->devon_tries && atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
+        m->devon_tries = 0;
+        return;
     }
-    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15 || m->devon_tries >= 6) return;
+    if (!d || fr - m->devon_frame < 15 || m->devon_tries >= 6) return;
     m->devon_frame = fr, m->devon_tries++;
     char why[200] = "";
     coop_ctn_dev_switch_from(c, actor, d, want & 1, why, sizeof why);   // (as the captain's own node sends it: research R66)
@@ -8624,7 +8630,7 @@ void en_copy_cell_fresh(EnCell *m) {
     // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
     m->show_ntc = m->ntc_done = 0;
     atomic_store(&m->pa_node, 0), atomic_store(&m->pa_frame, 0), atomic_store(&m->ai_frame, 0);   // ("A vanish left entered": of the earlier actor)
-    m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
+    m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->devon_want = m->devon_tries = 0, m->devon_okey = 0, m->devon_dev = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
     m->show_bhave = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
     m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
     m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
