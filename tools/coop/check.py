@@ -5685,6 +5685,7 @@ USE_TAKE_S = 2.0     # a wake this near a hand-over of the enemy it names pairs 
 USE_TAKE_PAIR_S = 1.5
 USE_LINK_S = 0.3     # a stand-in's thing wakes within this of its shot (0.04 to 0.07 s seen)
 USE_SHOWN_S = 1.5    # a stand-in's shot of a pooled thing shows it within this (0.2 to 0.4 s seen)
+USE_LK_S = 0.1      # a Link's shot is placed by its Link line this near it in time (one a frame), else by the sample nearest
 
 
 SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
@@ -6032,19 +6033,52 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     - one after both games' last sample (the run ended; each game's own last "s" line) is not judged, said apart: Lizalfos's A wake at 153153.63, both
       games' last sample at 153153.0.
     A Link's shot (its Shooter "L" and the player's number) has no place in its line, 0 0 0: it is where that player's Link is in
-    the game's own sample nearest it. So it is judged as any: its other game's stand-in's is to pair with it, and a wake near
+    the game's own Link line nearest it (one a frame; within USE_LK_S), else in its sample nearest it (once a second: both
+    Links stepped 11 to 12 m in one frame in that, 0.2 s before their waves, build/survey-2026-12-18 Lynel). So it is judged as any: its other game's stand-in's is to pair with it, and a wake near
     it is its use, one wake a shot. And a stand-in's shot of a pooled thing is to show it there: a wake, a make or a going to
     sleep of its name within USE_PAIR_M and USE_SHOWN_S (build/pose1130 Lynel, pose58b: each has a "sl" line 0.2 to 0.4 s on; the
     first has no wake, its pool actor awake since its make), else it is a finding by itself. Until 2026-11-30 the place 0 0 0 was
-    taken: four stand-ins' wakes read "in one game only", and no Link's shot was ever judged."""
+    taken: four stand-ins' wakes read "in one game only", and no Link's shot was ever judged.
+    A wake is its shot's (the filter above) by the time between them less either game's stands between them, by the Link
+    lines' "ps" (run_dt; none in a record without Link lines): a world that stands wakes nothing until it runs again, and a
+    copy whose owner's game stands has no state to go on (build/survey-2026-12-18 Giant and Golem_Fort)."""
     seen_at, unshown = [], []   # (each game's wakes, makes and sleeps of pooled names; stand-ins' shots with none)
     W, absorbed, last_s = [], [], []   # (absorbed: each game's wakes the shot filter took as their shot's; last_s: its last sample)
+    sp_g = []   # (when either game's world stood, by its Link lines' "ps", one a frame; none for a record without them)
     for d in args[:2]:
-        w, live, ls, at, seen = [], {}, None, [], []
         path = logf(d, 'check.jsonl')
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
                 for line in f:
+                    m = re.match(r'\{"k":"lk","t":([\d.]+),"fr":\d+,"ps":1', line)
+                    if m:
+                        t = float(m.group(1))
+                        if sp_g and sp_g[-1][2] is d and t - sp_g[-1][1] <= 0.1:
+                            sp_g[-1][1] = t
+                        else:
+                            sp_g.append([t, t, d])
+    sp, sp_g = sorted((a - 0.05, b + 0.05) for a, b, _ in sp_g), []
+    for a, b in sp:   # (overlapping stands of the two games, as one)
+        if sp_g and a <= sp_g[-1][1]:
+            sp_g[-1] = (sp_g[-1][0], max(sp_g[-1][1], b))
+        else:
+            sp_g.append((a, b))
+
+    def run_dt(t0, t1):   # (t1 - t0 less the stands between them; as is when t1 comes first)
+        return t1 - t0 - sum(max(0.0, min(b, t1) - max(a, t0)) for a, b in sp_g) if t1 > t0 else t1 - t0
+    for d in args[:2]:
+        w, live, ls, at, seen, lk = [], {}, None, [], [], []
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if line.startswith('{"k":"lk"'):   # (each frame's Links by player: a Link's shot is placed by these first)
+                        try:
+                            q = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        lk.append((q['t'], {int(str(a[0])[1:]): a[1:4] for a in q.get('lk', ()) if len(a) >= 4 and str(a[0])[1:].isdigit()}))
+                        continue
                     if line.startswith('{"k":"s"'):
                         mt = re.match(r'\{"k":"s","v":\d+,"t":([\d.]+)', line)
                         if mt:
@@ -6070,9 +6104,21 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
                                  'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
                         w.append(r)
         w.sort(key=lambda r: r['t'])
+        lk.sort(key=lambda x: x[0])
+        lk_t = [x[0] for x in lk]
+        import bisect
         for r in w:   # (a Link's shot: where that Link is)
             m = re.match(r'shooter:L(\d+)$', r.get('by', '')) if r.get('shot') else None
             if not m or (r.get('p') and any(r['p'])):
+                continue
+            # (by the Link line nearest it, one a frame, when one within USE_LK_S has that Link: the once-a-second sample
+            # left a Link 11 m from where it shot, build/survey-2026-12-18 Lynel: both Links stepped 11 to 12 m in one
+            # frame at 3020.21 and 3020.26 (a put of the tour's, likely; not read), A's stand-in L2 shot at 3020.47
+            # was placed at its 3020.01 sample, and its wave, woken 2 m from it, read "not seen there")
+            j = bisect.bisect_left(lk_t, r['t'])
+            x = min((lk[i] for i in (j - 1, j) if 0 <= i < len(lk) and int(m.group(1)) in lk[i][1]), key=lambda x: abs(x[0] - r['t']), default=None)
+            if x is not None and abs(x[0] - r['t']) <= USE_LK_S:
+                r['p'], r['link'] = x[1][int(m.group(1))], 1
                 continue
             s = min(at, key=lambda s: abs(s[0] - r['t']), default=None)
             k = None if s is None or abs(s[0] - r['t']) > 2.0 else 0 if int(m.group(1)) == s[1] else 1
@@ -6115,10 +6161,25 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
             if i not in ab_of and id(s) not in took:
                 ab_of[i] = s
                 took.add(id(s))
+        # (a wake left out of that window only by a stand between: its shot's by the time less either game's stands
+        # between them (run_dt), noted as "late" and excused only when it pairs with nothing in the other game: a world
+        # that stands wakes nothing until it runs again. build/survey-2026-12-18 Giant: A's copy replayed its Hinox's
+        # EnemyShockWave shoot at 3231.23, A's world stood from 3231.28 to 3233.65, and the wave woke at 3233.65, read
+        # "woken in game A only". Taken as its shot's at once, it unpaired Golem_Fort's arrows at 3650.62 in A and 3651.81
+        # in B, paired across B's stand: B's went as its shot's, A's, 12 m from its own, stayed alone. Only shots no wake
+        # took above)
         keep = []
         for i, r in enumerate(dd):
             if i in ab_of:
                 r['ab'] = ab_of[i]
+            elif not r.get('shot'):
+                late = min((sh for t, sp, sh in shots.get(r['n'], ()) if id(sh) not in took and
+                            (-0.1 <= run_dt(t, r['t']) <= USE_LINK_S if sh.get('link') else -0.3 <= run_dt(t, r['t']) <= 1.0) and
+                            ((sp is None and not sh.get('link')) or r.get('p') is None or sp is not None and dist(r['p'], sp) <= USE_PAIR_M)),
+                           key=lambda sh: abs(sh['t'] - r['t']), default=None)
+                if late is not None:
+                    r['late'] = late
+                    took.add(id(late))
             keep.append(i not in ab_of)
         links = {r['n'] for r in dd if r.get('link')}
         for r, k in zip(dd, keep):   # (a wake of what a Link shoots, at a Link and no shot's: one is a finding)
@@ -6174,7 +6235,7 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     for d in args[:2]:
         takeovers_of(log_lines(d), takes)
     run_end = max(last_s) if None not in last_s else None
-    n_end, n_throw = 0, 0
+    n_end, n_throw, n_late, late_used = 0, 0, 0, set()
 
     def at_take(r):   # (a wake near a hand-over of its shooter: its "rel:" or "shooter:" enemy only, docstring)
         b = r.get('by', '')
@@ -6274,6 +6335,12 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
             n_end += 1
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: after both games' last sample ({run_end:.2f}), not judged")
             continue
+        if r.get('late') is not None and id(r['late']) not in late_used:   # (its own game's shot's, woken after a stand: above; one a shot)
+            late_used.add(id(r['late']))
+            n_late += 1
+            said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's shot at {r['late']['t']:.2f}, "
+                        f"{r['t'] - r['late']['t'] - run_dt(r['late']['t'], r['t']):.2f} s of a stand between: that shot's use")
+            continue
         th = [near_th[id(r)]] if id(r) in near_th else []
         if id(r) in claim:
             j, y = claim[id(r)]
@@ -6310,7 +6377,8 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}" + (f"; of those unpaired, {nt}" if nt else '') +
           (f"; {n_st} of the pairs over a game's stand, more than {USE_PAIR_S:.0f} s apart" if n_st else '') +
           (f"; {n_throw} unpaired wakes taken as their own game's paired throw's, within {USE_THROW_S} s of it ({USE_THROW_ARM_S} s for a Talus's arm)" if n_throw else '') +
-          (f"; {n_end} not judged: after both games' last sample" if n_end else ''))
+          (f"; {n_end} not judged: after both games' last sample" if n_end else '') +
+          (f"; {n_late} unpaired wakes taken as their own game's shot's, within 1 s of it but for a stand between" if n_late else ''))
     for l in said[:12]:
         print(l)
     for g, k, o, m in pairs:   # (a pair is judged, once, its maker named by either side)

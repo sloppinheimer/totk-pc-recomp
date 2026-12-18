@@ -24,12 +24,15 @@ def wake(w):   # (a wake: its time, or (time, its line's "by", its place))
     return {'k': 'wk', 't': t, 'n': N, 'p': p, 'id': '1', 'by': by, 'byn': 'Enemy_X'}
 
 
-def game(d, wakes=(), throws=(), makes=(), me=1, sleeps=(), links=None):
+def game(d, wakes=(), throws=(), makes=(), me=1, sleeps=(), links=None, lk=()):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'check.jsonl'), 'w', encoding='utf-8') as f:
         line = lambda r: f.write(json.dumps(r, separators=(',', ':')) + '\n')
         for t in range(0, 41):
             line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': me, 'world': t, 'links': links or [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
+        for t0, t1, at, ps in lk:   # (Link lines, one a frame from t0 to t1: each player's place, and whether the world stood)
+            for i in range(int(round((t1 - t0) * 60)) + 1):
+                line({'k': 'lk', 't': t0 + i / 60, 'fr': i, 'ps': ps, 'lk': [[f'L{n}'] + list(p) + [0, 0, 0, 1, 0] for n, p in at.items()]})
         for w in wakes:
             line(wake(w))
         for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known[, its place]))
@@ -125,6 +128,19 @@ CASES = [
     ("two wakes, each 1.4 s after its shot", LA(1010.0, 1014.0), LB(1010.03, 1014.03, shown=[(1010.25, L1), (1014.25, L1)], wakes=[(1011.43, L1), (1015.43, L1)]), 'B', 0),
     ("two wakes, each 0.6 s after its shot", LA(1010.0, 1014.0), LB(1010.03, 1014.03, shown=[(1010.25, L1), (1014.25, L1)], wakes=[(1010.63, L1), (1014.63, L1)]), 'B', 0),
     ("two wakes, each 12 m from the Link that shot", LA(1010.0, 1014.0), LB(1010.03, 1014.03, shown=[(1010.25, L1), (1014.25, L1)], wakes=[(1010.06, OFF), (1014.06, OFF)]), 'B', 0),
+    # (a Link's shot is placed by its Link line, one a frame, not by the once-a-second sample: build/survey-2026-12-18
+    # Lynel, a stand-in in a jump attack 14 m from its sample, its wave woken beside it read "not seen there")
+    ("a stand-in's shot 12 m from its sample, its Link line beside its wave", LA(1010.0, lk=[(1009.9, 1010.1, {1: OFF, 2: L2}, 0)]),
+     LB(1010.03, shown=[(1010.25, OFF)], wakes=[(1010.06, OFF)], lk=[(1009.9, 1010.2, {1: OFF, 2: L2}, 0)]), '', 0),
+    ("a stand-in's shot by its Link line, its wave 12 m off", LA(1010.0, lk=[(1009.9, 1010.1, {1: L1, 2: L2}, 0)]),
+     LB(1010.03, shown=[(1010.25, OFF)], wakes=[(1010.06, OFF)], lk=[(1009.9, 1010.2, {1: L1, 2: L2}, 0)]), 'B', 0),
+    # (a shot's wake after its game's stand: the stand is left out of the time between them. build/survey-2026-12-18
+    # Giant: A's copy's EnemyShockWave shoot at 3231.23, its world stood to 3233.65, the wave woke then)
+    ("a wake 2.4 s after its shot, its game stood 2.3 s between", T(wakes=[1012.4], throws=[1010.0], lk=[(1010.05, 1012.35, {1: L1}, 1)]), T(wakes=[1010.03], throws=[1010.0]), '', 0),
+    ("a wake 2.4 s after its shot, its game stood 0.5 s between", T(wakes=[1012.4], throws=[1010.0], lk=[(1010.05, 1010.55, {1: L1}, 1)]), T(wakes=[1010.03], throws=[1010.0]), 'A', 0),
+    ("two wakes after its shot's stand: one is its use", T(wakes=[1012.4, 1012.5], throws=[1010.0], lk=[(1010.05, 1012.35, {1: L1}, 1)]), T(wakes=[1010.03], throws=[1010.0]), 'A', 0),
+    ("a wake 1.45 s after its shot, the other game stood 1.26 s between (Golem_Fort)", T(wakes=[1011.45], throws=[1010.0]),
+     T(wakes=[1012.7], throws=[1010.0], lk=[(1010.2, 1012.55, {2: L2}, 1)]), '', 0),
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),
     ('map-placed count mismatch: five at once in A, one in B', T(makes=[(1001.0 + i / 10, None) for i in range(5)]), T(makes=[(1030.0, None)]), 'A', 1),
 ]
