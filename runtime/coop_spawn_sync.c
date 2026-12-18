@@ -155,11 +155,13 @@ static void keyed_unreserve(int slot) { if (slot) atomic_store(&keyed[slot - 1].
 // 0. slot: an entry kept for a (keyed_reserve, 0 none), used or let go of here. One thread at a time (keyed_lk), so an
 // actor has one entry, and one given here is not given again before this has answered.
 static _Atomic int keyed_lk;
+static void keyed_lock(void) { while (atomic_exchange_explicit(&keyed_lk, 1, memory_order_acquire)) {} }
+static void keyed_unlock(void) { atomic_store_explicit(&keyed_lk, 0, memory_order_release); }
 static int keyed_give(uint64_t a, uint32_t key, uint64_t was, int slot) {
     if (!a) return 0;
     uint32_t nh = coop_world_name_hash(a), id = actor_id(a);
     int f = -1;
-    while (atomic_exchange_explicit(&keyed_lk, 1, memory_order_acquire)) {}
+    keyed_lock();
     for (int i = 0; i < KEYED_N && f < 0; i++) {   // (its own entry, taken back: entry_drop on the other thread leaves it meanwhile)
         uint64_t x = a;
         if (atomic_load(&keyed[i].actor) == a && atomic_compare_exchange_strong(&keyed[i].actor, &x, 0ull)) f = i;
@@ -176,7 +178,7 @@ static int keyed_give(uint64_t a, uint32_t key, uint64_t was, int slot) {
         atomic_store(&keyed[f].actor, a);
         if (was && was != a) keyed_drop(was);
     }
-    atomic_store_explicit(&keyed_lk, 0, memory_order_release);
+    keyed_unlock();
     if (f < 0) {
         static _Atomic uint32_t n_full;
         uint32_t n = atomic_fetch_add(&n_full, 1) + 1;
@@ -192,7 +194,7 @@ static void keyed_prune(void) {
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
         if (!a) continue;
-        uint32_t kept = atomic_load_explicit(&keyed[i].id, memory_order_relaxed);
+        uint32_t kept = atomic_load_explicit(&keyed[i].id, memory_order_relaxed), key = atomic_load_explicit(&keyed[i].key, memory_order_relaxed);
         if (coop_actor_live(a) && keyed[i].nh == coop_world_name_hash(a)) {
             if (!kept) atomic_store_explicit(&keyed[i].id, actor_id(a), memory_order_relaxed);   // (taken now that it reads)
             if (!id_other(kept, a)) continue;
@@ -203,7 +205,9 @@ static void keyed_prune(void) {
                        coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, actor_id(a), atomic_load(&keyed[i].key), kept, n);
             }
         }
-        entry_drop(&keyed[i].actor, &keyed[i].used, a);   // (not one put there since)
+        keyed_lock();   // (not one put there since, another actor made at that address keyed by the other thread too)
+        if (atomic_load_explicit(&keyed[i].id, memory_order_relaxed) == kept && atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == key) entry_drop(&keyed[i].actor, &keyed[i].used, a);
+        keyed_unlock();
     }
 }
 
@@ -1235,23 +1239,28 @@ static void rev_note(uint32_t key, uint32_t rev, int from, uint64_t inc) {   // 
     }
     rev_in[from][f].key = key, rev_in[from][f].rev = rev, rev_in[from][f].inc = inc, rev_in[from][f].at = ++n;
 }
-// The run whose word was last taken in each seat, and the one before it. An incarnation is drawn anew at each join, so one
+// The run whose word was last taken in each seat, and the last RUN_OLD_N before it, in this session of this game's. An incarnation is drawn anew at each join, so one
 // that another took over from does not come back to a seat. But a late packet of it has the CTR channel name it again for
 // a while (coop_ctr.c receive takes any other incarnation for a new one), and its late SPAWN and GONE would undo the new run's:
 // refused for RUN_OLD_NS. Not for good: should the late one have been the first heard here, the true one is the one before.
+// (One whose words were never taken here is not known for an old one.)
 #define RUN_OLD_NS 60000000000ull
-static struct { uint64_t inc, old, old_ns; } seat_run[COOP_MAX_PLAYERS + 1];
+#define RUN_OLD_N 4
+static struct { uint64_t inc, old[RUN_OLD_N], old_ns[RUN_OLD_N]; uint32_t sess, n; } seat_run[COOP_MAX_PLAYERS + 1];
 // Whether a word is one to take by its sender's run: the run in that seat now, as the CTR channel knows it. With none known
 // (its sender's LEAVE read before its last GONE), a GONE of the last run heard there still counts: refused, no one would
 // send it again. A player who joined again speaks under its new run of what it sent under the one before.
 static int run_ok(const SpawnPacket *sp, int from) {
-    uint64_t now = coop_ctr_incarnation(from);
-    if (!sp->inc || (sp->inc == seat_run[from].old && plat_now_ns() - seat_run[from].old_ns < RUN_OLD_NS)) return 0;
+    uint64_t now = coop_ctr_incarnation(from), t = plat_now_ns();
+    if (seat_run[from].sess != coop_net_session()) memset(&seat_run[from], 0, sizeof seat_run[from]), seat_run[from].sess = coop_net_session();
+    if (!sp->inc) return 0;
+    for (int i = 0; i < RUN_OLD_N; i++) if (sp->inc == seat_run[from].old[i] && t - seat_run[from].old_ns[i] < RUN_OLD_NS) return 0;
     return now ? now == sp->inc : sp->kind == SPAWN_GONE && sp->inc == seat_run[from].inc;
 }
-static void run_note(uint64_t inc, int from) {   // (of a word taken)
+static void run_note(uint64_t inc, int from) {   // (of a word taken: run_ok said it may be)
     if (seat_run[from].inc == inc) return;
-    seat_run[from].old = seat_run[from].inc, seat_run[from].old_ns = plat_now_ns(), seat_run[from].inc = inc;
+    uint32_t i = seat_run[from].n++ % RUN_OLD_N;
+    seat_run[from].old[i] = seat_run[from].inc, seat_run[from].old_ns[i] = plat_now_ns(), seat_run[from].inc = inc;
 }
 static void sp_taken(const SpawnPacket *sp, int from) {
     for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)   // (a SPAWN after a GONE of a copy being made: the newer word)

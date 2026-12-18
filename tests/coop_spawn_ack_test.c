@@ -128,6 +128,14 @@ int main(void) {
     take(word(51, 18, SPAWN_KIND, 2950)), t_run = 0xb3;
     want(held(51) == 2950 && take(word(51, 19, SPAWN_GONE, 0)) && held(51) == -1, "its player joined again, then a GONE of what it sent before: taken");
     t_run = 0xb4;
+    take(word(1, 1, SPAWN_KIND, 2950));
+    t_run = 0xb1, n_out = 0, spawn_take(NULL, &old_gone, 2);
+    want(n_out == 0 && held(1) == 2950, "three runs on: the first one's late GONE still refused");
+    t_run = 0xb2;
+    want(!take(word(52, 5, SPAWN_KIND, 2950)), "a run another took over from: refused");
+    t_sess++;
+    want(take(word(52, 5, SPAWN_KIND, 2950)), "... in another session of this game's, the one in that seat: taken");
+    take(word(52, 6, SPAWN_GONE, 0)), t_run = 0xb5, take(word(1, 1, SPAWN_KIND, 2950));
     want(take(word(1, 2, SPAWN_KIND, 2960)) && held(1) == 2960 && take(word(1, 1, SPAWN_GONE, 0)) && held(1) == 2960, "... and the new run's own words still go by their count");
     want(take(word(1, 3, SPAWN_KIND, 2950)) && held(1) == 2950, "... (put back)");
     far_off = 0, can_make = 0, now_ns += 1000000000ull, asleep_tick(NULL, now_ns);
