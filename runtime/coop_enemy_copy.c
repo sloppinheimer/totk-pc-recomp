@@ -4608,7 +4608,7 @@ static int warm_fallback(EnCell *m) {
     return 1;
 }
 int en_copy_hook(Cpu *c, uint64_t off) {
-    if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
+    if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return off == 0x1bf9af8 ? en_shot_early_hook(c, off) : 0;   // (coop_enemy_shot.c: a prepare kept for a later copy)
     if (tl_ev_actor && en_event_refuse(c, off)) return 1;   // (a drop or placementSetDead asked by a copy's story event: "A copy in a story event")
     if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
     if (off == FN_LIFT_REQ) {
@@ -4760,6 +4760,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             }
             if (m0 && en_shot_hook(c, off, m0)) return 1;
             if (m0 && en_shot_copy_hook(c, off, m0)) return 1;
+            if (m0 && en_shot_early_hook(c, off)) return 1;   // (an enemy no game runs yet: its prepare kept)
             if (!m0 && a0 > 0x10000) { if (en_shot_dragon_hook(c, off, a0)) return 1; }   // (a sky dragon's: coop_enemy_shot.c)
         }
         return 0;

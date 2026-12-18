@@ -18,6 +18,7 @@ void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor);
 void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m);
 // (of a copy here: its own call refused, coop_enemy_shot.c)
 int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m);
+int en_shot_early_hook(Cpu *c, uint64_t off);   // a prepare of an enemy no game runs yet: made, and kept for its copies
 void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip);
 void en_eu_force(Cpu *c);
 // (an enemy's arrow fruit is its enemy's in each game: coop_enemy_shot.c)

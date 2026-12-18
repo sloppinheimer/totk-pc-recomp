@@ -290,6 +290,12 @@ Before each calc, `en_copy_precalc`:
   0x1bfd6f4 to 0x1bfd764]. So those two writes are made directly, as the request makes them: the slot's int32 +0x24
   (the cursor) set to the copy's old count, and its byte +0x34 set to the owner's. The request writes nothing else.
   Counted as direct grows, each logged with the count and cursor before and after.
+- **A copy's held projectiles in step** (`coop_enemy_shot.c`, hs_owner_scan, hs_precalc, restate_due): the owner states
+  which records of its enemy's own Shooter are held (ENM_SHS, fn HS_FN) on a change and every second, and states the
+  prepare of each record held over a second again (ENM_PROJ kind 3), which each game keeps from the moment its actor
+  made it, claimed or not. A copy makes that prepare where its record is not held, and puts to sleep a held record its
+  owner does not hold, half a second after its owner's shots and sleeps before the statement are made. Not for arrows,
+  held things' Shooters, or projectiles' own. Counted ("shots: held states"). Not run.
 - **AI memory.** `mem_write` gives the copy's blackboard the owner's `IsMagicWeather` and `IsShootMagicObj`, so a
   game that takes the enemy over finds them.
 - **Prompts.** `attn_copy` gives the copy the owner's attention reasons (Sneakstrike, lock-on, auto-aim), through the
