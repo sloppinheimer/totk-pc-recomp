@@ -898,6 +898,11 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
   bodies (main+0x1bdf214(rag, 0)), pauses and interrupts the look-at ([comps+0x318]) and sets bits 15 and 16 of
   [[comps+0x288]+0x20]+0x88 (their readers are not read). Die is not stopped: it plays on under the ragdoll.
   **read**; the last **measured** 2026-11-30 (a Hinox, frame 146 to 200 in both games)
+- A Bokoblin's death reaction and its Vo_Die: struck down, its ragdoll goes 0 -> 3 and Vo_Die is made (by the XLink
+  naming, the emit's caller main+0x2890c0) as its death begins, about 2 s before the actor goes. Drowned, it goes
+  0 -> 3 only in its last frame: Death_Disappear, then Vo_Die 8 ms after, the actor gone that frame. **seen** in two
+  co-op records of 2026-12-17 and 2026-12-18 (the emits, the owner's "rag:" lines); that the drowned one's Vo_Die hangs
+  on the RagdollReaction slot is **inferred** from the ragdoll change and the naming caller, its XLink action not read
 - main+0x1bdc9a0(rag, s) only writes s to rag+0x20, the state; it was named the end before, and it ends nothing of the
   bodies or the follow. Its callers: the Recover module's update main+0x187b88c (state 0 once its get-up clip is
   done, research enemy/gaps R2 1.13), main+0x256276c, main+0x2562904, and one at main+0x21f1eb4 outside a known

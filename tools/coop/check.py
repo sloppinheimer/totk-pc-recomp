@@ -5482,13 +5482,25 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
                 return False
             used_pf.add(j)
             return True
+        # (a group is judged at its first start held past a flash, a flash before it being stepped over by the stand-in:
+        # the tester's follow play of 2026-12-18, player 2's LockOnMove 225 held 0.02 s at 69272.40 and started again at
+        # 69273.00, its stand-in's at 69273.01, judged at the flash and so 0.61 s late. And a stand-in group already taken
+        # still shows a later group of its Link's by one of its own starts within reach that paired none (pv): the stand-in's
+        # 451 at 69821.82, 69822.27 and 69822.69 was one group, merged 0.45 and 0.42 apart, and paired the Link's 69821.80
+        # alone, its Link's 69822.68 counted as not shown)
+        pv = set()   # (the stand-in starts each pairing was made by)
         for fl in (False, True):
             for gr in sorted((x for x in g_mine if is_flash(x) == fl), key=lambda x: x[0]['t']):
-                t0 = gr[0]['t']
+                t0 = gr[0]['t'] if fl else next(r['t'] for r in gr if not (r['_held'] < PL_FLASH_S or r.get('_dip')))
                 y = next((y for y in g_theirs.get(gr[0]['clip'], []) if id(y) not in usedg and any(abs(v['t'] - t0) <= PL_CLIP_S for v in y)), None)
+                v2 = None if y is not None else next((v for y2 in g_theirs.get(gr[0]['clip'], []) if id(y2) in usedg for v in y2
+                                                      if id(v) not in pv and abs(v['t'] - t0) <= PL_CLIP_S), None)
                 if y is not None:
                     usedg.add(id(y))
                     usedc.update(jx[id(v)] for v in y)
+                    pv.add(id(min(y, key=lambda v: abs(v['t'] - t0))))
+                elif v2 is not None:
+                    pv.add(id(v2))
                 elif fl:
                     flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
                 elif gr[0].get('w', 1) < PL_FAINT_W and take_faint(gr[0]):
