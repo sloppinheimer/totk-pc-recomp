@@ -2763,8 +2763,9 @@ static const BkKey bk_keys[] = {
     // [read: research enemy/gaps/R59-data use.tsv], is one of the SLink users' property names, beside
     // IsConfusePresentation and IsFanLaserOn [seen: the bslnk's name pool]. In the enemy tour of 2026-12-18 the owner
     // made Vo_Damage_Chemical_Down from the property pass (main+0x3921f8) at an electric shock and the copy, holding the
-    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; that this
-    // key's trigger stands on IsChemicalDown is [inferred: the names; the user's property table not parsed]. Its damage
+    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; and that
+    // Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own AI ran [seen]. That this
+    // key's trigger stands on IsChemicalDown is [inferred: the names and that; the user's property table not parsed]. Its damage
     // step reads it too (main+0x1cc07f8, R59 hit_owner.tsv), so a blow on a copy in its chemical down is now weighed in
     // the striker's game as its owner's would be.)
     {"Enemy_Zombie", "IsChemicalDown", BBT_BOOL},

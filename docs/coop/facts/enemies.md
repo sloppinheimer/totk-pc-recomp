@@ -1377,7 +1377,8 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
 - The Gibdo's `IsChemicalDown` (actor blackboard, set only by its chemical-reaction modules: research enemy/gaps/R59) is
   an SLink user property name, beside IsConfusePresentation. **read** (the bslnk's name pool). An owner's
   Vo_Damage_Chemical_Down came from the users' property pass (main+0x3921f8) at an electric shock and its copy, in the
-  same command, made none. **measured** (the same tour, Zombie_Boss 6621.97, Zombie 6281.18). That this key's property
+  same command, made none; that Zombie copy, taken over at 6286.136 in its dizzy down, made it 19 ms later, once its own
+  AI ran. **measured** (the same tour, Zombie_Boss 6621.97, Zombie 6281.18 and 6286.155). That this key's property
   trigger stands on IsChemicalDown is **inferred** (the user's property table not parsed). Both are stated to copies
   since (coop_enemy_copy.c ak_keys, bk_keys).
 
