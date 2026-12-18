@@ -1990,11 +1990,11 @@ static void pa_leave(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   //
     uint64_t vt = coop_rd_ptr(node), at = coop_attention_comp(actor);
     uint32_t w = 0;
     if (vt != MOD_MAIN_BASE + PA_VT || coop_node_actor(node) != actor) return;
-    int entered = (int32_t)(af - pf) <= 1 && at && coop_rd(at + 0x20, &w, 4) && (w & 1);
+    int entered = af && pf && af - pf <= 1u && at && coop_rd(at + 0x20, &w, 4) && (w & 1);   // (its last tick in the AI's last run or the one before: a tick with no run of its own is not taken)
     if (!entered) {
         if (atomic_fetch_add(&said, 1) < 60)
-            rt_log("coop: en: vanish: the copy %s %llx: its AI's vanish node was left already (its last tick %d frames before its AI's last run, lock-on word %x)",
-                   name, (unsigned long long)actor, (int)(int32_t)(af - pf), w);
+            rt_log("coop: en: vanish: the copy %s %llx: its AI's vanish node is not taken as entered (its last tick at frame %u, its AI's last run at %u, lock-on word %x)",
+                   name, (unsigned long long)actor, pf, af, w);
         return;
     }
     uint64_t gmc = coop_rd_ptr(coop_actor_comps(actor) + 0x280);
