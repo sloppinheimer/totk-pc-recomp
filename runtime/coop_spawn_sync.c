@@ -297,7 +297,7 @@ static void made_link_say(int k, const char *when) {
            !ra ? "0" : ra == a ? "the copy" : "another actor", ard ? "" : "(unread)", st, ag,
            made[k].gone ? " (its GONE came while it was made)" : "");
 }
-static struct { _Atomic uint32_t key, used; uint64_t actor; uint32_t id; uint8_t dead; } spawned_mine[64];   // (id: actor_id then)
+static struct { _Atomic uint32_t key, used; uint64_t actor; uint32_t id; uint8_t dead; float pos[3]; } spawned_mine[64];   // (id: actor_id then; pos: the place its SPAWN gave, sent_again)
 // Whether this game made the enemy of that key at run time and sent it (spawned_mine): coop_animal.c, an area-made
 // animal another game made is not its sequence's here; coop_enemy.c, the maker claims it, not this game. A read of keys only: a torn read at worst answers a frame late.
 int coop_spawn_made_here(uint32_t key) {
@@ -551,6 +551,56 @@ static int taken_has(uint32_t key) {
 }
 static void show_note(uint64_t a, const char *nm);   // (below: the radius an animal of its kind is shown in)
 static uint32_t asleep_own(const char *nm, const float p[3]);
+// A SPAWN's pad for this game's actor a: bit 0 the test enemy (every game keeps it from its far delete); a horse's coat
+// and feet, as its game drew or took them from the save, bits 8..15 coat + 1, 16..19 feet + 1, which the copy is made
+// with (spawn_make; coop_mount.c coop_horse_look).
+static uint32_t sp_pad(uint64_t a, const char *nm) {
+    uint32_t pad = a == coop_spawn_test_foe() ? 1u : 0u;
+    int coat = 0, feet = 0;
+    if (!strncmp(nm, "GameRomHorse", 12) && coop_horse_look(a, &coat, &feet)) pad |= (uint32_t)(coat + 1) << 8 | (uint32_t)(feet + 1) << 16;
+    return pad;
+}
+// This game's own actor, sent under its key from one place and marked made again (the create mark or the create queue's
+// hand-over, spawn_tick) SENT_AGAIN_M or more from it, is sent again where it stands, under the same key. The enemy
+// survey of 2026-12-18 (build/survey-2026-12-18/Zonau_Robot): A's Animal_Heron_A 15f64cf18 was sent as bcf47ad6 at
+// 111.7 133.5 528.4, 152 m from A's Link, 1 to 3 s before both Links were put 2.8 km away; 21 s later the game marked it
+// made at 1946 143 2462, A's enemy sync claimed it there under that key, and spawn_send turned the mark away ("it has a
+// key already"). B made none: no request of that key in its log, the heron's 90 m having kept it for later at the old
+// place (asleep_keep, whose line stops at its 20th), where no Link came; nor did the enemy sync's re-make (no line of
+// it names the key). In between A sent no GONE of the key and keyed_prune kept it, with spawned_mine holding at most 33
+// of its 64 entries, so the address read a live Animal_Heron_A of no other id at every tick: one actor, kept asleep and
+// put at the new place as it woke [inferred: its id and its first place's census line were not recorded, 152 m being
+// past the census's 150 m, coop_check.c CENSUS_M].
+// Not keyed again: the enemy sync had claimed it under that key 0.3 s before, and its entry keeps the key it took
+// (coop_enemy.c cell_resolve); a new key would leave that entry claimed and the copies made under both. The other
+// game takes the SPAWN again: a key it holds already is kept as it is (spawn_take, "have it": a copy follows its owner's
+// state), and one it holds for later is held at the new place, or made there and the old place let go of (asleep_drop).
+// An actor made at the freed address of another of its name and id is sent again the same way, by its place alone.
+// Each line gives the id kept at the first send and the id now, so a later run tells the two apart. 1: sent again.
+#define SENT_AGAIN_M 20.f
+static int sent_again(uint64_t a, const char *nm, uint32_t key) {
+    float p[3], r[9];
+    for (int k = 0; k < 64; k++) {
+        if (!key || atomic_load_explicit(&spawned_mine[k].key, memory_order_acquire) != key || spawned_mine[k].actor != a || id_other(spawned_mine[k].id, a)) continue;
+        // (not while another game runs it and this one is its copy: its place is that game's, spawn_send)
+        if (coop_enemy_is_copy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+        float d = coop_dist3(spawned_mine[k].pos, p);
+        if (!(d >= SENT_AGAIN_M)) return 0;
+        SpawnPacket sp = {.key = key, .kind = SPAWN_KIND, .pad = sp_pad(a, nm)};
+        snprintf(sp.name, sizeof sp.name, "%s", nm), memcpy(sp.pos, p, 12), memcpy(sp.rot, r, 36);
+        float was[3];
+        memcpy(was, spawned_mine[k].pos, 12), memcpy(spawned_mine[k].pos, p, 12);
+        if (coop_life_of(a) != 0) spawned_mine[k].dead = 0;   // (alive now: its going is told again, spawn_tick)
+        sp_send(&sp);   // (it replaces the first SPAWN's resends, if any are left: sp_out)
+        static _Atomic uint32_t n;
+        uint32_t c = atomic_fetch_add(&n, 1) + 1;
+        if (c <= 40 || !(c % 100))
+            rt_log("coop: spawn sync: %s %llx %08x marked made at %.1f %.1f %.1f, %.0f m from %.1f %.1f %.1f, where its key was sent (id %08x then, %08x now): sent again where it stands, under that key (%u so far)",
+                   nm, (unsigned long long)a, key, p[0], p[1], p[2], d, was[0], was[1], was[2], spawned_mine[k].id, actor_id(a), c);
+        return 1;
+    }
+    return 0;
+}
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -704,17 +754,13 @@ static int spawn_send(uint64_t a, const char *nm) {
     keyed_set(a, sp.key);
     show_note(a, nm);
     {   // (the test enemy: marked, so every game keeps it from its far delete)
-        if (a == coop_spawn_test_foe()) sp.pad = 1, atomic_store(&test_foe_key, sp.key);
-        {   // (a horse's coat and feet, as its game drew or took them from the save: pad bits 8..15 coat + 1, 16..19 feet + 1;
-            // the copy is made with them, spawn_make. coop_mount.c coop_horse_look)
-            int coat = 0, feet = 0;
-            if (!strncmp(nm, "GameRomHorse", 12) && coop_horse_look(a, &coat, &feet)) sp.pad |= (uint32_t)(coat + 1) << 8 | (uint32_t)(feet + 1) << 16;
-        }
+        sp.pad = sp_pad(a, nm);
+        if (sp.pad & 1) atomic_store(&test_foe_key, sp.key);
     }
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (entry_take(&spawned_mine[k].used)) f = k;
     if (f >= 0) {   // (full: its going away is not told; the key last: spawn_tick reads an entry that has one)
-        spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].dead = 0;
+        spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].dead = 0, memcpy(spawned_mine[f].pos, p, 12);
         atomic_store(&spawned_mine[f].key, sp.key);
     }
     sp_send(&sp);   // (kept until answered: sp_out)
@@ -865,6 +911,7 @@ void spawn_tick(Cpu *c) {
         if (!atomic_compare_exchange_strong(&born[i].actor, &want, 0) || !ready) continue;
         static int said;
         if (!mark && said++ < 40) rt_log("coop: spawn sync: %s %llx handed over", nm, (unsigned long long)a);
+        if (sent_again(a, nm, coop_world_spawn_key(a))) continue;   // (sent before from a place it no longer stands at)
         if (spawn_send(a, nm) && mark) {
             uint32_t k = atomic_fetch_add(&n_mark_sent, 1);
             if (k < 40 || !((k + 1) % 100))
@@ -1074,7 +1121,9 @@ static void sp_send(const SpawnPacket *sp) {
 }
 static void sp_acked(const SpawnPacket *a, int from) {
     for (int k = 0; k < SP_OUT_N; k++)
-        if (sp_out[k].used && sp_out[k].p.key == a->key && sp_out[k].p.kind == a->to && from > 0 && from < 32) {
+        if (sp_out[k].used && sp_out[k].p.key == a->key && sp_out[k].p.kind == a->to && from > 0 && from < 32 &&
+            (a->to != SPAWN_KIND || !memcmp(sp_out[k].p.pos, a->pos, 12))) {   // (a SPAWN's answer names its place: one of
+                                                                                 // the key's older place, sent_again, is not this one's)
             if (!(sp_out[k].acked >> from & 1)) atomic_fetch_add(&sp_n_acked, 1);
             sp_out[k].acked |= 1u << from;
         }
@@ -1199,9 +1248,11 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         return;
     }
 }
+static void asleep_drop(uint32_t key, const char *why);   // (below: a SPAWN held for later, let go of)
 static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in[3], const float rot[9], int from, const char *why, int remake) {
     float pos[3];
     memcpy(pos, pos_in, sizeof pos);
+    asleep_drop(key, why);   // (one of that key held for later, at the place of an older SPAWN: this make is the newer word)
     if (remake) remake_stale(c, key, name, pos);   // (an animal's copy left where its SPAWN put it: below)
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
@@ -1447,6 +1498,10 @@ static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Lin
 }
 static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
     if (!asleep_far(sp, from)) return 0;
+    // (nor one of a key being made here, or made and not let go of: a SPAWN of it again from another place, sent_again,
+    // kept for later, could give that key to this game's own animal there, asleep_own, and the copy being made would
+    // take it too at its claim; spawn_make, which finds it in made[], makes nothing)
+    for (int k = 0; k < 32; k++) if (made[k].state && made[k].key == sp->key) return 0;
     int f = -1;
     for (int k = 0; k < ASLEEP_N; k++) {
         if (asleep[k].used && asleep[k].sp.key == sp->key) { f = k; break; }
@@ -1462,6 +1517,20 @@ static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: k
 }
 static void asleep_gone(uint32_t key) {
     for (int k = 0; k < ASLEEP_N; k++) if (asleep[k].used && asleep[k].sp.key == key) asleep[k].used = 0, n_asleep_gone++;
+}
+// A key held for later that spawn_make is asked to make now (spawn_take, its owner's SPAWN again from a new place near a
+// Link; the enemy sync's re-make; asleep_tick, which let go of its own entry first) is let go of here. spawn_make never
+// read this table, so the old place stayed held: asleep_tick would make the key there once a Link came near it, and
+// spawn_send would give it to this game's own animal there (asleep_own), though its owner's stands elsewhere.
+static uint32_t n_asleep_dropped;
+static void asleep_drop(uint32_t key, const char *why) {
+    for (int k = 0; k < ASLEEP_N; k++) {
+        if (!asleep[k].used || asleep[k].sp.key != key) continue;
+        asleep[k].used = 0, n_asleep_dropped++;
+        if (n_asleep_dropped <= 20 || !(n_asleep_dropped % 200))
+            rt_log("coop: spawn sync: %s %08x held for later at %.1f %.1f %.1f: let go of, as it is made now (%s; %u so far)", asleep[k].sp.name, key, asleep[k].sp.pos[0],
+                   asleep[k].sp.pos[1], asleep[k].sp.pos[2], why, n_asleep_dropped);
+    }
 }
 // Let go of with its player or the session. Its player was here as it was kept (asleep_far), so any change of its presence since
 // is its going: its LEAVE, its seat's, or 6 s of silence (coop_net.c set_live). Here again or not: what it made may have gone
@@ -1520,6 +1589,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     {   // (each SPAWN and SPAWN_GONE taken is answered, a repeat too: its sender sends it again until every player has
         // answered, sp_out)
         SpawnPacket ack = {.key = sp->key, .to = sp->kind, .kind = SPAWN_ACK};
+        memcpy(ack.pos, sp->pos, 12);   // (its place: sp_acked)
         if (from > 0) coop_net_hit_send(&ack, sizeof ack);
     }
     if (sp->kind == SPAWN_GONE && !gone_sender_ok(sp->key, from)) {   // (answered above, so its sender stops sending it)
