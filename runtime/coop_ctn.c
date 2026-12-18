@@ -735,10 +735,14 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
     // captain copy's flamethrower burned the other player's Link 1.3 s after its owner's had gone off. An accepted
     // 0x6b510000 / 0x6b510001 on a node in the two-message mode (+0x98 bit 0 set, bit 1 clear) only ORs bit 0 (on) or
     // bit 1 (off) into the node's event byte +0x40, which the node's next calc turns into its latch, and an off also
-    // clears +0x9a bit 5 and +0x9c bit 4 (main+0x245c114) [read]. What is not repeated is its first gate, the device's
-    // component [comps+0x480] (main+0x9fb7fc with 7), whose meaning is not read. A message that does land sets the same
-    // bits again, which changes nothing.
-    if (node && !(f5ac & 1) && (f98 & 3) == 1) {
+    // clears +0x9a bit 5 and +0x9c bit 4 (main+0x245c114) [read]. Its gates are asked as it asks them: [D+0x5ac] bit 0,
+    // the node's +0x98, and the device's SpecialPowerReceiver [comps+0x480] (main+0x9fb7fc with kind 7, an "Owned"
+    // game-data lock, facts/zonai.md; a pass marks it as main+0x9fb7cc). A message that does land sets the same bits
+    // again, which changes nothing.
+    uint64_t spr = coop_rd_ptr(coop_actor_comps(d) + 0x480);
+    int locked = spr && (coop_guest_call(c, MOD_MAIN_BASE + 0x9fb7fc, spr, 7, 0, 0) & 1);
+    if (node && !(f5ac & 1) && (f98 & 3) == 1 && !locked) {
+        if (spr) coop_guest_call(c, MOD_MAIN_BASE + 0x9fb7cc, spr, 0, 0, 0);
         __atomic_fetch_or((uint8_t *)(uintptr_t)(node + 0x40), (uint8_t)(on ? 1 : 2), __ATOMIC_SEQ_CST);
         if (!on) {
             __atomic_fetch_and((uint16_t *)(uintptr_t)(node + 0x9a), (uint16_t)~0x20u, __ATOMIC_SEQ_CST);
@@ -746,6 +750,9 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
         }
         size_t l = strlen(why);
         if (l < n) snprintf(why + l, n - l, "; its event byte set as the handler sets it");
+    } else if (locked) {
+        size_t l = strlen(why);
+        if (l < n) snprintf(why + l, n - l, "; its receiver's lock refuses it: left");
     }
 }
 // The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (dev_flush), outside

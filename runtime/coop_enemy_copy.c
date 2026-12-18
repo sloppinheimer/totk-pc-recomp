@@ -2050,8 +2050,10 @@ static void pa_leave(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   //
 // for 600 frames. In the tour of 2026-12-18 no try took in either game, so the switch also makes the message
 // handler's own writes on the device's node (coop_ctn.c coop_ctn_dev_switch_from).
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
-    uint64_t eu = coop_eq_field(actor), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
+    // (both links by their ids: a weapon let go of, or a device taken off it, still left its pointer in a stale link, and
+    // the switch writes on what it names)
+    uint64_t eu = coop_eq_field(actor), w = eu ? coop_link_actor_live(eu + 0x20) : 0;
+    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, d = wc ? coop_link_actor_live(wc + 0xb0) : 0;
     char dn[48] = "";
     return d && !strncmp(coop_actor_name(d, dn, sizeof dn), "SpObj_", 6) ? d : 0;   // (a Zonai device: a fused rock has no on or off)
 }

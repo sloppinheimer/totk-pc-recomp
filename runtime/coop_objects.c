@@ -850,8 +850,9 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what, int kind) {
     if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(MIRS(s)[k].actor);
     setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
-    if (kind) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, (uint64_t)kind, 0, 0);
-    else coop_end_life(c, MIRS(s)[k].actor, life);   // (no life: the owner's death, above)
+    // (a death the game refuses here, 0 back, is taken by the life as before)
+    if (kind && !(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, (uint64_t)kind, 0, 0) & 1)) kind = 0;
+    if (!kind) coop_end_life(c, MIRS(s)[k].actor, life);   // (no life: the owner's death, above)
     static int said;
     if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (%s %d%s, at %.2f %.2f %.2f; wall %llu ms)",
                             slot_index(s), frame_step_world_us() / 1e6, what, MIRS(s)[k].name, MIRS(s)[k].id, kind ? "its owner's death kind" : "life", kind ? kind : life,
@@ -868,7 +869,7 @@ int copy_set_off_of(Cpu *c, int from, const CoopObj *o) {
             if (MIRS(s)[k].id != o->id || !MIRS(s)[k].actor) continue;
             if (MIRS(s)[k].blowing || !copy_alive(s, k)) return 1;
             memcpy(MIRS(s)[k].pos, o->pos, 12);
-            copy_set_off(c, s, k, "the made", copy_death_kind(o));
+            copy_set_off(c, s, k, "the made", !strcmp(MIRS(s)[k].name, o->name) ? copy_death_kind(o) : 0);   // (the kind only for the thing it names)
             return 1;
         }
     }
