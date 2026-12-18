@@ -5834,6 +5834,34 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, !want ? "let go" : copy ? "a copy held: this game's Link is near" : "held for another player's view: a stand-in is near", LOD_HOLD_N + 3);
 }
+// A copy whose calc the LOD manager skips is held from the frame pass (en_copy_phase0), not only from its calc. lod_hold
+// is asked in en_copy_precalc, which runs at the calc's entry (coop_enemy.c coop_enemy_calc), so a copy that is not
+// entered at all never asked for the hold that would let it in. In the tester's follow play of 2026-12-18
+// (build/sessions/20261218-023947, game B) two Lizalfos resting in both games became game A's at 69657.1; B's copies,
+// 25 to 35 m from B's Link, had 0 calc entries a second ("clip:" lines, actor+0x3fc 0002e142, LOD +0xb6 00, LOD +0x84
+// still the squared distance of about 150 m from their last calc, 26 s before) until 69659.4, and were then entered 25
+// times that second; their owners' Walk, roar and the clips between went unseen. A's own actors, its Link 2 m from B's,
+// were entered 61 times a second from the claim on. [inferred: that B's LOD manager skipped them for want of a view of
+// its own, and that the stale +0x84 kept them from its rescue within CalcSkipRescueDistance (docs/coop/two-player-
+// fight.md, the skip pass); what let them in at 69659.4 is not known, B's camera heading was not recorded then.] So a copy
+// within CLIP_NEAR_M of this game's Link, not held, whose calc has not been entered for COPY_WAKE_FR frames, is held here
+// by the same call; once its calc runs, en_copy_precalc decides as before, and lets it go. Only when the calc has
+// stood that long, so this pass and the copy's own calc do not both write lod_held in the same frame.
+#define COPY_WAKE_FR 3
+static _Atomic uint32_t n_copy_wake;
+static void copy_lod_wake(Cpu *c, uint64_t actor, EnCell *m, uint32_t frame, const float *link) {   // (link: this game's Link's place, NULL none)
+    uint32_t last = atomic_load_explicit(&m->frame, memory_order_relaxed);
+    float p[3];
+    if (!actor || !link || m->lod_held || frame - last < COPY_WAKE_FR || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    if ((p[0] - link[0]) * (p[0] - link[0]) + (p[2] - link[2]) * (p[2] - link[2]) > CLIP_NEAR_M * CLIP_NEAR_M) return;
+    lod_hold(c, actor, m, 1);
+    uint32_t n = atomic_fetch_add(&n_copy_wake, 1) + 1;
+    if (n <= 60 || !(n % 200)) {
+        char nm[48];
+        rt_log("coop: en: lod: the copy %s %llx, near this game's Link, had no calc for %u frames: held from the frame pass (%u so far)",
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, frame - last, n);
+    }
+}
 // ---- A random pick (the Hinox's WaitChance, research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md) --
 // An animation's random selector (node type 14: the Hinox's WaitChance root, 0.5 and 0.5 between Wait_Chance_Loop and
 // Wait_Chance_Hungry_Loop; a Bokoblin's sixteen in BeLazy, the Boss's six) draws its child once, as its tree is entered,
@@ -7279,7 +7307,8 @@ void en_copy_phase0(Cpu *c) {
     float links[COOP_MAX_PLAYERS + 1][3];
     int nl = coop_player_positions(links, COOP_MAX_PLAYERS);
     uint64_t my = coop_player_actor();
-    if (my && coop_rd(my + COOP_ACTOR_POS, links[nl], 12)) nl++;
+    const float *my_link = NULL;   // (this game's Link's place: copy_lod_wake)
+    if (my && coop_rd(my + COOP_ACTOR_POS, links[nl], 12)) my_link = links[nl], nl++;
     // The newest stamp taken from each peer this frame is a sample of its clock; T per peer is fixed for the frame.
     int64_t newest[COOP_MAX_PLAYERS + 1] = {0}, T[COOP_MAX_PLAYERS + 1] = {0}, delay[COOP_MAX_PLAYERS + 1] = {0};
     uint32_t tele[COOP_MAX_PLAYERS + 1] = {0};
@@ -7713,6 +7742,7 @@ void en_copy_phase0(Cpu *c) {
         EnCell *m = &en_map[e->cell];
         int st = atomic_load(&m->state), id = en_peer_id(e->owner);
         if (st == EM_COPY) n_copy++; else if (st == EM_HELD || st == EM_NEW) n_held++;
+        if (st == EM_COPY) copy_lod_wake(c, e->actor, m, frame, my_link);   // (a copy the LOD keeps out of its calc: held from here)
         turned += atomic_exchange(&m->turned, 0), leaks += atomic_load(&m->leaks);
         if (st != EM_COPY || !id || !have_t[id] || !e->snap_w) continue;
         en_pose_T(e->cell, T[id]);   // (the owner's instant its pose is shown at: coop_enemy_pose.c)
