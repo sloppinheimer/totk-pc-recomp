@@ -826,7 +826,16 @@ static int key_missing(uint32_t id);
 // its owner's game killed (destroy_apply's made-object part). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
 // "going off" branch lets it go after 3 s).
-static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
+// A made object whose owner's death was stored as Burned, Frozen or Electrified (9, 10, 11: the notice's ex,
+// coop_destroys.c mdied_stored_kind) is asked that death instead: taken by its life it dies of LifeDepleted here, which
+// for a white Chuchu jelly that fire killed is its burst into an ice field, where its owner's dropped a red jelly and
+// made none (the tour of 2026-12-18). Those three alone: RequestDeath rewrites none of them (main+0x1b4c45c touches 15
+// and 16, and every kind only under D+0x2c bits 5 and 9 [read]), and its drop stays its owner's as before (setoff_put).
+static int copy_death_kind(const CoopObj *o) {   // (another game's word: a kind of the three, else 0)
+    int k = o && (o->ex & ~0xff) == 0x100 ? o->ex & 0xff : 0;
+    return k >= 9 && k <= 11 ? k : 0;
+}
+static void copy_set_off(Cpu *c, Slot *s, int k, const char *what, int kind) {
     MIRS(s)[k].blowing = 1, MIRS(s)[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
     blown_note((uint64_t)slot_net_id(s) << 32 | MIRS(s)[k].id, plat_now_ns() / 1000000 + 10000);
     // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
@@ -841,11 +850,13 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(MIRS(s)[k].actor);
     setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
-    coop_end_life(c, MIRS(s)[k].actor, life);   // (no life: the owner's death, above)
+    // (a death the game refuses here, 0 back, is taken by the life as before)
+    if (kind && !(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DEATH, a, (uint64_t)kind, 0, 0) & 1)) kind = 0;
+    if (!kind) coop_end_life(c, MIRS(s)[k].actor, life);   // (no life: the owner's death, above)
     static int said;
-    if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
-                            slot_index(s), frame_step_world_us() / 1e6, what, MIRS(s)[k].name, MIRS(s)[k].id, life,
-                            life < 0 ? ": no life component, so given the death request, kind 16" : "", MIRS(s)[k].pos[0],
+    if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (%s %d%s, at %.2f %.2f %.2f; wall %llu ms)",
+                            slot_index(s), frame_step_world_us() / 1e6, what, MIRS(s)[k].name, MIRS(s)[k].id, kind ? "its owner's death kind" : "life", kind ? kind : life,
+                            !kind && life < 0 ? ": no life component, so given the death request, kind 16" : "", MIRS(s)[k].pos[0],
                             MIRS(s)[k].pos[1], MIRS(s)[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
 }
 // Player from's made object o went off there: its copy here, if this game has one, set off at o's place. 1 when it has
@@ -858,7 +869,7 @@ int copy_set_off_of(Cpu *c, int from, const CoopObj *o) {
             if (MIRS(s)[k].id != o->id || !MIRS(s)[k].actor) continue;
             if (MIRS(s)[k].blowing || !copy_alive(s, k)) return 1;
             memcpy(MIRS(s)[k].pos, o->pos, 12);
-            copy_set_off(c, s, k, "the made");
+            copy_set_off(c, s, k, "the made", !strcmp(MIRS(s)[k].name, o->name) ? copy_death_kind(o) : 0);   // (the kind only for the thing it names)
             return 1;
         }
     }
@@ -913,7 +924,7 @@ void arrow_copies(Cpu *c, Slot *s) {
         // another way, and coop_life.c logs it.
         if (MIRS(s)[k].state == LIVE && MIRS(s)[k].actor && (MIRS(s)[k].flags & COOP_OBJ_FUSED) && !(MIRS(s)[k].flags & COOP_OBJ_LOCAL) &&
             !MIRS(s)[k].blowing && copy_alive(s, k)) {
-            copy_set_off(c, s, k, "the fused");
+            copy_set_off(c, s, k, "the fused", 0);
             continue;
         }
         // (A beam's copy is deleted when the owner's beam ends. Left to fly on 0.25 s so it could burst where it hits
@@ -2576,7 +2587,8 @@ void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a de
         o.id = props[e].id;
         snprintf(o.name, sizeof o.name, "%s", props[e].name);
         if (!coop_rd(a + COOP_ACTOR_POS, o.pos, 12)) memcpy(o.pos, props[e].last, 12);
-        mdied_put(&o);
+        o.ex = kind <= 20 ? (int32_t)(0x100 | kind) : 0;   // (the kind asked; the one stored replaces it when told: mdied_stored_kind)
+        mdied_put(&o, a);
         return;
     }
 }

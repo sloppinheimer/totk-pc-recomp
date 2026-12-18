@@ -607,17 +607,31 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
 // sets the copy off there (destroy_apply's made-object part). Not a fused arrow material: its copy goes off by arrow_copies already.
 static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
 static CoopObj mdied[COOP_OBJS_PER_PACKET];
+static struct { uint64_t a; uint32_t no; } mdied_of[COOP_OBJS_PER_PACKET];   // (each one's actor and its id then)
 static int mdied_n;
 // A made object of this Link's that died here, queued to be told (coop_players_death_seen), once: a death request and
 // its death component both come (the first test sent number 1 four times, and the other game made three more BombFruit).
-void mdied_put(const CoopObj *o) {
+void mdied_put(const CoopObj *o, uint64_t a) {
     static uint32_t told[32];
     static int told_n;
     plat_mutex_lock(&mdied_lk);
     int dup = 0;
     for (int i = 0; i < 32; i++) dup |= told[i] == o->id;
-    if (!dup && mdied_n < COOP_OBJS_PER_PACKET) mdied[mdied_n++] = *o, told[told_n++ % 32] = o->id;
+    if (!dup && mdied_n < COOP_OBJS_PER_PACKET) mdied_of[mdied_n].a = a, mdied_of[mdied_n].no = coop_actor_id(a), mdied[mdied_n++] = *o, told[told_n++ % 32] = o->id;
     plat_mutex_unlock(&mdied_lk);
+}
+// The kind a made object's death was stored with, which its copies die of (coop_objects.c copy_set_off): the request's
+// hook sees the kind asked, and RequestDeath (main+0x1b4b738) rewrites a LifeDepleted (16) to Burned (9), Frozen (10) or
+// Electrified (11) by the actor's conditions and element (main+0x1b4c45c) before it stores it in the death word D+0x20:
+// bit 0 set once stored, the kind in bits 4 to 8, the second cause in bits 9 to 13 (main+0x1b4fc08) [read]. A white
+// Chuchu jelly that fire killed in its owner's game dropped a red one and made no ice field, while its copy, set off by
+// its life (asked 16, not burning there), burst into its ice field (the tour of 2026-12-18, three times) [seen]; that the
+// owner's was stored as Burned is [inferred]. Read when the death is told, the tick after it: a death whose record
+// deletes the actor inside the request stores nothing and is not rewritten, and the kind asked stays.
+static void mdied_stored_kind(CoopObj *o, uint64_t a, uint32_t no) {
+    uint64_t D = a > 0x10000 && no && coop_actor_id(a) == no && coop_actor_live(a) ? coop_rd_ptr(coop_actor_comps(a) + 0x1c8) : 0;
+    uint32_t w = 0;
+    if (D && coop_rd(D + 0x20, &w, 4) && (w & 1)) o->ex = (int32_t)(0x100 | (w >> 4 & 0x1f));
 }
 // A placed source this Link's Fuse killed for its replacement (death kind 7, right as its links are set, so coop_fuse_mine is
 // true at the hook): destroy_watch sees it only at its scan each 10 ticks, if it is still there then, and the weapon's own
@@ -1232,13 +1246,14 @@ static void destroy_watch(uint64_t me) {
         plat_mutex_lock(&mdied_lk);
         int ng = mdied_n;
         memcpy(gone, mdied, sizeof gone), mdied_n = 0;
+        for (int i = 0; i < ng; i++) mdied_stored_kind(&gone[i], mdied_of[i].a, mdied_of[i].no);
         plat_mutex_unlock(&mdied_lk);
         if (ng) {
             uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
             uint16_t h[2] = {(uint16_t)ng, COOP_OBJS_DESTROY};
             memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
             coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
-            for (int i = 0; i < ng; i++) rt_log("coop: my made %s (number %u) went off or broke here; the others are told", gone[i].name, gone[i].id);
+            for (int i = 0; i < ng; i++) rt_log("coop: my made %s (number %u) went off or broke here (death kind %d); the others are told", gone[i].name, gone[i].id, gone[i].ex & 0x100 ? gone[i].ex & 0xff : -1);
         }
     }
     if (++dtick % 10) return;

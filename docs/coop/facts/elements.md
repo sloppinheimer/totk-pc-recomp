@@ -229,6 +229,11 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   `FrozenDuration`, +0x78 from +0x74); it lasts `FrozenDuration`, 900 frames of 30 a second for an enemy. **measured**: 30.0 s
   (46768.55 to 46798.55 s, build/sessions/20261129-225132). What clears bit 3: **not found** by any store of the slot update or of
   main+0x1c4c000..0x1c52000; no code of ours depends on it (a copy is asked to thaw by its owner's statement).
+- A frozen enemy's body clip stands for the whole freeze, and the stand is held in the slot's rate (S+0xd0 0;
+  facts/enemies.md 5.2): **inferred** from build/survey-2026-12-18/Chuchu, where a Zonau_Golem_Dark's owner stated slot 0
+  at rate 0 through its freeze while its eye material slot played on, and, its rate put to 1.0 by the take-over, the
+  clip made one step (34.00 to 34.50) and stood again in its new owner's game until the thaw played a new command.
+  What writes the 0 is not read. runtime/coop_enemy_copy.c slots_release leaves such a slot at 0.
 - Shock lasts `ElectricShockDuration`, 60 frames; a rest of `ElectricShockInterval` 35. **read** (Enemy_Base's ConditionParam)
 - Frozen in ice is separate: X = [[actor+0x228]+0x3a0], frozen-in-ice when X+0x24 == 3 and X+0x2c == 3
   (QueryConditionIsFrozenInIce -> main+0x1b3dc20); main+0x1bc980c sets +0x2c to 2 with an effect; main+0x1bca2b4 is its

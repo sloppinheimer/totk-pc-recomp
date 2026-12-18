@@ -664,6 +664,11 @@ DirectionAngle by family (2026-12-18, read from the RomFS; no run):
   ASB_WIN after it), a naming, or the next own wrap after a word under the same name that came while it was carried
   (coop_enemy_fx.c, "A loop's wrap of the copy's own"); and the owner tells a fall under an action either user holds
   (it read the sound user's record alone before). Written 2026-12-18; not run.
+- Each owner's word is kept on the copy with the CRC of the name it fell under, and only a step back under that name
+  uses it (coop_enemy_fx.c, asbw). Before, one count carried the last word's CRC, so a word of command A still
+  waiting when the slot had gone on to B (late, or declined at the name change) let B's own wrap through as a fall
+  and dropped its carry; the copy's pass would then fire B's one-shots that its owner did not. **read** in the code
+  (the review of that day); that it happened in a play is **inferred**, not seen. Written 2026-12-18; not run.
 - At a change of owner a carried frame is given back: the records still at their carried frame are put at the frame
   last given without the carry, +0x24 and +0x28 both, and the owner's step-back baselines start again
   (coop_enemy_fx.c, "A carried frame at a change of owner"). Taken over without it, the game's own bridge would write

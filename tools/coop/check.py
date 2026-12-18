@@ -368,32 +368,60 @@ def hitches_of(F):
     return [(ts[k - 1], ts[k]) for k in range(1, len(ts)) if ts[k] - ts[k - 1] > HITCH_S]
 
 
-# (coop_elem.c writes the conditions in hex, and may add ", shock written" or ", shock taken off" after the role)
-ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition ([0-9a-f]+) -> ([0-9a-f]+) \(.*?; (mine|a copy)(?:, [^)]*)?\), at (\d+) ms')
+# (coop_elem.c writes the conditions in hex, and may add ", shock written" or ", shock taken off" after the role; the
+# enemy's key, 16 hex, follows its name since the condition lines named no enemy apart from its name)
+ELEM_COND = re.compile(r'coop: elem: enemy (\S+)(?: ([0-9a-f]{16}))? condition ([0-9a-f]+) -> ([0-9a-f]+) \(.*?; (mine|a copy)(?:, [^)]*)?\), at (\d+) ms')
 
 
 def frozen_of(d):
-    """when an enemy in this game was frozen by an element (coop_elem.c's condition lines, bit 8): {name: [(t0, t1)]}
-    on the session clock, the frame lines' own; a freeze still on at the record's end runs to its end. Lines of either
-    role, "mine" or "a copy": a freeze can span a change of owner, begun in one role and ended in the other. The survey
-    of 2026-12-18, Chuchu: game A froze a Zonau_Golem_Dark as its owner at 6954.4 and thawed it at 6984.5 as a copy, B
-    the other way round; read by "mine" alone, A's freeze ran to the record's end and B had none. The callers keep to
-    the frames of one role. By name only, as the line names no id: every enemy of that name in this game is left out
-    then. A frozen enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held"
-    (survey-builder's build/gate2/Lizalfos, 2026-11-22)"""
+    """when an enemy in this game was frozen by an element (coop_elem.c's condition lines, bit 8):
+    {(name, key): [(t0, t1)]} on the session clock, the frame lines' own, key the enemy's 16 hex (the record's enemy id
+    less its first letter) or None for a line of an older build that named the enemy by name alone (frozen_for judges
+    those); a freeze still on at the record's end runs to its end. Lines of either role, "mine" or "a copy": a freeze can
+    span a change of owner, begun in one role and ended in the other. The survey of 2026-12-18, Chuchu: game A froze a
+    Zonau_Golem_Dark as its owner at 6954.4 and thawed it at 6984.5 as a copy, B the other way round; read by "mine"
+    alone, A's freeze ran to the record's end and B had none. The callers keep to the frames of one role. A frozen
+    enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held" (survey-builder's
+    build/gate2/Lizalfos, 2026-11-22)"""
     out, on = defaultdict(list), {}
     for l in log_lines(d):
         m = ELEM_COND.search(l)
         if not m:
             continue
-        nm, a, b, t = m.group(1), int(m.group(2), 16), int(m.group(3), 16), int(m.group(5)) / 1000.0
+        k = (m.group(1), m.group(2))
+        a, b, t = int(m.group(3), 16), int(m.group(4), 16), int(m.group(6)) / 1000.0
         if b & 8 and not a & 8:
-            on[nm] = t
-        elif a & 8 and not b & 8 and nm in on:
-            out[nm].append((on.pop(nm), t))
-    for nm, t in on.items():
-        out[nm].append((t, 1e12))
+            on[k] = t
+        elif a & 8 and not b & 8 and k in on:
+            out[k].append((on.pop(k), t))
+    for k, t in on.items():
+        out[k].append((t, 1e12))
     return out
+
+
+def present_of(S):
+    """the seconds each enemy is listed in a game's record (its "a" rows with an id): {name: {id: [seconds, sorted]}}"""
+    out = defaultdict(lambda: defaultdict(set))
+    for r in S:
+        for e in r.get('a', []):
+            if isinstance(e, dict) and 'id' in e:
+                out[e.get('n', '?')][e['id']].add(int(r['t']))
+    return {n: {i: sorted(v) for i, v in ids.items()} for n, ids in out.items()}
+
+
+def frozen_for(fz, i, nm, present):
+    """the freezes (frozen_of's fz, one game's) of the enemy with record id i and name nm, in that game whose enemies'
+    seconds are `present` (present_of): those its key names, and a freeze of a line with no key (an older build) only
+    when no other enemy of that name is listed in that game's record over it. By name alone a freeze of one enemy left
+    another of that name out: with two Enemy_Bokoblin_Junior, the one a game had just taken over stood 3 s, and a
+    freeze line of the other, still a copy there, exempted 179 of its 180 frames (Codex's review of 8ad50f45 and
+    b5cb2d05, 2026-12-18, on made-up records). An ambiguous freeze is so left unused: the enemy stays judged"""
+    out = list(fz.get((nm, i[1:] if i else ''), []))
+    others = [v for j, v in present.get(nm, {}).items() if j != i]
+    for t0, t1 in fz.get((nm, None), []):
+        if not any(bisect.bisect_left(v, math.floor(t0)) < bisect.bisect_right(v, t1) for v in others):
+            out.append((t0, t1))
+    return sorted(out)
 
 
 NUDGE = re.compile(r'coop: check: test: nudge: (\S+) ([0-9a-f]{16}) put ([\d.]+) m east from ([\d.]+) s for ([\d.]+) s')
@@ -513,10 +541,33 @@ def contact_lines(lines):
             shot = not body and dist(ap, wp) > HAND_M
         b = CONTACT_B92.search(l)
         c = dict(key=m.group(1), att=att, aid=int(m.group(11)), what=w, shot=shot, t0=prev, t1=None,
-                 b92=int(b.group(1)) if b else None)
+                 b92=int(b.group(1)) if b else None, holder=holder)
         out.append(c)
         open_.append(c)
     return out
+
+
+DEVON = re.compile(r'coop: en: device: \S+ ([0-9a-f]{16}) \(run here\): its device (on|off|none)')
+
+
+def devon_lines(lines):
+    """when a captain construct this game ran switched the Zonai device fused to its weapon (coop_enemy_copy.c, the owner's
+    "its device" lines, 60 a run): {enemy key: [(t, 1 on, 0 off or none)]}, each placed at the stamp of the "en: pos:" line
+    before it (the log lines carry no time). A line is written when the state changes, and at a take-over (the state the
+    new owner found)"""
+    out, prev = defaultdict(list), None
+    for l in lines:
+        m = POS_STAMP.search(l)
+        if m:
+            prev = int(m.group(1)) / 1e9
+            continue
+        m = DEVON.search(l)
+        if m and prev is not None:
+            out[m.group(1)].append((prev, 1 if m.group(2) == 'on' else 0))
+    return out
+
+
+DEVON_LAG_S = 1.0   # (a copy's device may stay on this long after its owner's went off: the state's send, its try every 15 frames)
 
 
 def dist(a, b):
@@ -2640,6 +2691,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
     rows_out, n_ch, bad, n_own_lod, n_frz = [], 0, defaultdict(int), 0, 0
     masked = [own_masked_of(d) for d in args]
     frozen = [frozen_of(d) for d in args]
+    present = [present_of(S) for S in (SA, SB)]
     for i in sorted(role[0]):
         secs = sorted(role[0][i])
         chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
@@ -2713,7 +2765,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             # freeze is the game's own freeze, shown, not counted. The survey of 2026-12-18, Chuchu: B took a
             # Zonau_Golem_Dark over at 6979.4 that ice had frozen in both games since 6954.4 and B thawed at 6984.4,
             # and it "stood" 3 s at one clip moment)
-            fz = frozen[ng].get(name.get(i, '?'), [])
+            fz = frozen_for(frozen[ng], i, name.get(i, '?'), present[ng])
             n_fz = sum(1 for r in after if any(t0 <= r[0] <= t1 for t0, t1 in fz))
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
             played_b = len(set((r[2], round(r[3], 1)) for r in before)) > 3
@@ -6602,7 +6654,8 @@ def main():
         if not rows or any(len(s) < 5 for s in rows):
             return None
         return any(hdist(p, s[2:5]) <= 40.0 for s in rows)
-    frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
+    frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by key: the owner's clip check leaves them out)
+    present = [present_of(S) for S in (SA, SB)]
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
     cand, judged = set(), set()   # (the enemies with paired frames, and those whose lag was measured: the "judged N of M" floor)
@@ -6659,7 +6712,7 @@ def main():
             n_near = len(seen_own)
             seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
             n_stand = n_near - len(seen_own)
-            fz = frozen[who].get(names.get(i, ''), [])
+            fz = frozen_for(frozen[who], i, names.get(i, ''), present[who])
             seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in fz)]   # (nor while frozen by an element: its clip stands, the game's freeze)
             r['own_left'] = (n_stand, n_near - n_stand - len(seen_own))
             r['own_uneven'] = clip_uneven(seen_own)[0]
@@ -6685,7 +6738,7 @@ def main():
             own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
             # (nor, for its held or jumped steps, its frames frozen by an element in both games: not_frozen_both)
             lag_c = (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
-            seen_cop_cl = not_frozen_both(seen_cop, frozen[1 - who].get(names.get(i, ''), []), fz, lag_c)
+            seen_cop_cl = not_frozen_both(seen_cop, frozen_for(frozen[1 - who], i, names.get(i, ''), present[1 - who]), fz, lag_c)
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop_cl, own_ran, lag_c)
             r['cop_frozen'] = len(seen_cop) - len(seen_cop_cl)
             # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
@@ -6706,6 +6759,7 @@ def main():
     print(f'  judged {len(judged)} of {len(cand)} enemies (lag, place error at that lag and stutter measured, of those whose copy had '
           f'frames paired with its owner\'s; at least {JUDGED_SHARE * 100:.0f} % asked){": under it" if floor_short else ""}')
     contacts = [contact_lines(log_lines(d)) for d in args]
+    devon = [devon_lines(log_lines(d)) for d in args]
     listed = [{} for _ in (0, 1)]   # (when each game's seconds' lines first list each enemy: its actor's appearance there)
     eq_held = [defaultdict(list) for _ in (0, 1)]   # (per enemy: (second, what each equipment slot holds) from those lines)
     for g, S in enumerate((SA, SB)):
@@ -6769,7 +6823,7 @@ def main():
     LOOP_STATE['q_noact'] = [max([s.get('q_noact', 0) for s in S] or [0]) for S in (SA, SB)]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
-                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by, devon)
     steps_judged(args, EA, EB, ser, names, fail, (SA, SB))   # (a move tour's each performed step: its effects and voices on its copy)
     wakes_judged(SA, SB, fail)   # (an enemy that wakes on its owner wakes on its copy: a Pebblit's sleep)
     sleeps_judged(SA, SB, fail)   # (and wakes on its owner at all)
@@ -8047,7 +8101,7 @@ GIVE_S = 0.15
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
-                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {}), cnd_by=({}, {})):
+                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {}), cnd_by=({}, {}), devon=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -8486,6 +8540,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # same game's contact line nearest in time says what struck (contact_lines).
     phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
     elem_on, elem_off, elem_unj = 0, [], 0   # (element touches: a copy's fire, ice or electric touch on a Link, judged by its owner's Condition bits)
+    dev_on, dev_off, dev_unj = 0, [], 0   # (and those of a device in its hand, judged by its owner's device)
 
     lifts_known = all(any(r[7] is not None for rows in ser[gg].values() for r in rows[:1]) for gg in (0, 1))
     def thrower_of(e, c):
@@ -8571,6 +8626,28 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # by its owner's bits for that element in that second or the next to it (the record's "cnd", since
             # 2026-11-21): a touch while the owner had them off in all three is one its owner never made. Unjudged
             # with no "cnd" (older records, or an enemy without Condition slots))
+            # (a touch by a Zonai device the enemy holds, a captain construct's flamethrower fused to its weapon: the
+            # device's own flame, which no Condition slot arms. The tour of 2026-12-18 at the Chuchu place: a Dark
+            # captain's flamethrower burned B's Link four times, its contact naming SpObj_FlameThrower_A_01 held by it, while no
+            # burn condition of the captain was ever logged in either game; B's own captain burned it so too when B ran it. Judged
+            # by its owner's device (coop_enemy_copy.c "A captain's device", the owner's "its device" lines): on at the touch
+            # or within DEVON_LAG_S before it. The record's "held" (since 2026-12-18) says the striking object was in the
+            # enemy's hand; an older record's log contact line, a SpObj_ held by something, says it for the 60 lines it has.
+            # A held thing of an enemy that has no device lines, a weapon, is judged by the Condition bits below as before)
+            held = e.get('held')
+            if held is None and c and c.get('holder') not in (None, 'nothing'):
+                held = 1 if c['what'].startswith('SpObj_') else None
+            tl = devon[ow].get(e['by'][1:], []) if held else []
+            if e.get('ty') in (10, 11, 12) and tl:
+                st = [x for x in tl if x[0] <= e['t']]
+                before = [x for x in st if x[0] <= e['t'] - DEVON_LAG_S]   # (its state DEVON_LAG_S before the touch, and every change since)
+                if not st:
+                    dev_unj += 1   # (before its owner's first line: its state then not known)
+                elif (before and before[-1][1]) or any(x[1] for x in st if x[0] > e['t'] - DEVON_LAG_S):
+                    dev_on += 1
+                else:
+                    dev_off.append((g, e, ow, e['t'] - st[-1][0]))
+                continue
             if e.get('ty') in (10, 11, 12):
                 bit, ts = {10: 1, 11: 2, 12: 4}[e['ty']], int(e['t'])
                 vals = [v for v in (cnd_by[ow].get((e['by'], t)) for t in (ts - 1, ts, ts + 1)) if v]
@@ -8606,6 +8683,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
               f"its owner ({'AB'[ow]}) had that element's Condition bit off")
     if elem_off:
         fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner had that element\'s Condition bit off')
+    if dev_on or dev_off or dev_unj:
+        print(f"  element touches of a device in a copy's hand on a Link (a captain's fused flamethrower): {dev_on} while its owner's "
+              f"device was on (or within {DEVON_LAG_S} s before), {len(dev_off)} while it was off, {dev_unj} not judged (no owner's device line)")
+    for g, e, ow, since in dev_off[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, type {e['ty']}; "
+              f"its owner's ({'AB'[ow]}) device off {since:.1f} s before")
+    if dev_off:
+        fail.append(f"{len(dev_off)} element touches of a device in a copy's hand on a Link while its owner's device was off")
     for g, e, ow, late in stood_out[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]}): "
