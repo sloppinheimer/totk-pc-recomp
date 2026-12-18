@@ -73,7 +73,7 @@
 typedef struct {
     uint8_t state, has_at, autop;   // autop: an item this game's auto placement made (coop_enemy_loot_note_auto), not a drop
     uint8_t resv, woke;         // resv: a reserved drop (made asleep, released later: "Reserved drops" below); woke: its actor has run since
-    uint32_t wake;              // (resv) the frame its actor was first seen running: the drop's rules count from there
+    uint32_t wake, bound_at;    // (resv) the frame its actor was first seen running (the drop's rules count from there), and the bind's
     char name[48], by[48];      // the item, and its dropper's name
     uint64_t dropper, taken;    // the dropper (main+0x1c78060's x1), and the object the mirror took for it
     uint32_t dropper_id, taken_id;   // their +0x10 then
@@ -100,19 +100,19 @@ static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_
 // again (a made drop an enemy holds once more: its number, by the enemy's name; the mirror does not send it while held),
 // 5 unreleased (a reserved drop whose item went while it slept: never in the world, so no loss; "Reserved drops").
 // letgo: a weapon an enemy of this game's let go of or threw (below), not a noted drop: the same three events.
-typedef struct { double t; uint8_t kind, letgo, autop; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
+typedef struct { double t; uint8_t kind, letgo, autop, resv; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
 static LootEv lev[64];
 static int lev_n, lev_over;
 static LootEv *ev_put(int kind, int letgo, const char *name, const char *by, uint32_t serial, const float p[3], uint32_t id, const char *why) {   // (under pend_lock)
     if (lev_n >= 64) { lev_over++; return NULL; }
     LootEv *v = &lev[lev_n++];
-    v->t = plat_now_ns() / 1e9, v->kind = (uint8_t)kind, v->letgo = (uint8_t)letgo, v->autop = 0, v->serial = serial, v->id = id, v->why = why;
+    v->t = plat_now_ns() / 1e9, v->kind = (uint8_t)kind, v->letgo = (uint8_t)letgo, v->autop = v->resv = 0, v->serial = serial, v->id = id, v->why = why;
     snprintf(v->name, sizeof v->name, "%s", name), snprintf(v->by, sizeof v->by, "%s", by), memcpy(v->p, p, 12);
     return v;
 }
 static void ev_push(int kind, const Pend *e, uint32_t id, const char *why) {
     LootEv *v = ev_put(kind, 0, e->name, e->by, e->serial, e->last, id, why);
-    if (v) v->autop = e->autop;
+    if (v) v->autop = e->autop, v->resv = e->resv;
 }
 // Objects made for a note, or for a weapon let go of: ours, never asked again (a note was used up by its own sibling).
 // Each is that very actor (its id and name too), until it goes (phase 0). Written under pend_lock, the actor last.
@@ -320,7 +320,10 @@ void coop_enemy_loot_bind(uint64_t a, const char *nm) {
         if (e->state != 2 || !(e->autop || e->resv) || atomic_load_explicit(&e->bound, memory_order_relaxed) || !e->cell) continue;
         uint64_t cr = coop_rd_ptr(e->cell);
         int same = !strncmp(e->name, nm, sizeof e->name);
-        if (cr == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial, other_name = !same, resv = e->resv;
+        // (a reserved note binds an actor of its own name alone: its cell is a reservation slot's, which the manager gives
+        // to the next reservation once this one is done or failed; the auto notes keep their rule)
+        if (cr == r && e->resv && !same) continue;
+        if (cr == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial, other_name = !same, resv = e->resv, e->bound_at = coop_sess_frame_no();
         else if (same && !miss_sn) miss_sn = (int)e->serial, miss_cell = cr;
     }
     punlock();
@@ -449,7 +452,9 @@ static void pend_tick(uint32_t frame) {
                 pend_free(e);
                 continue;
             }
-            if (!e->woke && coop_world_live_now(ra)) {
+            // (seen running a second and more after the bind: the seen table is kept by address alone, so within a second
+            // of its making a run seen there may be the calc of the actor that had the address before)
+            if (!e->woke && frame - e->bound_at > 70 && coop_world_live_now(ra)) {
                 e->woke = 1, e->wake = frame;
                 static int said_rw;
                 if (said_rw++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) released, %.1f s after its ask: its actor %llx runs", e->serial, e->name, e->by, (frame - e->frame) / 60.0, (unsigned long long)ra);
@@ -487,7 +492,10 @@ static void pend_tick(uint32_t frame) {
 }
 static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
     if (e->autop) { (void)p; return atomic_load_explicit(&e->bound, memory_order_relaxed) == a; }   // (its bound actor alone)
-    if (e->resv && atomic_load_explicit(&e->bound, memory_order_relaxed)) return atomic_load_explicit(&e->bound, memory_order_relaxed) == a;   // (a bound reserved drop: its actor alone)
+    if (e->resv && atomic_load_explicit(&e->bound, memory_order_relaxed))   // (a bound reserved drop: its actor alone, that very actor, once released)
+        return e->woke && atomic_load_explicit(&e->bound, memory_order_relaxed) == a && coop_actor_gen_is(a, e->gen);
+    // (an unbound one: not by place while its bind may still come, its first 10 s; past that it keeps the old rules)
+    if (e->resv && coop_sess_frame_no() - e->frame <= PEND_GRACE) return 0;
     if (!e->has_at) return 1;
     for (int k = 0; k < 2; k++) {
         const float *q = k ? e->last : e->at;
@@ -504,6 +512,9 @@ static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
 static int pend_best(const char *nm, uint64_t a, const float p[3]) {
     int best = PEND_N;
     float bd = 0;
+    for (int i = 0; i < PEND_N; i++)   // (a note bound to this very actor first, before any note by place)
+        if (pend[i].state == 2 && (pend[i].autop || pend[i].resv) && atomic_load_explicit(&pend[i].bound, memory_order_relaxed) == a &&
+            !strncmp(pend[i].name, nm, sizeof pend[i].name) && pend_near(&pend[i], a, p)) return i;
     for (int i = 0; i < PEND_N; i++) {
         const Pend *e = &pend[i];
         if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
@@ -619,7 +630,8 @@ void coop_enemy_loot_audit(FILE *f) {
         fputs(",\"by\":", f), coop_audit_str(f, v[i].by);
         if (v[i].why) fputs(",\"why\":", f), coop_audit_str(f, v[i].why);
         if (v[i].letgo) fputs(",\"letgo\":1", f);
-        if (v[i].autop) fputs(",\"auto\":1", f);   // (made by this game's auto placement, not dropped: not judged as an enemy's drop)
+        if (v[i].autop) fputs(",\"auto\":1", f);
+        if (v[i].resv) fputs(",\"resv\":1", f);   // (a reserved drop: it may sleep for as long as its dropper is there; "Reserved drops")   // (made by this game's auto placement, not dropped: not judged as an enemy's drop)
         fputc('}', f);
     }
     fprintf(f, "],\"loot_over\":%d", over);
@@ -805,7 +817,9 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         // which it never held, and the record called the rock never sent)
         if (w && !coop_eq_slot_own(eu, (int)(c->x[2] & 0xff), w)) return 0;
         uint64_t holder = w ? coop_enemy_holder(w) : 0;
-        if (!w || !holder || coop_enemy_role(holder) != 1) return 0;
+        // (and the holder the held table names is the enemy whose equipment user lets go: coop_eq_slot_own takes a thing
+        // with an equipment component in a reused record, which may be another enemy's weapon)
+        if (!w || !holder || coop_enemy_role(holder) != 1 || !coop_eq_points_to(eu, holder)) return 0;
         char hn[48];
         float at[3] = {0};
         coop_actor_name(holder, hn, sizeof hn);
