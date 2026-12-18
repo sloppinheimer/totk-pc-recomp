@@ -1556,6 +1556,13 @@ only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); 
 - The warp a teleport leaves (main+0x269b88) moves every dynamic body of the actor with its main body, by SetTransform
   (main+0x2a61c4, "ExecWarp_Dynamic"; WarpMode 2 is left alone). An actor teleported each frame so takes its loose pieces'
   contacts: a Construct copy's fell through the ground. **read**; **measured** 2026-12-01 (build/rune2-1201/Zonau_Robot_D)
+- A fort Talus's deck (RigidBody_Fort, its body list's body 10: entity set 0's body 9, bone 32, keyframed, WarpMode 0)
+  turns with its look against the root, 5 to 35 degrees in a fight. On a copy whose model phase draws its owner's
+  bones, set 0's bodies 0 to 3 and 9 stood off their bones' targets by the owner's turn after the phase, for seconds,
+  and the deck kept its root's turn: the warp puts a keyframed body at the bone it reads in the copy's calc, before the
+  owner's pose is drawn. **measured** 2026-12-18 (build/survey-2026-12-18/Golem_Fort, the "bonebody" and "rider"
+  lines of both games); that the warp reads the copy's own clip pose, and that body 10 is set 0's body 9 (the main
+  body first, then the set's ten), are **inferred**.
 - Motion type main+0xae4300(body, 0 static / 1 keyframed / 2 dynamic); body = [[[comps+0x50]+0x20]+0x150]. A static
   main body under ForceSetMatrix each frame: actor and body at the pose asked the next frame, to the millimetre,
   upright. A keyframed body sank 3.3 m through the floor. **measured** 2026-11-15 (runs 6, 7).
