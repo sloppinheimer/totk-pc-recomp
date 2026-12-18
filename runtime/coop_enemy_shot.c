@@ -2568,10 +2568,10 @@ int en_shs_msg(const CoopCtrMsg *m) {
         return 1;
     }
     atomic_fetch_add(&hs_rev, 1);
-    for (int k = 0; k < SHOT_N; k++) {   // (a restated prepare still waiting, through a stand, that this sleep ends: not made after it; marked, its copy's thread frees it)
+    for (int k = 0; k < SHOT_N; k++) {   // (a restated prepare still waiting, through a stand, that this later sleep of the same game's ends: not made after it; marked, its copy's thread frees it)
         Shot *h = &shots[k];
         int st = atomic_load_explicit(&h->state, memory_order_acquire);
-        if ((st == 2 || st == 3) && h->restate && enid_eq(h->id, q->id) && q->via == h->via && (q->fn == 0x1bfa87c || (q->a1 == h->key && (q->fn == 0x1bfa4e0 || (int32_t)q->a2 == h->idx)))) atomic_store(&h->ended, 1);
+        if ((st == 2 || st == 3) && h->restate && h->from == en_peer_id(m->from) && q->ns >= h->ns && enid_eq(h->id, q->id) && q->via == h->via && (q->fn == 0x1bfa87c || (q->a1 == h->key && (q->fn == 0x1bfa4e0 || (int32_t)q->a2 == h->idx)))) atomic_store(&h->ended, 1);
     }
     {   // (an enemy run here: its old owner's sleep of a record whose prepare at the hand-over waits here, made after that
         // prepare, ends it: "A prepare at a hand-over", en_shot_owned_precalc)
@@ -2897,7 +2897,7 @@ static int restate_due(uint64_t actor, EnCell *m, Shot *h, int self) {
     int held = 0;   // (its owner's newest statement, at the restatement's time or later, still holds the record)
     plat_mutex_lock(&hs_lk);
     for (int k = 0; k < HS_IN_N && !held; k++)
-        held = hs_in[k].cell == en_cell(m) + 1 && hs_in[k].key == h->key && enid_eq(hs_in[k].id, h->id) && hs_in[k].epoch == h->epoch && hs_in[k].ns >= h->ns && h->idx >= 0 && h->idx < hs_in[k].n && (hs_in[k].mask >> h->idx & 1);
+        held = hs_in[k].cell == en_cell(m) + 1 && hs_in[k].key == h->key && enid_eq(hs_in[k].id, h->id) && hs_in[k].from == en_tab[ei].owner && hs_in[k].epoch == h->epoch && hs_in[k].gen == en_tab[ei].gen && hs_in[k].ns >= h->ns && h->idx >= 0 && h->idx < hs_in[k].n && (hs_in[k].mask >> h->idx & 1);
     plat_mutex_unlock(&hs_lk);
     if (!held) { atomic_fetch_add(&n_hs_rs_other, 1); return 0; }
     return 1;
@@ -2917,13 +2917,14 @@ static void hs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     Enid id = en_tab[ei].id;
     uint64_t s = coop_rd_ptr(coop_actor_comps(actor) + 0x448), now = en_now();
     uint32_t fr = coop_sess_frame_no(), ak = arrow_key(actor);
-    uint32_t rev = atomic_load(&hs_rev), ep = en_tab[ei].epoch;   // (before the look at what waits: a message taken since undoes the decision)
+    uint64_t ow = en_tab[ei].owner;
+    uint32_t rev = atomic_load(&hs_rev), ep = en_tab[ei].epoch, gen = en_tab[ei].gen;   // (before the look at what waits: a message taken since undoes the decision)
     int busy = hs_busy(id, cell, -1), nt = 0;
     struct { uint32_t key; int32_t idx; } todo[8];
     plat_mutex_lock(&hs_lk);
     for (int k = 0; k < HS_IN_N; k++) {
         if (hs_in[k].cell != cell + 1) continue;
-        if (!enid_eq(hs_in[k].id, id) || en_tab[ei].owner != hs_in[k].from || hs_in[k].epoch != ep || hs_in[k].gen != en_tab[ei].gen || fr - hs_in[k].frame > 300) { hs_in[k].cell = 0; continue; }   // (another enemy's, another owner's, or old)
+        if (!enid_eq(hs_in[k].id, id) || hs_in[k].from != ow || hs_in[k].epoch != ep || hs_in[k].gen != gen || fr - hs_in[k].frame > 300) { hs_in[k].cell = 0; continue; }   // (another enemy's, another owner's, or old)
         int oid = hs_in[k].owner;
         uint16_t taken = 0;
         if (busy || fr - hs_in[k].frame > 90 || !s || hs_in[k].key == ak) continue;   // (not due yet, or no longer said)
@@ -2942,7 +2943,7 @@ static void hs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     for (int t = 0; t < nt; t++) {
         uint64_t r = rec_at(s, todo[t].key, todo[t].idx), p = rec_proj(r);
         uint8_t before = 0, after = 0;
-        if (atomic_load(&hs_rev) != rev || en_tab[ei].epoch != ep || atomic_load(&m->state) != EM_COPY) break;   // (a shot, a sleep, a statement or an owner came meanwhile)
+        if (atomic_load(&hs_rev) != rev || en_tab[ei].epoch != ep || en_tab[ei].owner != ow || en_tab[ei].gen != gen || !enid_eq(en_tab[ei].id, id) || atomic_load(&m->state) != EM_COPY) break;   // (a shot, a sleep, a statement or an owner came meanwhile)
         if (!r || !coop_rd(r + 0xdf, &before, 1) || before != 1) continue;
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);

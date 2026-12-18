@@ -31,8 +31,9 @@ enum { ENM_SHS = 1, ENM_PROJ };
 typedef int PlatMutex;
 #define PLAT_MUTEX_INIT 0
 static void plat_mutex_lock(PlatMutex *m) { (void)m; }
-static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static En en_tab[EN_N];
+static int take_over_at_unlock;
+static void plat_mutex_unlock(PlatMutex *m) { (void)m; if (take_over_at_unlock) en_tab[0].owner = 4; }
 static EnCell cellv = { .state = EM_COPY };
 static _Atomic uint32_t hs_rev;
 static Shot shots[SHOT_N];
@@ -117,7 +118,9 @@ int main(void) {
     want(!restate_due(act, &cellv, h, 0), "not after its owner's sleep of the record came");
     h->ended = 0, en_tab[0].epoch = 3;
     want(!restate_due(act, &cellv, h, 0), "not one of an earlier ownership");
-    en_tab[0].epoch = 1;
+    en_tab[0].epoch = 1, en_tab[0].gen = 10;
+    want(!restate_due(act, &cellv, h, 0), "not on a statement about the cell's earlier actor");
+    en_tab[0].gen = gen;
     MShs none = last_shs;
     none.a2 = 0, hs_take(&none, &from1);
     want(!restate_due(act, &cellv, h, 0), "not where its owner's newest statement holds it no more");
@@ -143,6 +146,9 @@ int main(void) {
     want(!slept, "nothing within the grace");
     runs = 0, step(40), hs_precalc(&c, act, &cellv);
     want(!slept, "nothing while the world stands");
+    runs = 1, hs_take(&last_shs, &from1), hs_precalc(&c, act, &cellv), step(40), take_over_at_unlock = 1, hs_precalc(&c, act, &cellv);
+    want(!slept, "nothing when the owner changes, its epoch the same, as it decides");
+    take_over_at_unlock = 0, en_tab[0].owner = 1, runs = 0, hs_precalc(&c, act, &cellv);
     runs = 1, hs_take(&last_shs, &from1), hs_precalc(&c, act, &cellv);
     want(!slept, "nor the moment it runs again: the grace begins anew");
     step(40), hs_precalc(&c, act, &cellv);
