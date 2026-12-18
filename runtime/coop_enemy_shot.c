@@ -2049,10 +2049,24 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
 // hash, index), as en_shot_end_held's is: nothing flies late (the shot is still not made), and the projectile leaves the
 // hand. A part asleep here while its owner's is awake is woken a second on and shown at its owner's place
 // (coop_enemy_copy.c part_wake_follow); an arrow or a rock goes back to its pool. Only for a shoot of the enemy's own
-// Shooter or of a held thing's (not a fused fruit's, not a projectile's own), on a record prepared here. Counted.
-static _Atomic uint32_t n_unhold;
-static void drop_unhold(Cpu *c, uint64_t actor, Shot *h) {
-    if (h->kind != 2 || h->sub || (h->via & 0x80) || h->id.b == EN_DRAGON_B) return;
+// Shooter or of a held thing's (not a fused fruit's, not a projectile's own), on a record prepared here, and only for a
+// shoot stated by the game that runs the enemy now (a shoot of an earlier owner's could name a record its new owner has
+// prepared since: the review of dfb64c17). Its own prepare still waiting goes with it (a prepare is kept 3 s through a
+// stand, a shoot 1 s: made after the shoot's drop it would hold the projectile again; the same review). Counted.
+static _Atomic uint32_t n_unhold, n_unhold_prep;
+static void drop_unhold(Cpu *c, uint64_t actor, EnCell *m, Shot *h) {
+    if (h->kind != 2) return;
+    for (int k = 0; k < SHOT_N; k++) {   // (its record's prepares stated before it, not yet made here: not made at all)
+        Shot *p = &shots[k];
+        int st = atomic_load_explicit(&p->state, memory_order_acquire);
+        if (p == h || (st != 2 && st != 3) || p->actor || p->own || p->kind != 1 || !enid_eq(p->id, h->id) || p->key != h->key || p->idx != h->idx || p->via != h->via ||
+            p->sub != h->sub || (h->sub && (p->pkey != h->pkey || p->pidx != h->pidx)) || (int16_t)(p->seq - h->seq) >= 0)
+            continue;
+        if (atomic_compare_exchange_strong(&p->state, &st, 0)) atomic_fetch_add(&n_unhold_prep, 1);
+    }
+    if (h->sub || (h->via & 0x80) || h->id.b == EN_DRAGON_B) return;
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, h->id) || !h->from || h->from != en_peer_id(en_tab[ei].owner)) return;
     uint64_t of = via_actor(actor, h->via), s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0, r = s ? rec_at(s, h->key, h->idx) : 0;
     uint8_t rs = 0;
     if (!r || !coop_rd(r + 0xdf, &rs, 1) || rs != 1) return;
@@ -2067,21 +2081,37 @@ static void drop_unhold(Cpu *c, uint64_t actor, Shot *h) {
     coop_rd(r + 0xdf, &after, 1);
     uint32_t n = atomic_fetch_add(&n_unhold, 1) + 1;
     if (n <= 20 || coop_debug())
-        rt_log("coop: en: shot: the copy %llx's dropped shoot of %08x/%d: its prepared projectile %llx put to sleep, record state 1 -> %u (enemy %016llx, number %u; %u so far)", (unsigned long long)actor, h->key, h->idx,
-               (unsigned long long)rec_proj(r), after, (unsigned long long)h->id.a, (unsigned)h->seq, n);
+        rt_log("coop: en: shot: the copy %llx's dropped shoot of %08x/%d: its prepared projectile %llx put to sleep, record state 1 -> %u (enemy %016llx, number %u; %u so far, %u prepares not made with them)", (unsigned long long)actor, h->key, h->idx,
+               (unsigned long long)rec_proj(r), after, (unsigned long long)h->id.a, (unsigned)h->seq, n, atomic_load(&n_unhold_prep));
 }
 
 // ---- A prepare at a hand-over, made by the game that took the enemy (en_shot_phase0 says why) ---------------------------
 // On the enemy's own thread, before its calc, as a copy's replay is: on a record not prepared here (+0xdf not 1) whose
 // projectile is asleep (one awake is in use here: left), with its owner's request block as a copy's prepare gets it, and
 // its bone kept for the record's bone follow. Not stated to the other games: its old owner's game made it itself
-// (tl_replay, en_shot_hook). Counted: made, refused or not tried.
+// (tl_replay, en_shot_hook). Made OWN_WAIT after it came, and not at all when its old owner's shoot of that record, stated
+// after it, came meanwhile (that shoot is dropped here as "run here": the shot was over before the take), nor after its
+// old owner's sleep of it (en_shs_msg): only a hold still on at the hand-over is made (the review of dfb64c17). Its reserve
+// child is told it was prepared, as every prepare's is (en_reserve_prepared). Counted: made, refused or not tried.
+#define OWN_WAIT (SEC / 5)
 static _Atomic uint32_t n_own_prep, n_own_prep_not;
 void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = en_cell(m);
     for (int i = 0; i < SHOT_N; i++) {
         Shot *h = &shots[i];
         if (atomic_load_explicit(&h->state, memory_order_acquire) != 3 || !h->own || h->cell != cell) continue;
+        if (en_now() - h->taken_ns < OWN_WAIT) continue;
+        int shot_since = 0;
+        for (int k = 0; k < SHOT_N && !shot_since; k++) {
+            int st = atomic_load_explicit(&shots[k].state, memory_order_relaxed);
+            shot_since = (st == 2 || st == 3) && !shots[k].actor && shots[k].kind == 2 && shots[k].from == h->from && enid_eq(shots[k].id, h->id) && shots[k].key == h->key &&
+                         shots[k].idx == h->idx && shots[k].via == h->via && !shots[k].sub && (int16_t)(shots[k].seq - h->seq) > 0;
+        }
+        if (shot_since) {
+            atomic_fetch_add(&n_own_prep_not, 1);
+            atomic_store(&h->state, 0);
+            continue;
+        }
         uint64_t of = via_actor(actor, h->via), s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0, r = s ? rec_at(s, h->key, h->idx) : 0, rp = r ? rec_proj(r) : 0;
         uint8_t rs = 0xff;
         int32_t ps = -1;
@@ -2099,6 +2129,7 @@ void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, (uint64_t)(uintptr_t)q);
             tl_replay = was;
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            if (ret & 1) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
             if ((ret & 1) && h->bone[0]) bf_add(rec_proj(r), coop_rd_ptr(s + 0x18), 0, h->bone);
             if (!(ret & 1)) why = "the call refused";
         }
@@ -2130,7 +2161,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             seen[i] = 1;
             Shot *h = &shots[i];
             if (h->end_hold) {   // (dropped by phase 0 as due while the world stood: its hold ended, drop_unhold)
-                drop_unhold(c, actor, h);
+                drop_unhold(c, actor, m, h);
                 atomic_store(&h->state, 0);
                 continue;
             }
@@ -2165,7 +2196,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         rt_log("coop: en: shot: the copy %llx's shoot of %08x/%d not made: %.2f s past due, a miss (%.2f s of its %.2f s wait in a stand) (enemy %016llx, number %u, pc %.3f)",
                                (unsigned long long)actor, h->key, h->idx, (double)(en_now() - h->due_ns) / 1e9, (double)h->stood_ns / 1e9, (double)wait / 1e9, (unsigned long long)h->id.a, (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
                 }
-                drop_unhold(c, actor, h);
+                drop_unhold(c, actor, m, h);
                 atomic_store(&h->state, 0);
                 continue;
             }
@@ -2483,6 +2514,19 @@ int en_shs_msg(const CoopCtrMsg *m) {
             break;
         }
         return 1;
+    }
+    {   // (an enemy run here: its old owner's sleep of a record whose prepare at the hand-over waits here, made after that
+        // prepare, ends it: "A prepare at a hand-over", en_shot_owned_precalc)
+        int fid = en_peer_id(m->from);
+        for (int k = 0; fid && k < SHOT_N; k++) {
+            Shot *h = &shots[k];
+            int st = atomic_load_explicit(&h->state, memory_order_acquire);
+            if ((st != 2 && st != 3) || h->actor || h->kind != 1 || h->from != fid || !enid_eq(h->id, q->id) || h->via != q->via || (int16_t)(q->seq - h->seq) < 0) continue;
+            if (q->fn == 0x1bfa698 ? (q->a1 != h->key || (int32_t)q->a2 != h->idx) : q->fn == 0x1bfa4e0 ? q->a1 != h->key : q->fn != 0x1bfa87c) continue;
+            int run_here = 0;
+            for (int i = 0; i < EN_N && !run_here; i++) run_here = en_tab[i].used && enid_eq(en_tab[i].id, q->id) && en_tab[i].owner == me;
+            if (run_here && atomic_compare_exchange_strong(&h->state, &st, 0)) atomic_fetch_add(&n_own_prep_not, 1);
+        }
     }
     for (int k = 0; k < SHSQ; k++) {   // (one older than 240 frames was never made: its copy went; freed, as shots[] is)
         int c = atomic_load(&shsq[k].cell);
