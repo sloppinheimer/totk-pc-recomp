@@ -183,7 +183,7 @@ static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
 }
 
 // This game's lasting text of a bone name (a record keeps the pointer while its projectile is held; the few names in
-// use are kept for the session).
+// use are kept for the session). NULL when there is no room for a new one.
 static const char *bone_text(const char *s) {
     static char tab[64][BONE_SZ];
     static _Atomic int used[64];   // 0 free, 1 being written, 2 set
@@ -193,7 +193,7 @@ static const char *bone_text(const char *s) {
         while (atomic_load(&used[i]) == 1) {}
         if (!strcmp(tab[i], s)) return tab[i];
     }
-    return "";
+    return NULL;
 }
 
 static Shot *shot_take(void) {
@@ -1819,43 +1819,51 @@ void coop_recall_follow(Cpu *c) {
                                 (unsigned long long)q.id.a, (unsigned long long)p, q.phase, atomic_load(&n_rcl_followed), atomic_load(&n_rcl_missing));
     }
 }
-// The sleeps other games state of the enemies they run, kept OWN_SLP_KEEP, longer than any due shot waits, for "A prepare at a
-// hand-over" (en_shot_owned_precalc). A sleep goes out at once and the prepare it ends at the next phase 0, so it can
-// come first, and the enemy may become this game's between the two. The newest of each kind is kept: one record's
-// (main+0x1bfa698), a name's (main+0x1bfa4e0: key), all (main+0x1bfa87c). A prepare numbered at most the sleep's number was
-// made before it. Written on the net tick, read by phase 0 and the enemy's own thread, under own_slp_lk. One pushed out
-// before its time leaves no prepare sure, so none is made until it would have gone.
-#define OWN_SLP_N 256
-#define OWN_SLP_KEEP (4 * SEC)
-static struct { uint64_t ns; Enid id; int from; uint32_t fn, key; int32_t idx; uint8_t via; uint16_t seq; } own_slp[OWN_SLP_N];   // (ns 0: free)
-static uint64_t own_slp_lost;   // (when one was last pushed out before its time)
-static PlatMutex own_slp_lk = PLAT_MUTEX_INIT;
+// What ends a hold, as other games state it of the enemies they run, kept OWN_END_KEEP, longer than any due shot waits,
+// for "A prepare at a hand-over" (en_shot_owned_precalc). A sleep goes out at once and the prepare it ends at the next
+// phase 0, so it can come first, and the enemy may become this game's between the two; a shoot of an enemy run here is
+// freed (en_shot_phase0) long before a prepare that waits for its enemy's calc. The newest of each kind is kept: a
+// record's sleep (main+0x1bfa698), a name's (main+0x1bfa4e0: key), all (main+0x1bfa87c), and a record's shoot. A sleep
+// carries the number of the last shot before it, so it ends the prepares numbered at most that; a shoot those before it.
+// Written on the net tick, read by phase 0 and the enemy's own thread, under own_end_lk, the time read under it too (a
+// time read before it can be older than one written while it was waited for). One pushed out before its time leaves no
+// prepare sure, so none is made until it would have gone.
+#define OWN_END_N 256
+#define OWN_END_KEEP (4 * SEC)
+static struct { uint64_t ns; Enid id; int from; uint32_t fn, key; int32_t idx; uint8_t via; uint16_t seq; } own_end[OWN_END_N];   // (ns 0: free)
+static uint64_t own_end_lost;   // (when one was last pushed out before its time)
+static PlatMutex own_end_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_own_prep, n_own_prep_not;
-static void own_slp_put(const MShs *q, int from) {
-    uint32_t key = q->fn == 0x1bfa87c ? 0 : q->a1;
-    int32_t idx = q->fn == 0x1bfa698 ? (int32_t)q->a2 : -1;
+static void own_end_put(Enid id, uint64_t from, uint32_t fn, uint32_t key, int32_t idx, uint8_t via, uint16_t seq) {   // (the net tick, under en_lock)
+    En *e = en_find(id);
+    int fid = en_peer_id(from), at = -1, old = 0;
+    if (!e || !fid || !(e->owner == from || (e->owner == coop_ctr_me() && e->take_from == fid))) return;   // (from the game that runs the enemy, or the one this game took it from: README rule 7)
+    if (fn == 0x1bfa87c) key = 0;
+    if (fn == 0x1bfa87c || fn == 0x1bfa4e0) idx = -1;
+    plat_mutex_lock(&own_end_lk);
     uint64_t now = en_now();
-    int at = -1, old = 0;
-    plat_mutex_lock(&own_slp_lk);
-    for (int i = 0; i < OWN_SLP_N && at < 0; i++) {
-        if (own_slp[i].ns && own_slp[i].from == from && own_slp[i].fn == q->fn && own_slp[i].key == key && own_slp[i].idx == idx && own_slp[i].via == q->via && enid_eq(own_slp[i].id, q->id)) at = i;
-        else if (own_slp[i].ns < own_slp[old].ns) old = i;
+    for (int i = 0; i < OWN_END_N && at < 0; i++) {
+        if (own_end[i].ns && own_end[i].from == fid && own_end[i].fn == fn && own_end[i].key == key && own_end[i].idx == idx && own_end[i].via == via && enid_eq(own_end[i].id, id)) at = i;
+        else if (own_end[i].ns < own_end[old].ns) old = i;
     }
     if (at < 0) {
         at = old;
-        if (own_slp[at].ns && now - own_slp[at].ns < OWN_SLP_KEEP) own_slp_lost = now;
+        if (own_end[at].ns && now - own_end[at].ns < OWN_END_KEEP) own_end_lost = now;
     }
-    own_slp[at].ns = now, own_slp[at].id = q->id, own_slp[at].from = from, own_slp[at].fn = q->fn, own_slp[at].key = key, own_slp[at].idx = idx, own_slp[at].via = q->via, own_slp[at].seq = q->seq;
-    plat_mutex_unlock(&own_slp_lk);
+    own_end[at].ns = now, own_end[at].id = id, own_end[at].from = fid, own_end[at].fn = fn, own_end[at].key = key, own_end[at].idx = idx, own_end[at].via = via, own_end[at].seq = seq;
+    plat_mutex_unlock(&own_end_lk);
 }
-static int own_slept(const Shot *h) {   // 1: its old owner put that record to sleep after this prepare, or may have
+static int own_ended(const Shot *h) {   // 1: its old owner ended that prepare's hold, or may have
+    plat_mutex_lock(&own_end_lk);
     uint64_t now = en_now();
-    plat_mutex_lock(&own_slp_lk);
-    int hit = own_slp_lost && now - own_slp_lost < OWN_SLP_KEEP;
-    for (int i = 0; i < OWN_SLP_N && !hit; i++)
-        hit = own_slp[i].ns && now - own_slp[i].ns < OWN_SLP_KEEP && own_slp[i].from == h->from && own_slp[i].via == h->via && enid_eq(own_slp[i].id, h->id) && (int16_t)(own_slp[i].seq - h->seq) >= 0 &&
-              (own_slp[i].fn == 0x1bfa87c || (own_slp[i].key == h->key && (own_slp[i].fn == 0x1bfa4e0 || own_slp[i].idx == h->idx)));
-    plat_mutex_unlock(&own_slp_lk);
+    int hit = own_end_lost && now - own_end_lost < OWN_END_KEEP;
+    for (int i = 0; i < OWN_END_N && !hit; i++) {
+        if (!own_end[i].ns || now - own_end[i].ns >= OWN_END_KEEP || own_end[i].from != h->from || own_end[i].via != h->via || !enid_eq(own_end[i].id, h->id)) continue;
+        uint32_t fn = own_end[i].fn;
+        int16_t d = (int16_t)(own_end[i].seq - h->seq);
+        hit = (fn == FN_SHOOT ? d > 0 : d >= 0) && (fn == 0x1bfa87c || (own_end[i].key == h->key && (fn == 0x1bfa4e0 || own_end[i].idx == h->idx)));
+    }
+    plat_mutex_unlock(&own_end_lk);
     return hit;
 }
 void en_shot_phase0(void) {
@@ -1963,7 +1971,7 @@ void en_shot_phase0(void) {
         }
         if (e && e->owner == me && e->cell >= 0 && h->kind == 1 && !h->sub && !h->fruit && !(h->via & 0x80) && h->id.b != EN_DRAGON_B && h->from &&
             h->from == e->take_from && e->take_ns && (h->taken_ns > e->take_ns ? h->taken_ns - e->take_ns : e->take_ns - h->taken_ns) < SEC) {
-            if (own_slept(h)) { atomic_fetch_add(&n_own_prep_not, 1), atomic_store(&h->state, 0); continue; }   // (its old owner's sleep of it came first)
+            if (own_ended(h)) { atomic_fetch_add(&n_own_prep_not, 1), atomic_store(&h->state, 0); continue; }   // (its old owner's sleep of it came first)
             h->cell = e->cell, h->own = 1, h->due_ns = en_now();
             atomic_store(&h->state, 3);
             continue;
@@ -2045,6 +2053,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->restate = ms->kind == 3;
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = h->restate ? 1 : ms->kind, h->fruit = h->restate ? 0 : ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B && !h->restate) cseq_taken(ms->id, m->from, ms->seq);   // (a restatement is no shot of its own)
+    if (ms->kind == 2 && ms->sub != 1 && ms->id.b != EN_DRAGON_B) own_end_put(ms->id, m->from, FN_SHOOT, ms->key, ms->idx, ms->via, ms->seq);   // (it ends its record's hold: "A prepare at a hand-over")
     if (h->restate) { En *re = en_find(ms->id); h->epoch = re ? re->epoch : 0; atomic_fetch_add(&n_hs_rs_taken, 1); }
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->start, ms->start, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
     h->from = from;
@@ -2055,6 +2064,12 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     return 1;
 }
 
+// 1: the vtable of one of the game's shoot requests. They are one family: each class's type check (slot 0) ends at the
+// parent type main+0x186fba8 and shares slot 2, main+0x186f1e8, which only five tables hold; the one left out here,
+// main+0x361e9f8, is the parent's own, its methods unfilled [read, Ghidra 2026-12-18].
+static int shoot_table(uint64_t vt) {
+    return vt == MOD_MAIN_BASE + 0x361e9a8 || vt == MOD_MAIN_BASE + 0x3672380 || vt == MOD_MAIN_BASE + 0x3672538 || vt == MOD_MAIN_BASE + 0x3672590;
+}
 // The owner's request block rebuilt in q, for this game's call. NULL when it is ready, else why the call is not made.
 // Pointers into the block go where the block is now. What the game follows is written here or checked, never taken from
 // the message (README rule 7) [read, Ghidra 2026-12-18: main+0x1bf9af8, main+0x1bfbc44, and main+0xc37960, which copies the
@@ -2063,7 +2078,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
 //     the pointer + the capacity - 1 of each cell. A block not laid out as known is refused (cells_at answers 0). A shoot
 //     whose flags say it has no parameters gets an empty header;
 //   - a prepare's Q+8, the track bone's name, read whatever it holds: this game's lasting text of it;
-//   - a shoot's Q+0, its vtable, called at +0 and +0x30: refused unless it lies in main and both slots point into main;
+//   - a shoot's Q+0, its vtable, called at +0 and +0x30: refused unless it is one of the game's own (shoot_table);
 //   - the text cells: texts_foreign.
 // Cell types 6, 9, 0xd, 0xe and 0x14 hold eight bytes not known to be an address or not: passed on as they are.
 static const char *block_here(const Shot *h, uint8_t *q, int *co_out) {
@@ -2088,17 +2103,16 @@ static const char *block_here(const Shot *h, uint8_t *q, int *co_out) {
         uint64_t tp = (uint64_t)(uintptr_t)(cell + 0x14);
         memcpy(cell + 8, &tp, 8), memcpy(cell + 0x10, &ncap, 4), cell[0x14 + 0x7f] = 0;
     }
+    if (texts_foreign(q, here, co) >= 0) return "a text cell points into its owner's memory";
     if (h->kind == 2) {
-        uint64_t vt, f0, f6;
+        uint64_t vt;
         memcpy(&vt, q, 8);
-        if ((vt & 7) || vt < MOD_MAIN_BASE || vt >= MOD_MAIN_BASE + MOD_MAIN_SIZE - 0x38 || !coop_rd(vt, &f0, 8) || !coop_rd(vt + 0x30, &f6, 8) ||
-            (f0 & 3) || f0 < MOD_MAIN_BASE || f0 >= MOD_MAIN_BASE + MOD_MAIN_SIZE || (f6 & 3) || f6 < MOD_MAIN_BASE || f6 >= MOD_MAIN_BASE + MOD_MAIN_SIZE)
-            return "its block names no table of the game's functions";
-    } else {
+        if (!shoot_table(vt)) return "its block is none of the game's shoot requests";
+    } else {   // (last: only a block that is made takes room for its bone's name)
         uint64_t bone = (uint64_t)(uintptr_t)bone_text(h->bone);
+        if (!bone) return "no room for its bone's name";
         memcpy(q + 8, &bone, 8);
     }
-    if (texts_foreign(q, here, co) >= 0) return "a text cell points into its owner's memory";
     *co_out = co;
     return NULL;
 }
@@ -2209,12 +2223,11 @@ static void drop_unhold(Cpu *c, uint64_t actor, EnCell *m, Shot *h) {
 // On the enemy's own thread, before its calc, as a copy's replay is: on a record not prepared here (+0xdf not 1) whose
 // projectile is asleep (one awake is in use here: left), with its owner's request block as a copy's prepare gets it, and
 // its bone kept for the record's bone follow. Not stated to the other games: its old owner's game made it itself
-// (tl_replay, en_shot_hook). Made OWN_WAIT after it came, and not at all when its old owner's shoot of that record, stated
-// after it, came meanwhile (that shoot is dropped here as "run here": the shot was over before the take), nor after its
-// old owner's sleep of it (own_slept): only a hold still on at the hand-over is made (the review of dfb64c17). The slot is
-// claimed first (SHOT_MAKING), so no other thread frees it while its block is read; a sleep that comes meanwhile is found
-// by the last look before the call. One that comes after the call is not made here. Its reserve child is told it was prepared, as every
-// prepare's is (en_reserve_prepared). Counted: made, refused or not tried.
+// (tl_replay, en_shot_hook). Made OWN_WAIT after it came, and not at all once its old owner shot that record or put it to
+// sleep after it (own_ended): only a hold still on at the hand-over is made (the review of dfb64c17). The slot is claimed
+// first (SHOT_MAKING), so no other thread frees it while its block is read; a sleep that comes meanwhile is found by the
+// last look before the call. One that comes after the call is not made here. Its reserve child is told it was prepared,
+// as every prepare's is (en_reserve_prepared). Counted: made, refused or not tried.
 #define OWN_WAIT (SEC / 5)
 void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = en_cell(m);
@@ -2225,13 +2238,7 @@ void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         int due = 3;
         if (!atomic_compare_exchange_strong(&h->state, &due, SHOT_MAKING)) continue;
         if (!h->own || h->cell != cell) { due = SHOT_MAKING, atomic_compare_exchange_strong(&h->state, &due, 3); continue; }   // (the slot was used again since the look)
-        int shot_since = own_slept(h);
-        for (int k = 0; k < SHOT_N && !shot_since; k++) {
-            int st = atomic_load_explicit(&shots[k].state, memory_order_relaxed);
-            shot_since = (st == 2 || st == 3) && !shots[k].actor && shots[k].kind == 2 && shots[k].from == h->from && enid_eq(shots[k].id, h->id) && shots[k].key == h->key &&
-                         shots[k].idx == h->idx && shots[k].via == h->via && !shots[k].sub && (int16_t)(shots[k].seq - h->seq) > 0;
-        }
-        if (shot_since) {
+        if (own_ended(h)) {
             atomic_fetch_add(&n_own_prep_not, 1);
             atomic_store(&h->state, 0);
             continue;
@@ -2245,7 +2252,7 @@ void en_shot_owned_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         static __thread _Alignas(16) uint8_t q[Q_SZ];
         int co = 0;
         if (!why) why = block_here(h, q, &co);
-        if (!why && own_slept(h)) why = "its old owner put it to sleep meanwhile";
+        if (!why && own_ended(h)) why = "its old owner ended it meanwhile";
         if (!why) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
@@ -2658,11 +2665,7 @@ int en_shs_msg(const CoopCtrMsg *m) {
         int st = atomic_load_explicit(&h->state, memory_order_acquire);
         if ((st == 2 || st == 3) && h->restate && h->from == en_peer_id(m->from) && q->ns >= h->ns && enid_eq(h->id, q->id) && q->via == h->via && (q->fn == 0x1bfa87c || (q->a1 == h->key && (q->fn == 0x1bfa4e0 || (int32_t)q->a2 == h->idx)))) atomic_store(&h->ended, 1);
     }
-    for (int i = 0, fid = en_peer_id(m->from); fid && i < EN_N; i++) {   // (from the game that runs the enemy, or the one this game took it from: own_slp)
-        if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id)) continue;
-        if (en_tab[i].owner == m->from || (en_tab[i].owner == me && en_tab[i].take_from == fid)) own_slp_put(q, fid);
-        break;
-    }
+    own_end_put(q->id, m->from, q->fn, q->a1, (int32_t)q->a2, q->via, q->seq);   // ("A prepare at a hand-over")
     for (int k = 0; k < SHSQ; k++) {   // (one older than 240 frames was never made: its copy went; freed, as shots[] is)
         int c = atomic_load(&shsq[k].cell);
         if (c > 0 && coop_sess_frame_no() - shsq[k].frame > 240) atomic_compare_exchange_strong(&shsq[k].cell, &c, 0);

@@ -24,7 +24,7 @@ TESTS = {
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
     'coop_asb_words_test': ('coop_enemy_fx.c', ['=ASB_WIN', '=ASBW_N', '=asbw', 'asbw_find', 'asbw_use', 'asbw_age', 'asbw_add', '=ASB_Q', '=asb_q', '=asb_qhead', 'asb_own_cmp', 'asb_push', 'asb_take_ring']),
     'coop_held_test': ('coop_enemy_shot.c', ['=HS_GRACE', '=HS_HOLD', '=HC_N', '=hc', '=hc_next', '=hc_lk', 'hc_put', 'hc_get', '=HS_OUT_N', '=hs_out', 'hs_owner_scan', '=HS_IN_N', '=hs_in', '=hs_lk', 'hs_take', 'hs_busy', 'restate_due', 'hs_precalc']),
-    'coop_shot_own_test': ('coop_enemy_shot.c', ['=TEXT_CELL', '=SHOT_MAKING', '=SHSQ', '=shsq', 'bone_text', 'shot_take', 'cells_at', 'params_read', 'in_image', 'texts_foreign', 'block_here', '=OWN_SLP_N', '=OWN_SLP_KEEP', '=own_slp', '=own_slp_lost', '=own_slp_lk', 'own_slp_put', 'own_slept', '=OWN_WAIT', 'en_shot_owned_precalc', 'en_shs_msg']),
+    'coop_shot_own_test': ('coop_enemy_shot.c', ['=TEXT_CELL', '=SHOT_MAKING', '=SHSQ', '=shsq', 'bone_text', 'shot_take', 'cells_at', 'params_read', 'in_image', 'texts_foreign', 'shoot_table', 'block_here', '=OWN_END_N', '=OWN_END_KEEP', '=own_end', '=own_end_lost', '=own_end_lk', 'own_end_put', 'own_ended', '=OWN_WAIT', 'en_shot_owned_precalc', 'en_shs_msg']),
     'coop_moon_test': ('coop_enemy.c', ['=MOON_ASK_NS', 'moon_day', 'moon_ask', 'moon_watch', 'en_moon_local']),
     'coop_thrown_test': ('coop_enemy_loot.c', ['=HOLD_F', '=END_AGAIN_F', '=thrown', 'coop_enemy_loot_thrown_hold', 'coop_enemy_loot_thrown_spent', 'thrown_taken_up', 'thrown_end', 'thrown_watch', 'coop_enemy_loot_thrown_tick', 'coop_enemy_loot_thrown_word']),
     # (these three include runtime/coop_ctr.c whole, as SRC)

@@ -28,10 +28,12 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 #define FN_CHARGE 0x1b7b808
 #define HS_FN 0x1bfb2bc
 #define FN_PREPARE 0x1bf9af8
+#define FN_SHOOT 0x1bfbc44
+#define TABLE 0x3672380   // (a shoot request's vtable)
 #define COOP_ACTOR_STATE 0x24
 #define COOP_STATE_ASLEEP(st) ((st) == 3 || (st) == 6)
 #define ADDR(p) ((uint64_t)(uintptr_t)(p))
-static _Alignas(16) uint8_t img[0x400];   // (main's image: a table of functions at +0x100, a text at +0x200)
+static _Alignas(16) uint8_t img[0x3680000];   // (main's image: a text at +0x200)
 #define MOD_MAIN_BASE ADDR(img)
 #define MOD_MAIN_SIZE sizeof img
 #define MOD_SUBSDK0_BASE 1ull
@@ -40,7 +42,8 @@ static _Alignas(16) uint8_t img[0x400];   // (main's image: a table of functions
 #define MOD_SDK_SIZE 0ull
 typedef int PlatMutex;
 #define PLAT_MUTEX_INIT 0
-static void plat_mutex_lock(PlatMutex *m) { (void)m; }
+static void (*at_lock)(void);   // (what another thread does while this one waits for a lock)
+static void plat_mutex_lock(PlatMutex *m) { (void)m; if (at_lock) { void (*f)(void) = at_lock; at_lock = NULL; f(); } }
 static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static En en_tab[EN_N];
 static Shot shots[SHOT_N];
@@ -66,6 +69,7 @@ static uint64_t en_now(void) { return now_ns; }
 static int coop_debug(void) { return 0; }
 static int en_peer_id(uint64_t inc) { return (int)inc; }
 static int enid_eq(Enid a, Enid b) { return a.a == b.a && a.b == b.b; }
+static En *en_find(Enid id) { return enid_eq(en_tab[0].id, id) ? &en_tab[0] : NULL; }
 static int en_cell(const EnCell *m) { (void)m; return 0; }
 static void charge_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
 static void hs_take(const MShs *q, const CoopCtrMsg *m) { (void)q, (void)m; }
@@ -99,7 +103,7 @@ static void block(Shot *h, int kind) {   // (a whole block of one float and one 
     put32(h->q + c0, 3), strcpy((char *)h->q + c0 + 0x14, "Range");
     put32(h->q + c0 + 0xc8, 1), strcpy((char *)h->q + c0 + 0xc8 + 0x14, "XLinkKey");
     put64(h->q + c0 + 0xc8 + 0x98, QA + (uint64_t)c0 + 2 * 0xc8 + 0x18), strcpy((char *)h->q + c0 + 2 * 0xc8 + 0x18, "Attack");
-    if (kind == 2) put64(h->q, MOD_MAIN_BASE + 0x100), h->q[0x1939] = 8;
+    if (kind == 2) put64(h->q, MOD_MAIN_BASE + TABLE), h->q[0x1939] = 8;
     else put64(h->q + 8, FOREIGN);
 }
 static void sleep_from(uint32_t fn, uint32_t a1, uint32_t a2, uint16_t seq, uint64_t from) {
@@ -124,9 +128,10 @@ static void cancel_now(void) {
     took_it = t == &shots[0];
     if (t) t->state = 0;
 }
+static void sleep_late(void) { now_ns += 1000, sleep_from(0x1bfa698, 7, 1, 5, 1); }
 int main(void) {
     static Shot h;
-    put64(img + 0x100, MOD_MAIN_BASE + 0x40), put64(img + 0x130, MOD_MAIN_BASE + 0x44), strcpy((char *)img + 0x200, "Text");
+    strcpy((char *)img + 0x200, "Text");
     // the block
     block(&h, 1);
     want(ready(&h) && co == 0x30 && get64(q + 0x20) == ADDR(q) + 0x30, "a whole prepare is ready, its cells in this game's block");
@@ -159,8 +164,9 @@ int main(void) {
     want(ready(&h) && !co && get64(q + 0x10) == ADDR(q) + 0x20 && !*(uint32_t *)(q + 0x18), "but made with none where its flags say it has none");
     block(&h, 2), put64(h.q, FOREIGN);
     want(!ready(&h), "a shoot whose table lies elsewhere is refused");
-    block(&h, 2), put64(h.q, MOD_MAIN_BASE + 0x180);
-    want(!ready(&h), "and one whose table holds no functions");
+    put64(img + 0x100, MOD_MAIN_BASE + 0x40), put64(img + 0x130, MOD_MAIN_BASE + 0x44);
+    block(&h, 2), put64(h.q, MOD_MAIN_BASE + 0x100);
+    want(!ready(&h), "and one whose table is the game's but no shoot request's");
     // the hand-over: enemy 77 taken from game 1 by this game, 2
     en_tab[0] = (En){ .used = 1, .cell = 0, .owner = 2, .take_from = 1, .id = {77, 1, 0} };
     int32_t ps = 3;
@@ -184,15 +190,28 @@ int main(void) {
     want(!made() && !shots[0].state, "a sleep after the prepare came, before it is made, ends it");
 #ifndef OLD
     now_ns += 10 * SEC;
-    for (uint32_t i = 0; i < OWN_SLP_N; i++) sleep_from(0x1bfa4e0, 100 + i, 0, 1, 1);
+    for (uint32_t i = 0; i < OWN_END_N; i++) sleep_from(0x1bfa4e0, 100 + i, 0, 1, 1);
     own();
     want(made() == 1, "the sleeps kept, full, lose none");
     now_ns += 10 * SEC;
-    for (uint32_t i = 0; i <= OWN_SLP_N; i++) sleep_from(0x1bfa4e0, 100 + i, 0, 1, 1);
+    for (uint32_t i = 0; i <= OWN_END_N; i++) sleep_from(0x1bfa4e0, 100 + i, 0, 1, 1);
     own();
     want(!made(), "with one lost no prepare is sure: not made");
     now_ns += 10 * SEC, own();
     want(made() == 1, "until it would have gone");
+    now_ns += 10 * SEC, own(), at_lock = sleep_late;
+    want(!made(), "a sleep taken while the maker waits for the lock ends it");
+    Enid id = {77, 1, 0};
+    now_ns += 10 * SEC, own(), own_end_put(id, 1, FN_SHOOT, 7, 1, 0, 6), now_ns += 2 * SEC;
+    want(!made(), "its old owner's later shoot ends it, long after the shoot's own slot is freed");
+    now_ns += 10 * SEC, own_end_put(id, 1, FN_SHOOT, 7, 1, 0, 4), own();
+    want(made() == 1, "an earlier shoot of the record does not");
+    // (last: the names are kept for good)
+    for (int i = 0; i < 100; i++) block(&h, 1), snprintf(h.bone, sizeof h.bone, "Bad_%d", i), put64(h.q + 0x30 + 0xc8 + 0x98, FOREIGN), ready(&h);
+    block(&h, 1), strcpy(h.bone, "Weapon_L");
+    want(ready(&h) && !strcmp((char *)(uintptr_t)get64(q + 8), "Weapon_L"), "refused blocks take no room for their bones' names");
+    for (int i = 0; i < 100; i++) block(&h, 1), snprintf(h.bone, sizeof h.bone, "Bone_%d", i), ready(&h);
+    want(!ready(&h), "and with no room left a new name is refused, not emptied");
 #endif
     now_ns += 10 * SEC, own(), at_look = cancel_now;
     want(!made(), "a sleep while the prepare is being made stops its call");
