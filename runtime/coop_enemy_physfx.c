@@ -164,11 +164,37 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // build/night-moves/Lynel and Lynel_D the owner B's Roar from this helper (155141.49, 165881.47) came on neither copy,
 // the Roar its slot's trigger makes paired in both.
 #define PHX_EMIT_NODE 0x231ef30
+// And Colgera's own AI nodes (Enemy_DungeonBoss_Rito and its rematch, Rito_Underground), whose effect and sound keys are
+// written in the code, not in any graph or user table: no AINB of its pack or the global AI pack holds "WarpBall" or
+// "Fly_00" [read: the packs' bytes]. A copy runs no AI, so none came in its game: the enemy tour of 2026-12-18 had the
+// owner A's WarpBall_Disappear 2, WarpBall 2, RushAttack 1 and Fly_00 1 on none of B's copy, and the owner B's WarpBall 2
+// on none of A's (build/survey-2026-12-18/Rito_Underground, check.jsonl and check.txt) [seen].
+// - ExecuteDungeonBossRitoWarpEffect: its update main+0x22af76c (beside the class's name getter main+0x22afc4c) emits
+//   WarpBall (and, with its second bool input, RushAttack) through the XLink by-name emit main+0x2b7b4dc on both users
+//   (its fourth argument 2), its calls returning to main+0x22af7e0, 0x22af81c, 0x22af878 and 0x22af8a4, and
+//   with its first bool input clear WarpBall_Disappear through the by-key helper main+0x6d24a4, returning to
+//   main+0x22af9dc; each handle is then placed at the node's +0x24 (main+0x28e33e8) [read: its code, capstone]. That the
+//   update is the class's is inferred from where it lies; its keys are read.
+// - ExecuteDungeonBossRitoFlySound: main+0x22a0cb4 emits Fly_00, Fly_01 and Fly_02 (its fourth argument 1: the sound user alone) through
+//   main+0x2b7b4dc while each of the body shapes Spine_5, Spine_12 and Spine_19 holds, its calls returning to
+//   main+0x22a0d6c, 0x22a0e0c and 0x22a0eac, and stops each (main+0x6e34e8) once its shape is gone: held loops, whose ends are
+//   told as any other's [read: the code; the factory main+0x22a0b70 writes the keys and the class's vtable, whose
+//   name getter main+0x22a1030 returns the class's name].
+// main+0x2b7b4dc calls the by-name emit main+0x4db2c0 for each user (returning to main+0x2b7b538 and main+0x2b7b5a4),
+// whose call of main+0x340b94 returns to main+0x4db480; both keep a frame record (x29), so the node's own return is
+// two records up the stack [read: their prologues]. main+0x2b7b4dc has 18 calling sites, main+0x4db2c0 two more
+// callers: only these nodes' are taken.
+// Not carried: the place main+0x28e33e8 puts the warp ball at; the carried one is made at the copy's user's own place.
+#define PHX_BYNAME 0x4db480
+#define PHX_XL_BYNAME(f2) ((f2) == 0x2b7b538 || (f2) == 0x2b7b5a4)
+#define PHX_RITO_WARP(f3) ((f3) == 0x22af7e0 || (f3) == 0x22af81c || (f3) == 0x22af878 || (f3) == 0x22af8a4 || (f3) == 0x22af9dc)
+#define PHX_RITO_FLY(f3) ((f3) == 0x22a0d6c || (f3) == 0x22a0e0c || (f3) == 0x22a0eac)
 static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts: phx_cache_tick)
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
+    if (from == PHX_BYNAME) return PHX_XL_BYNAME(from2) && (PHX_RITO_WARP(from3) || PHX_RITO_FLY(from3));   // (Colgera's warp and wing sounds)
     if (from != 0x340ab8) return phx_from(from);
-    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0 || from3 == PHX_EMIT_NODE;   // (the ChemicalAttack node; the generic emit node)
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0 || from3 == PHX_EMIT_NODE || PHX_RITO_WARP(from3);   // (the ChemicalAttack node; the generic emit node; Colgera's WarpBall_Disappear)
     if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590 || from3 == PHX_SCRA_VIA_ENEMY;   // (a Gloom hand's MiasmaGround; ScraBuild_WaitEquipment)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
@@ -404,15 +430,15 @@ int coop_physfx_emit(Cpu *c) {
     if (u < 0x10000 || c->x[1] < 0x10000) return 0;
     uint32_t from = main_off(c->x[30]);
     int ride_from = PHX_RIDE_FROM(from);
-    if (!phx_from(from) && !ride_from) return 0;   // (the registers first: every actor's foot, contact and chemical emits come here)
+    if (!phx_from(from) && from != PHX_BYNAME && !ride_from) return 0;   // (the registers first: every actor's foot, contact and chemical emits come here)
     int n = atomic_load_explicit(&phx_c_n, memory_order_acquire), k = 0, kind = 0;
     for (; k < n && !kind; k++) kind = u == atomic_load_explicit(&phx_c_eu[k], memory_order_relaxed) ? 1 : u == atomic_load_explicit(&phx_c_su[k], memory_order_relaxed) ? 2 : 0;
     if (!kind) return 0;   // (no enemy of the sync's: nothing read)
     k--;
     if (ride_from && !atomic_load_explicit(&phx_c_rid[k], memory_order_relaxed)) return 0;   // (not a ridden mount: each game's own)
-    uint64_t fp = from == 0x340ab8 && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
+    uint64_t fp = (from == 0x340ab8 || from == PHX_BYNAME) && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
     uint32_t from2 = fp ? main_off(coop_rd_ptr(fp + 8)) : 0, from3 = 0;
-    if (from2 == 0x6d24e4 || from2 == 0x6d2538 || from2 == 0x4f4ea4 || from2 == 0x4f4ed8) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538 || from2 == 0x4f4ea4 || from2 == 0x4f4ed8 || (from == PHX_BYNAME && PHX_XL_BYNAME(from2))) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
     if (!ride_from && !phx_caller(from, from2, from3)) return 0;
     char key[48] = "";
     uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
