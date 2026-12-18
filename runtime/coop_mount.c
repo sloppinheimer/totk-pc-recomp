@@ -253,15 +253,19 @@ static int ride_off_due(int i, Enid id, uint64_t now) {
 // passed over for as long as the sender's game is the same (inc, its incarnation: a game started again counts from 1). And
 // a copy that rides is taken off only by a second "rides nothing" with no ride between: one that came late, over a newer
 // ride no frame had read yet, has nothing behind it to be told by, and a Yiga's copy once off is not seated again. The
-// owner's comes again OFF_GAP_NS after the first (ride_off_due).
+// owner's comes again OFF_GAP_NS after the first (ride_off_due). So too before a new owner's first word is taken
+// (coop_mount_forget clears mt_have, and the copy's rider is left where it sits): what it sits on is read then, and one known
+// to have ridden, whatever is read, waits for the second as well.
 static uint32_t in_serial[EN_N];
 static uint32_t in_off[EN_N];   // the first "rides nothing" since a ride, by its count (0 none)
 static uint64_t in_inc[EN_N];
-static int mount_pass_over(int i, const MMount *m, uint64_t inc) {
-    if (!mt_have[i] || inc != in_inc[i]) in_off[i] = 0;
+static int mount_pass_over(const En *e, const MMount *m, uint64_t inc) {
+    int i = (int)(e - en_tab);
+    if (inc != in_inc[i]) in_off[i] = 0;
     else if (m->serial && in_serial[i] && (int32_t)(m->serial - in_serial[i]) < 0) return 1;
     in_serial[i] = m->serial, in_inc[i] = inc;
-    if (mount_rides(m) || !mt_have[i] || !mount_rides(&mt[i]) || !m->serial) { in_off[i] = 0; return 0; }
+    int rides = mt_have[i] ? mount_rides(&mt[i]) : enid_eq(rode[i], e->id) || coop_rider_mount(coop_rider_of(e->actor), NULL, NULL);
+    if (mount_rides(m) || !rides || !m->serial) { in_off[i] = 0; return 0; }
     if (!in_off[i]) in_off[i] = m->serial;
     return in_off[i] == m->serial;
 }
@@ -921,7 +925,7 @@ static void mount_take_in(En *e, int from) {
     // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_frame_of)
     if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
     if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
-    if (mount_pass_over(i, &m, coop_ctr_incarnation(from))) return;
+    if (mount_pass_over(e, &m, coop_ctr_incarnation(from))) return;
     if (mount_rides(&m) || (m.pad[0] & MOUNT_RODE)) rode[i] = e->id;
     if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || m.pad[1] != mt[i].pad[1])
         rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u%s", e->name, (unsigned long long)e->id.a,
@@ -949,7 +953,7 @@ static void mount_take_in(En *e, int from) {
 // no statement of that epoch). Counted: rides cleared at a change of owner, and the new owners' first statements.
 // (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
-    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, atomic_store(&mring_n[i], 0), coop_an_forget(i);
+    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, in_serial[i] = in_off[i] = 0, in_inc[i] = 0, atomic_store(&mring_n[i], 0), coop_an_forget(i);
     if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
         MCell *x = &mc[cell];
         if (x->m.ride.a) atomic_fetch_add(&n_forget_ride, 1);
