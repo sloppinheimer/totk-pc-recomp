@@ -684,6 +684,7 @@ static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's Ragdol
 static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
 static void asb_take(EnCell *m, uint8_t n[4]);       // (the same: how many step backs its owner told per slot)
 static void as_took(uint64_t actor, EnCell *m);      // (below, "A carried frame at a change of owner")
+static void asb_drop(int cell);                      // (below: the step backs told for a cell and not taken, dropped)
 static void xlreq_send(uint64_t actor, EnCell *m);   // (below, "A copy's request slots")
 void en_fx_owned(uint64_t actor, EnCell *m) {
     en_holdkid_owned(actor, m);
@@ -970,6 +971,11 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (asp[cell].actor == actor && asp[cell].gen == agen && asp[cell].okey != okey) {   // (another owner or epoch: "A carried frame at a change of owner")
         if (as_carried(actor, m, cell)) as_settle(actor, cell, "a copy under another owner");
         asp[cell].okey = okey;
+        // (nor are an earlier owner's words: one told just before the change, or before this game took it over and kept
+        // through its time run here, would be given against the new owner's frames. Words of the new owner's that came
+        // since the change, at most this frame's, are lost with them; Codex's review of the carry's take-over)
+        asb_drop(cell);
+        for (int k = 0; k < 4; k++) asp[cell].told[k] = asp[cell].pend[k] = 0, asp[cell].told_at[k] = asp[cell].pend_at[k] = 0, asp[cell].renamed_at[k] = 0;
     }
     if (asp[cell].actor != actor || asp[cell].gen != agen) {
         asp[cell].actor = actor, asp[cell].gen = agen, asp[cell].okey = okey;
@@ -2464,6 +2470,7 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     // (and of this ownership: a baseline read in an earlier time this game ran it is no step from now; and one that a
     // carried frame given back made (as_settle) starts again: "A carried frame at a change of owner")
     uint32_t okey = as_okey(m);
+    asb_drop(cell);   // (words told for it as a copy and not taken: none is for an enemy run here, asb_msg)
     int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen || asb_own[cell].okey != okey;
     if (!fresh && atomic_exchange(&asb_rebase[cell], 0)) for (int k = 0; k < 4; k++) asb_own[cell].crc[k] = 0, asb_own[cell].fr[k] = -1;
     int missing = 0;
@@ -2532,6 +2539,7 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     }
     return 1;
 }
+static void asb_drop(int cell) { for (int k = 0; k < 4; k++) atomic_store(&asb_in[cell & (EN_MAP_N - 1)][k], 0); }
 static void asb_take(EnCell *m, uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell)
     int c = en_cell(m), any = 0;
     for (int k = 0; k < 4; k++) any |= (n[k] = atomic_exchange(&asb_in[c][k], 0)) != 0;
