@@ -1417,6 +1417,10 @@ becomes in another save is **open**.
   - The army manager main+0x1b1edcc; event and quest creates. Camps create nothing.
   - No node exists for a Chuchu's split or merge, a Stal's revive or a Gibdo's armour burn. "Transform" is not a death
     cause.
+- A holder slot can link back to the holder's own parent: a Stal head's ActorHolderParam (BoneHeadEnemyCommon) has a
+  slot BoneBody that its utility root's OneShotActorHolderTryConnectActor fills with its body **read** (research
+  enemy/moves parts-and-rain.md 1). A head awake and run by a game holds its body there: the co-op's holder walk took
+  the body for the head's child in the tester's follow play of 2026-12-18 **measured** (coop_enemy_rel.c walk_holder).
 - Identities the game gives: (parent, holder key hash, index below MaxActors) for holder children; (nest hash, slot
   0..0x3f) and (army owner hash, slot) while the occupant lives; auto-placed enemies have none.
 - An enemy made by a game's own spawner (a skeleton) stood at the other player's stand-in and played no clip in the game

@@ -670,6 +670,14 @@ int coop_enemy_front_point(uint64_t a, float out[3]) {
 // bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
 // (research enemy/moves Molduga.md, Q1). (The survey's talus-throw run read bone 0's final less the model's matrix place
 // as minus the actor's world place in both games: the finals are in the model's space.) Returns how many bones were read.
+// (coop_enemy_copy.c stal_head_follow's line) bone's parent-local record: its translation and scale (the skeleton's
+// +0x18, 0x60 a bone: scale +0x10, translation +0x50; facts/engine.md 7.2). 0: no skeleton or no such bone.
+int coop_enemy_bone_local(uint64_t a, int bone, float t[3], float s[3]) {
+    uint64_t sk = enemy_skeleton(a), rec = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    uint16_t n = 0;
+    if (!rec || !coop_rd(sk + 0x48, &n, 2) || bone < 0 || bone >= n) return 0;
+    return coop_rd(rec + (uint64_t)bone * 0x60 + 0x50, t, 12) && coop_rd(rec + (uint64_t)bone * 0x60 + 0x10, s, 12);
+}
 int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
     static const int bones[3] = {5, 20, 40};
     int n = 0;

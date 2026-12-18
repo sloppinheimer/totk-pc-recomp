@@ -125,6 +125,20 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
     atomic_store_explicit(&r->child, child, memory_order_release);
 }
+// A holder slot that links back to the actor's own parent is no child of it: a Stal head's BoneBody slot holds its body
+// (the head's ActorHolderParam BoneHeadEnemyCommon, and its utility root's OneShotActorHolderTryConnectActor connects it
+// [read: research enemy/moves parts-and-rain.md 1]). Walked as a child, the body of a head knocked off in the tester's
+// follow play (2026-12-18, game 1) was keyed by its relation to the head ("Enemy_Bokoblin_Bone_Junior 1d111a910 keyed
+// 39a8f6c6 by its relation to its enemy (was 314b2531)"); its spawn key going, the spawn sync told the other game it
+// was gone, and that game deleted its copies of all three Stals of the camp while the first ran them on (the checker's
+// missing, life and parts lines for 314b2531, c94b8a90 and cc4b8f49). So a child that is this parent's own parent by
+// the relation, or any actor in a slot named BoneBody, is left out.
+static int rel_parent_of(uint64_t child, uint64_t maybe_parent) {   // 1: child is keyed here as maybe_parent's child
+    if (!child || !maybe_parent || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_is(&rel[i], child) && rel_of(&rel[i], maybe_parent)) return 1;
+    return 0;
+}
 static void walk_holder(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t frame) {
     uint64_t H = coop_rd_ptr(coop_actor_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0;
     uint64_t stack[64];
@@ -139,9 +153,10 @@ static void walk_holder(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fram
         uint32_t cnt = 0;
         char kn[32] = "";
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || !kn[0] || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
+        if (!strcmp(kn, "BoneBody")) continue;   // (a Stal head's link back to its body: above)
         for (uint32_t i = 0; i < cnt; i++) {
             uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? coop_link_actor_live(e + 0x28) : 0;
-            if (c && c != parent) rel_put(c, parent, pa, pb, kn, 0, i, frame);
+            if (c && c != parent && !rel_parent_of(parent, c)) rel_put(c, parent, pa, pb, kn, 0, i, frame);
         }
     }
 }

@@ -21,6 +21,7 @@ int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]);   // 
 int coop_enemy_bone_frame(uint64_t a, int bone, float pos[3], float xaxis[3]);
 int coop_enemy_front_point(uint64_t a, float out[3]);
 int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
+int coop_enemy_bone_local(uint64_t a, int bone, float t[3], float s[3]);   // a bone's parent-local translation and scale
 int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32_t epoch);
 void en_pose_T(int cell, int64_t T);
 int64_t en_pose_T_of(int cell);

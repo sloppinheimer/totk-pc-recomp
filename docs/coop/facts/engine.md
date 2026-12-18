@@ -147,6 +147,16 @@ re-notes "Input". The life update is main+0x4400b0 [read].
   start +0x31c, count +0x320, mutex +0x348); it refuses when either actor is dying or both are the same. The AI node
   OneShotActorRequestSetDependency reaches it [read]. main+0x2ae6cf4 queues the removal [read] research:
   zonai/collision-filter section 5.
+- main+0x2ae6cf4(&link, actor) is main+0xbaeb7c(actor system, the link's actor, actor): it does nothing when either
+  actor is dying (state 7 to 11, or +0x28 bit 17); otherwise, under the mutex +0x348, it queues a removal (a queue
+  entry with byte +0x10 = 2) when an edge joins the two in either order, and gives 1, or 0 when none does.
+  main+0x5b8330(actor system, a, b) gives 1 when a's ring holds the edge {a, b} [read: Ghidra, 2026-12-18].
+- An ActorHolder entry's virtual +0x28 (main+0x19677d4, the entry vtable main+0x366bb40) drops its child's link: when the
+  entry's state is 1 to 4 it asks that removal between the child and the holder's actor (main+0x2ae6cf4), then releases
+  the link at entry +0x28. main+0x1b113bc(holder, entry) calls it with the holder's actor [holder+0x18]. The AI node
+  OneShotActorHolderDisconnectActorLinkAndRequestResetDependency (main+0x24f2ec8) finds the entry by slot name and
+  index (main+0x4fc4d8) and calls main+0x1b113bc; OneShotActorHolderTryCancelSleepActor (main+0x24f39b8) calls it after
+  the wake when its IsDisconnectActorLink input is set [read: Ghidra and the lifted C, 2026-12-18].
 - The same edges are the game's owner-to-held relation: equipment is registered under a name `Equip_<owner>_<item>`,
   and the Parasail and the other resident helpers likewise [read] collision-filter section 5. They are not a
   collision filter: no pair test reads them [read].
@@ -599,6 +609,11 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - A Talus's thrown arm, asleep between throws, kept bone 0 up to 9 m from its actor's place, different in the two
   games [measured 2026-11-22]; that a model not drawn is not posed is a guess. In flight its bone 0 was drawn at the
   same place in both games while its actors' places stood 2 to 3 m apart [measured 2026-11-22].
+- A Stal Bokoblin's head that the co-op woke on the copy side (coop_enemy_copy.c stal_head_follow) read its bone 5
+  final translation exactly on bone 0's (0.000 m apart) while bone 0's read its place as above, drawn bit set and in a
+  camera, and the player saw no skull. Every head the co-op woke in either game of the tester's follow play of 2026-12-18 read so, and
+  the heads woken by their own game's AI read posed, as copies too [measured: that play's check records]. So the finals
+  past bone 0 are not built for such a head; why is not read (the update dependency of 2.3 is the lead).
 - The records are turned into the final matrices every frame by something outside the actor's calc and slot 50
   (the body top changed in 598 of 600 frames of an actor whose update was stopped) [measured 2026-11-05].
 - Head and hair are bones of the body skeleton, not another skeleton (corrects proxy-plan "What is proven"). The

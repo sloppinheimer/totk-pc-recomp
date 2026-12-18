@@ -2099,6 +2099,59 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
 // back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
 // (mat_stalnox): its Mt_Eye and its slot Eye.
+// The woken copy head was drawn with its skeleton collapsed: in the tester's follow play (2026-12-18, Stal Bokoblin
+// head bc7452a7) game 2's copy read drawn (its +0x444 bit 23 set, mask 0, in a camera) at its owner's place, yet its
+// bone 5 sat on its bone 0 in every record while its owner's stood 0.3 to 0.5 m off, and the tester saw no skull. Every head
+// this follow woke in either game of that play read so; the heads the game's own AI had woken read posed, as copies
+// too, and one head posed after its own game's wake read collapsed after this follow's (the play's check records;
+// first seen 2026-11-22, history/work-log.md "The woken head's steady gap"). What the game's wake does and ours did
+// not: the head's brain root runs OneShotActorHolderDisconnectActorLinkAndRequestResetDependency (main+0x24f2ec8),
+// which ends in main+0xbaeb7c(the actor system, head, body), a request to drop the update dependency between the two
+// that the body's BoneHead slot (OnlyParentDependency) and the carry back's connect made [read: facts/engine.md "Update
+// dependencies"]. A copy runs no AI, so its head kept that dependency. So the same request is made of a Stal's copy
+// head this game wakes (not a Stalnox's eye: its graphs were not read for it), and the line a second later says whether
+// its bones are posed now. That the dependency is what keeps the skeleton unbuilt is inferred, not read; against it, in
+// 2026-11-22's runs a woken head stayed collapsed after its game came to run it, so the line can say otherwise.
+// The game drops the slot's link with the edge; ours keeps the link (stal_head_follow finds and wakes the head by it),
+// and a link is resolved in the parallel update only to an actor joined by such edges or with no job of its own
+// (facts/engine.md 2.2). So the edge is asked again (main+0x5b811c(the actor system, parent, child), in the order it was
+// read) once the copy head sleeps again: by the put back below at once, else at this body's next pass, before any wake;
+// an add the queue refuses (main+0x5b811c gives 0 when full) is asked again each pass, five times at most. The state is
+// the pair's: a cell that holds another body or head starts it afresh and gives nothing back to the new pair. The game's
+// own carry back also puts the head to sleep from its body's calc with the edge only queued (main+0x1b11c84).
+typedef struct {
+    uint64_t body, head;   // (the pair this state is of)
+    uint32_t probe;        // (the frame of the drop, for the line a second later; 0 none)
+    uint8_t gone;          // (1 the edge {body, head}, 2 {head, body}, read before its drop and not given back yet)
+    uint8_t dropped;       // (asked dropped in this waking of the head)
+    uint8_t back_tries;
+} StalDep;
+static StalDep stal_dep[EN_MAP_N];   // (per body cell, its own pre-calc thread)
+static uint8_t stal_head_dep_drop(Cpu *c, uint64_t body, uint64_t head, const char *why) {
+    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
+    if (!sys) return 0;
+    int hb = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, head, body, 0) & 1), bh = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, body, head, 0) & 1);
+    int r = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0xbaeb7c, sys, head, body, 0) & 1);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: stal head: the copy head %llx (%s): its update dependency on its body %llx (head on body %d, body on head %d) asked dropped, as its own AI's brain would: %s", (unsigned long long)head, why,
+               (unsigned long long)body, hb, bh, r ? "asked" : "none to drop");
+    return (uint8_t)(r ? (bh ? 1 : 0) | (hb ? 2 : 0) : 0);
+}
+static void stal_head_dep_back(Cpu *c, StalDep *d) {   // (the edges not queued are left in d->gone for the next pass)
+    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
+    uint8_t gone = d->gone, left = 0;
+    d->dropped = 0, d->probe = 0;
+    if (!sys || !gone) return;
+    if ((gone & 1) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->body, d->head, 0) & 1)) left |= 1;
+    if ((gone & 2) && !(coop_guest_call(c, MOD_MAIN_BASE + 0x5b811c, sys, d->head, d->body, 0) & 1)) left |= 2;
+    d->gone = left && ++d->back_tries < 5 ? left : 0;
+    if (!d->gone) d->back_tries = 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: stal head: the copy head %llx asleep again: its update dependency on its body %llx asked back (%s): %s", (unsigned long long)d->head, (unsigned long long)d->body,
+               gone == 3 ? "both ways" : gone & 1 ? "body on head" : "head on body", !left ? "queued" : d->gone ? "refused, asked again at the next pass" : "refused five times, given up");
+}
 static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     const char *const *kind = (m->show_mat & 0x80) ? mat_kind(name) : NULL;
     if (kind != mat_stal && kind != mat_stalnox) return;
@@ -2118,6 +2171,17 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 60) return;
     char hn[48];
+    StalDep *dp = &stal_dep[en_cell(m)];
+    if (dp->body != body || dp->head != head) memset(dp, 0, sizeof *dp), dp->body = body, dp->head = head;   // (another pair: above)
+    if (asleep && dp->gone) {   // (asleep again by another way than the put back below, or an add refused: its edge back first, any wake at the next pass)
+        stal_head_dep_back(c, dp), *t = fr;
+        return;
+    }
+    if (asleep) dp->dropped = 0, dp->probe = 0;
+    if (!(m->show_mat & 1) && !asleep && kind == mat_stal && !dp->dropped) {   // (awake here, by this follow's wake or another: once a waking)
+        EnCell *hm = en_cell_of(head);
+        if (hm && atomic_load(&hm->state) == EM_COPY) dp->gone |= stal_head_dep_drop(c, body, head, "awake here"), dp->dropped = 1, dp->probe = fr;
+    }
     if (!(m->show_mat & 1) && asleep) {
         int kept = coop_enemy_rt_shown_elsewhere(key);
         if (kept != 1) {   // (its owner's head is shown: a live or dying entry another game runs; 2, the lock busy, waits)
@@ -2160,9 +2224,30 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         if (r || nr < 10 || !((nr + 1) % 100))
             rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x, state %d, sleep word %08x): %s (refusals %u, %u of them no sleeping entry)", name,
                    (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, (int)st, sm, why, r ? atomic_load(&n_ref) : nr + 1, atomic_load(&n_ref_none));
+        if (r && kind == mat_stal) dp->gone |= stal_head_dep_drop(c, body, head, "just woken here"), dp->dropped = 1, dp->probe = fr;
     } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
         *sd |= 4;
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
+    } else if (!(m->show_mat & 1) && !asleep && dp->probe && fr - dp->probe >= 60) {
+        dp->probe = 0;
+        // (its bone 5 from its bone 0 in the finals, as the check records read it; the edges again, as the drop was only
+        // queued; its sleep word; and bones 0 to 2's parent-local records, so a flat pose tells records never written
+        // from finals never built)
+        float br[3][3], b0[3], lt[3][3] = {{0}}, ls[3][3] = {{0}};
+        int nb = coop_enemy_drawn(head, br, b0);
+        int flat = nb > 0;
+        for (int k = 0; k < nb; k++) for (int j = 0; j < 3; j++) if (br[k][j] > 1e-4f || br[k][j] < -1e-4f) flat = 0;
+        for (int k = 0; k < 3; k++) coop_enemy_bone_local(head, k, lt[k], ls[k]);
+        uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT);
+        int hb = sys ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, head, body, 0) & 1) : -1, bh = sys ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x5b8330, sys, body, head, 0) & 1) : -1;
+        uint32_t sw = 0;
+        coop_rd(head + 0x28, &sw, 4);
+        static _Atomic int said_p;
+        if (atomic_fetch_add(&said_p, 1) < 40)
+            rt_log("coop: en: stal head: the copy head %llx a second after its dependency's drop: %s (bone 5 from bone 0 %.3f %.3f %.3f, %d bones read); edges now head on body %d, body on head %d; sleep word %08x; "
+                   "bones 0-2 local at %.3f %.3f %.3f / %.3f %.3f %.3f / %.3f %.3f %.3f, scale x %.3f %.3f %.3f", (unsigned long long)head,
+                   !nb ? "no bones read" : flat ? "still collapsed, bone 5 on bone 0" : "posed", nb ? br[0][0] : 0.f, nb ? br[0][1] : 0.f, nb ? br[0][2] : 0.f, nb, hb, bh, sw,
+                   lt[0][0], lt[0][1], lt[0][2], lt[1][0], lt[1][1], lt[1][2], lt[2][0], lt[2][1], lt[2][2], ls[0][0], ls[1][0], ls[2][0]);
     } else if ((m->show_mat & 1) && !asleep && st >= 2 && st <= 5) {
         EnCell *hm = en_cell_of(head);
         if (!hm || atomic_load(&hm->state) != EM_COPY) return;   // (a head this game runs carries itself back)
@@ -2170,6 +2255,8 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, head, 0, 0, 0);
         rt_log("coop: en: stal head: the copy %s %llx's head is on in its owner's game: puts this game's own head %s %llx back to sleep", name,
                (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head);
+        if (dp->gone) stal_head_dep_back(c, dp);   // (its edge as before its wake: above)
+        dp->dropped = 0, dp->probe = 0;
     }
 }
 
