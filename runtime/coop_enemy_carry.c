@@ -351,7 +351,8 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 #define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
 #define CARRY_SNAP_RAD 0.35f
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
-#define CARRY_SNAP_S 0.05f    // and CARRY_SNAP_M is more by the distance its target goes in this time (its speed at most CARRY_PUT_MPS)
+#define CARRY_SNAP_S 0.05f    // and CARRY_SNAP_M is more by the distance its target goes in this time (counted to CARRY_PUT_MPS: 1 m at most)
+#define CARRY_SNAP_JUMP_MPS 40.f   // a target faster than this jumped: no more
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
 #define CARRY_ALL_M 0.2f      // the root this far below its place: the whole build moved with it, not the root alone
@@ -553,10 +554,12 @@ void coop_enemy_carry_tick(Cpu *c) {
         // 0.4 m a frame in its owner's game; each copy's lagged 0.51 to 0.55 m at the swing and was put at once, a step 0.37
         // to 0.55 m past its owner's (check.py "carried": game A's one jump, two of game B's eight). So the distance that
         // puts it grows with its target's own speed, by CARRY_SNAP_S of it: 0.85 m more at that swing's 17 m/s. A target that
-        // jumps (a hand-over, a new grip) counts as CARRY_PUT_MPS at most, and stands still at its next step: put then)
+        // steps faster than CARRY_SNAP_JUMP_MPS (0.67 m a frame; the swing's fastest was 0.40) jumped (a hand-over, a new
+        // grip), no speed: the distance stays CARRY_SNAP_M, and the build is put, not driven at the jump's speed below)
         if (cs[s].lt_us > 0 && now > cs[s].lt_us && now - cs[s].lt_us <= 500000) {
             float d[3] = {tp[0][0] - cs[s].lt_p[0], tp[0][1] - cs[s].lt_p[1], tp[0][2] - cs[s].lt_p[2]};
-            snap_m += fminf(len3(d) / ((float)(now - cs[s].lt_us) / 1e6f), CARRY_PUT_MPS) * CARRY_SNAP_S;
+            float sp = len3(d) / ((float)(now - cs[s].lt_us) / 1e6f);
+            if (sp <= CARRY_SNAP_JUMP_MPS) snap_m += fminf(sp, CARRY_PUT_MPS) * CARRY_SNAP_S;
         }
         if ((gap > snap_m || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
             // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
@@ -693,12 +696,15 @@ void en_carry_held_refill(void) {
         EnCell *em = &en_map[cs[s].cell];
         uint64_t enemy = atomic_load(&em->actor);
         if (enemy <= 1 || atomic_load(&em->gen) != cs[s].gen) continue;
-        for (int i = 0; i < cs[s].no && i < CARRY_HOLD; i++)
+        // (each list only in the role it is for: a hand-over changes the cell's state, not its generation, and leaves the
+        // other role's list as it was. The owner's build while this game runs it; a copy's matched parts and its own
+        // rider's build while it is a copy, as coop_enemy_carry_tick and en_carry_copy hold them; Codex's review)
+        int st = atomic_load(&em->state), own = st == EM_OWNED || st == EM_OWN;
+        for (int i = 0; own && i < cs[s].no && i < CARRY_HOLD; i++)
             if (cs[s].own[i] && coop_actor_live(cs[s].own[i]) && part_key(cs[s].own[i]) == cs[s].own_key[i]) en_held_add(cs[s].own[i], enemy);
-        int copy = atomic_load(&em->state) == EM_COPY && cs[s].have_m;   // (a copy's matched parts only while it is one: as coop_enemy_carry_tick holds them)
-        for (int i = 0; copy && i < cs[s].n && i < CARRY_N; i++)
+        for (int i = 0; st == EM_COPY && cs[s].have_m && i < cs[s].n && i < CARRY_N; i++)
             if (cs[s].part[i] && part_live(cs[s].part[i], cs[s].pkey[i])) en_held_add(cs[s].part[i], enemy);
-        for (int i = 0; i < cs[s].nl && i < CARRY_HOLD; i++)
+        for (int i = 0; st == EM_COPY && i < cs[s].nl && i < CARRY_HOLD; i++)
             if (cs[s].local[i] && coop_actor_live(cs[s].local[i])) en_held_add(cs[s].local[i], enemy);
     }
 }
