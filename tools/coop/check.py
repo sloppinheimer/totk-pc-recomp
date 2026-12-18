@@ -6098,16 +6098,28 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         # each other still share the window. A Link's takes one wake, the nearest in time of those in its window)
         # (each wake taken so keeps the shot nearest it in time that took it, "ab": the throw rule below asks for that
         # throw's own wake, not any wake of its name a shot took)
-        keep, took = [], set()
-        for r in dd:
-            ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if (-0.1 <= r['t'] - t <= USE_LINK_S if s.get('link') else -0.3 <= r['t'] - t <= 1.0) and id(s) not in took and
-                                                 ((sp is None and not s.get('link')) or r.get('p') is None or sp is not None and dist(r['p'], sp) <= USE_PAIR_M)),
-                                                key=lambda s: abs(s['t'] - r['t']), default=None)
-            if ab is not None:
-                r['ab'] = ab
-                if ab.get('link'):
-                    took.add(id(ab))
-            keep.append(ab is None)
+        # (an enemy's shot takes one wake too, the pairs nearest in time first: a shot is one record's projectile. Before,
+        # it took every wake of its name in its window: build/survey-2026-12-18/Bokoblin_Boss, game B ran a Bokoblin's
+        # prepares of two records in one frame at the end of its stand, the first one's arrow put to sleep by its owner
+        # since, and its shoot of the second took both wakes, so game A's wake of the first read "woken in game A only")
+        cands = []
+        for i, r in enumerate(dd):
+            if r.get('shot'):
+                continue
+            for t, sp, s in shots.get(r['n'], ()):
+                if (-0.1 <= r['t'] - t <= USE_LINK_S if s.get('link') else -0.3 <= r['t'] - t <= 1.0) and \
+                        ((sp is None and not s.get('link')) or r.get('p') is None or sp is not None and dist(r['p'], sp) <= USE_PAIR_M):
+                    cands.append((abs(s['t'] - r['t']), i, s))
+        ab_of, took = {}, set()
+        for _, i, s in sorted(cands, key=lambda c: c[0]):
+            if i not in ab_of and id(s) not in took:
+                ab_of[i] = s
+                took.add(id(s))
+        keep = []
+        for i, r in enumerate(dd):
+            if i in ab_of:
+                r['ab'] = ab_of[i]
+            keep.append(i not in ab_of)
         links = {r['n'] for r in dd if r.get('link')}
         for r, k in zip(dd, keep):   # (a wake of what a Link shoots, at a Link and no shot's: one is a finding)
             s = min(at, key=lambda s: abs(s[0] - r['t']), default=None) if k and r['n'] in links and not r.get('shot') and not r.get('by') else None
@@ -6837,6 +6849,7 @@ SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, r
 SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
 SHOT_VEL_MIN = 1.0    # m/s: a sample's body velocity this fast in both games judges the shot by its flight's direction
 SHOT_STRUCK_SHARE = 0.7   # of its first sample's level speed: a thrown shot slower than this has struck something
+SHOT_TURN_SHARE = 0.15    # of the same: a thrown shot whose level velocity moved this far from its first sample's has too
 SHOT_END_M = 1.5      # m: two struck shots this near at frame 90 ended in one place (the first sample's own limit)
 SHOT_FLY_SHARE = 0.5  # of its owner's way between the same two samples: a copy with no body velocity that went this far flies
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
@@ -7503,7 +7516,8 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
 def shot_rests(S, C, o, x):
     """whether the owner's thrown shot (its samples S) had struck something by its sample o, the copy's (C) by its x, and the
     two lay SHOT_END_M or less apart at frame 90: each world's own small bounce, whose direction is not judged. Struck: the
-    level speed under SHOT_STRUCK_SHARE of the first sample's (a thrown body's does not change in the air). Both, and the
+    level speed under SHOT_STRUCK_SHARE of the first sample's, or the level velocity SHOT_TURN_SHARE of that speed or more
+    away from the first sample's (a thrown body's does not change in the air). Both, and the
     end: an owner's that struck and a copy's that flew on, or the two that came to rest apart, stay findings (the report
     checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, history/PLAN.md E27)"""
     def at(L, e, fr):
@@ -7517,7 +7531,12 @@ def shot_rests(S, C, o, x):
         if e['fr'] == 1 or not e.get('vel') or not f or not f.get('vel'):
             return False
         v0 = math.hypot(f['vel'][0], f['vel'][2])
-        return v0 > SHOT_VEL_MIN and math.hypot(e['vel'][0], e['vel'][2]) < SHOT_STRUCK_SHARE * v0
+        # (or turned: a body's level velocity does not change in the air, so one SHOT_TURN_SHARE of it or more away from
+        # the first sample's has struck something, though it left as fast. build/survey-2026-12-18/Bokoblin_Boss: a Dark
+        # Bokoblin's rock, its owner's struck its Link in game B at frame 59, its copy in A bounced off the ground beyond
+        # that Link's stand-in at 16 m/s against its 13 at the start, and the two lay 0.7 to 1.5 m apart at frame 90)
+        turn = math.hypot(e['vel'][0] - f['vel'][0], e['vel'][2] - f['vel'][2])
+        return v0 > SHOT_VEL_MIN and (math.hypot(e['vel'][0], e['vel'][2]) < SHOT_STRUCK_SHARE * v0 or turn >= SHOT_TURN_SHARE * v0)
     eo, ec = at(S, o, 90), at(C, x, 90)
     return bool(eo and ec and struck(S, o) and struck(C, x) and dist(eo['p'], ec['p']) <= SHOT_END_M)
 
@@ -7613,7 +7632,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
           f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged'
           + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '')
-          + (f'; {after} not judged as both games\' had struck something by then (under {SHOT_STRUCK_SHARE:g} of the level speed they flew at) and lie within {SHOT_END_M:g} m at frame 90' if after else '')
+          + (f'; {after} not judged as both games\' had struck something by then (under {SHOT_STRUCK_SHARE:g} of the level speed they flew at, or turned {SHOT_TURN_SHARE:g} of it) and lie within {SHOT_END_M:g} m at frame 90' if after else '')
           + (f'; {stillc} whose owner\'s flew over {SHOT_VEL_MIN:g} m/s and the copy\'s not' if stillc else '') + '.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')

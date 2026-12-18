@@ -872,6 +872,24 @@ static uint32_t cen_reused;  // ("rm" lines of an actor whose address was made a
 static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 static void put_name(char *b, int *o, int n, const char *s);
+// A sleep shorter than the uses' look, told by the code that made it: a copy's prepare puts its record's arrow left lying
+// to sleep and wakes it at the hand one frame on (coop_enemy_shot.c lie_sleep), which the look every CENSUS_USE_EVERY
+// frames saw awake both times, so that prepare had no wake in the record and its owner's read "woken in one game only"
+// (build/survey-2026-12-18/Bokoblin_Boss: game A's Bokoblin at 1720.82 and 1725.72, game B's copy's arrows lying 34.6 and
+// 28.4 m off). Any thread: the next look takes each one, writes its "sl" line at the place it slept, and counts it asleep,
+// so its wake gets its "wk" line as any other's.
+#define CEN_SLEPT_N 16
+static struct { _Atomic uint64_t actor; float p[3]; } cen_slept[CEN_SLEPT_N];
+void coop_census_slept(uint64_t actor, const float p[3]) {
+    if (!actor || !p || !coop_census_on()) return;
+    for (int i = 0; i < CEN_SLEPT_N; i++) {
+        uint64_t z = 0;
+        if (!atomic_compare_exchange_strong(&cen_slept[i].actor, &z, 1)) continue;
+        memcpy(cen_slept[i].p, p, 12);
+        atomic_store_explicit(&cen_slept[i].actor, actor, memory_order_release);
+        return;
+    }
+}
 int coop_census_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
@@ -1161,6 +1179,24 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     static uint32_t use_at;
     if (fr - use_at >= CENSUS_USE_EVERY) {
         use_at = fr;
+        for (int i = 0; i < CEN_SLEPT_N; i++) {   // (the sleeps told since the last look: above)
+            uint64_t a = atomic_load_explicit(&cen_slept[i].actor, memory_order_acquire);
+            if (a <= 1) continue;
+            for (int k = 0; k < CENSUS_TRACK; k++) {
+                if (cen_track[k].actor != a || cen_track[k].st == 6 || cen_track[k].st < 2) continue;
+                cen_track[k].st = 6;
+                const float *p = cen_slept[i].p;
+                if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) break;
+                int o = snprintf(ln, sizeof ln, "{\"k\":\"sl\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+                put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
+                o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, cen_track[k].by);
+                put_name(ln, &o, (int)sizeof ln, cen_track[k].byn);
+                o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
+                if (o < (int)sizeof ln) fq_put(ln, o);
+                break;
+            }
+            atomic_store_explicit(&cen_slept[i].actor, 0, memory_order_relaxed);
+        }
         for (int k = 0; k < CENSUS_TRACK; k++) {
             uint64_t a = cen_track[k].actor;
             int32_t st = 0;
