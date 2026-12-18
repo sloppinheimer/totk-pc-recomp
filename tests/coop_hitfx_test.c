@@ -84,6 +84,11 @@ int main(void) {
         note(E, L2, k ? b : a, 1, t), note(E, L2, k ? a : b, 1, t);
         want(met(E, L2, none, 1, t + 10 * MS, 300 * MS) && met(E, L2, a, 1, t + 10 * MS, 300 * MS) && !met(E, L2, a, 1, t + 10 * MS, 300 * MS) && !met(E, L2, b, 1, t + 10 * MS, 300 * MS), "two hits, one of them not found and first: two dropped, no more");
     }
+    for (int own = 0; own < 2; own++) {   // (a found here alone, b there alone)
+        uint64_t t = (9000 + 1000 * (uint64_t)own) * MS;
+        note(E, L2, a, own, t), note(E, L2, none, own, t);
+        want(met(E, L2, none, own, t + 10 * MS, 250 * MS) && met(E, L2, b, own, t + 10 * MS, 250 * MS) && !met(E, L2, a, own, t + 10 * MS, 250 * MS), "two hits, each found in one game alone: both dropped, no more");
+    }
     held[0][0] = 0;   // (the first weapon gone from its slot)
     want(!coop_enemy_shot_path(P(&en), P(&p0), &none) && !coop_enemy_shot_proj(P(&en), &a) && !coop_enemy_shot_proj(P(&en), &f), "a weapon no longer held: neither its records nor its fused thing's");
 

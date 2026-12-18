@@ -210,9 +210,9 @@ static int shot_met(uint64_t e, uint64_t tgt, const EnShotPath *p, int own, uint
         else if (!shot_h[i].path.key) none = i;
         else other = i;
     }
-    // (its own; else one not found; else, when this one is not found or its own was spent on one that was not, another's, which
-    // that one is then taken to have been)
-    int at = same >= 0 ? same : none >= 0 ? none : !p->key || was >= 0 ? other : -1;
+    // (its own; else one not found; else, when its own was spent on one not found, another's, which that one is then taken to
+    // have been. One not found takes a found one's first: that can be moved so, and those not found are left to any)
+    int at = !p->key ? (other >= 0 ? other : same) : same >= 0 ? same : none >= 0 ? none : was >= 0 ? other : -1;
     if (at >= 0) shot_h[at].spent = at == other ? 2 : 1;
     if (at >= 0 && at != same && was >= 0) shot_h[was].spent = 1;
     plat_mutex_unlock(&shot_hlk);
