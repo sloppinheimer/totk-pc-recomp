@@ -69,8 +69,12 @@ typedef struct {                       // a copy here of an object another playe
                                    // 3 flying with none started here (nothing of it to stop)
     uint64_t tfo;                  // ... with trail 1: the flight object it was started on (its actor's; none other is touched)
     uint8_t tsaid;                 // ... its first loose tick logged (arrow_trail)
-    int tstill;                    // ... ticks it has not moved
-    float tlast[3];                // ... its place the tick before
+    int tstill;                    // ... ticks its owner's reports have shown it not moving (arrow_report_moved)
+    int tgo;                       // ... its owner's reports in a row that showed it flying
+    float tlast[3];                // ... its place in the report before
+    int tat;                       // ... and when that report was taken (taken_tick)
+    uint32_t tgot;                 // its owner's last report of it taken (ObjPeer.objs_got)
+    uint8_t tnew;                  // ... and not yet looked at by arrow_trail
     uint32_t gen;                  // its actor's own id (coop_actor_id) when it became the copy (0 not read: fuse_take_copy)
     char att_name[COOP_FUSE_NAME]; // what its owner's has fused to it, as this one was made ("A fused object lying in the world")
     int32_t life, att_life;        // ... and its owner's lives, 0 not known
@@ -108,18 +112,20 @@ int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piec
 // And its actor is kept 300 m under the place it is drawn at (place_copy, so it cannot be picked up), so an effect made on it would be made there, where nothing shows it
 // [guess: the two flag words in which net-builder found such an emit's pool entry different from a shot arrow's,
 // +0x8 0x2 against 0x402 and +0x34 0x3 against 0xf, are taken here for its being out of view; not read]. So while its
-// owner's arrow flies (it moves over ARROW_FLY_M a tick, and is neither nocked, nor fused, nor on the Link), the copy's
-// actor is left at its place, where a flying arrow is not picked up, and the game's own flight start is run once on
-// the copy's flight object; once it has stood ARROW_STILL ticks (stuck), the trail is stopped by its handles
+// owner's arrow flies (its owner's reports show it moving over ARROW_FLY_M a tick, and it is neither nocked, nor fused,
+// nor on the Link), the copy's actor is left at its place, where a flying arrow is not picked up, and the game's own
+// flight start is run once on the copy's flight object; once its reports have shown it still for ARROW_STILL ticks
+// (stuck; a tick with no new report counts to nothing, arrow_report_moved), the trail is stopped by its handles
 // (main+0x6e34e8, which checks each half first), its start flag cleared for the actor's next arrow, and the copy goes
-// under again. Counted.
+// under again. Seen flying again in ARROW_GO reports in a row, the start is run again. Counted.
 // Its physics body is not moved with it: place_copy still sets the body 300 m under it every tick (SetTransform on the
 // body, the arrow branch), so nothing in this game is touched, pushed or set off by the copy in flight; its calc is
 // frozen, so its flight update casts no hits either [read: place_copy]. Only the actor's place is its own then: a
 // pick-up goes by it, so for the moment it flies a Link standing in its path could be offered it (a nocked or stuck
 // one, which is how a copy was taken before, stays under).
 #define ARROW_FLY_M 0.3f
-#define ARROW_STILL 6
+#define ARROW_STILL 6   // ticks its reports showed it not moving (arrow_report_moved)
+#define ARROW_GO 2      // reports in a row that showed a stopped one flying again
 // LOOT_SEND_M of a Link, not 20 m: a drop exists in both games wherever it lies within the enemy sync's reach (history/PLAN.md
 // "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
 // build\net-stop). said_why: the reason it was not sent, said once.
@@ -997,10 +1003,11 @@ void arrow_copies(Cpu *c, Slot *s) {
         if (k == COOP_OBJS) {
             for (k = 0; k < COOP_OBJS && MIRS(s)[k].state; k++) {}
             if (k == COOP_OBJS) continue;
-            MIRS(s)[k].id = o->id, MIRS(s)[k].state = WANTED, MIRS(s)[k].ticks = 0, MIRS(s)[k].actor = 0, MIRS(s)[k].blowing = 0, MIRS(s)[k].launched = 0, MIRS(s)[k].adopted = 0, MIRS(s)[k].pick_wait = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].att_name[0] = 0, MIRS(s)[k].life_set = 0, MIRS(s)[k].gen = 0, MIRS(s)[k].att = 0, MIRS(s)[k].fuse_ticks = 0, MIRS(s)[k].fuse_until = 0;
+            MIRS(s)[k].id = o->id, MIRS(s)[k].state = WANTED, MIRS(s)[k].ticks = 0, MIRS(s)[k].actor = 0, MIRS(s)[k].blowing = 0, MIRS(s)[k].launched = 0, MIRS(s)[k].adopted = 0, MIRS(s)[k].pick_wait = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].tgo = 0, MIRS(s)[k].tnew = 0, MIRS(s)[k].att_name[0] = 0, MIRS(s)[k].life_set = 0, MIRS(s)[k].gen = 0, MIRS(s)[k].att = 0, MIRS(s)[k].fuse_ticks = 0, MIRS(s)[k].fuse_until = 0;
             memcpy(MIRS(s)[k].name, o->name, sizeof MIRS(s)[k].name), MIRS(s)[k].name[sizeof MIRS(s)[k].name - 1] = 0;
         }
         MIRS(s)[k].flags = o->flags;
+        if (MIRS(s)[k].tgot != PEER(s)->objs_got[j]) MIRS(s)[k].tgot = PEER(s)->objs_got[j], MIRS(s)[k].tnew = 1;   // (a new report: arrow_trail)
         // (what is fused to it; a copy made before its owner's material was on, or after it came off, is made again)
         if (strcmp(MIRS(s)[k].att_name, o->att) && !MIRS(s)[k].adopted) {
             if (!MIRS(s)[k].att_off) MIRS(s)[k].att_off = taken_tick;
@@ -1047,7 +1054,7 @@ void arrow_copies(Cpu *c, Slot *s) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", slot_index(s), MIRS(s)[k].name,
                    MIRS(s)[k].id, coop_far_nearest(MIRS(s)[k].pos));
             copy_delete(c, s, k), set_driven(MIRS(s)[k].actor);
-            MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0;
+            MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].tgo = 0;
             continue;
         }
         if (MIRS(s)[k].state == WANTED && coop_far_from_players(MIRS(s)[k].pos)) continue;
@@ -1083,7 +1090,7 @@ void arrow_copies(Cpu *c, Slot *s) {
             if (!copy_alive(s, k) && copy_unloaded(MIRS(s)[k].actor, MIRS(s)[k].gen)) {
                 static int said_un;
                 if (said_un++ < 20) rt_log("coop: away: slot %d: this game unloaded its copy of object %u (%s): its owner's stays", slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name);
-                MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0;
+                MIRS(s)[k].state = WANTED, MIRS(s)[k].actor = 0, MIRS(s)[k].ticks = 0, MIRS(s)[k].trail = 0, MIRS(s)[k].tfo = 0, MIRS(s)[k].tstill = 0, MIRS(s)[k].tgo = 0;
                 continue;
             }
             copy_lives(s, k);
@@ -1207,7 +1214,7 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
         coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);
     }
 }
-static _Atomic uint32_t n_trail_made, n_trail_emitted, n_trail_noobj, n_trail_ended;
+static _Atomic uint32_t n_trail_made, n_trail_emitted, n_trail_noobj, n_trail_ended, n_trail_again;
 // An arrow's flight object, 0 none. An arrow's bullet part keeps six state objects, all made at its init by one
 // factory (main+0xe310e4, called by id through a delegate from main+0xb322fc) and kept at owner+0x38+8*id; each
 // state has its owner at +0x50 and the arrow at +0x18. State 2 is the flight (0x1f8 bytes, vtable main+0x3693970,
@@ -1234,24 +1241,56 @@ static uint64_t arrow_flight_obj(uint64_t actor, uint64_t *owner_out) {
     uint64_t sh = fo ? coop_rd_ptr(fo + 0x50) : 0, lk;
     return fo && coop_rd_ptr(fo) == MOD_MAIN_BASE + ARROW_FLIGHT_VT && sh == owner && coop_rd_ptr(fo + 0x18) == actor && coop_rd(sh + 0x130, &lk, 8) ? fo : 0;
 }
+// One new report of an arrow's copy, d2 the square of how far it is from the report before and dt the ticks between the
+// two: 1 when it flew, faster than ARROW_FLY_M a tick on the average, and *still set to 0; else 0, and the dt ticks
+// counted to *still. The owner sends an arrow each tick while it moves over 1 cm, and once a second at rest (objs_send),
+// so a stuck arrow's next report shows it still after up to OBJS_REFRESH ticks, while a flying one's reports, however
+// late they come, show it far off; ticks with no report count to neither.
+static int arrow_report_moved(float d2, int dt, int *still) {
+    if (dt < 1) dt = 1;
+    float m = ARROW_FLY_M * dt;
+    if (d2 > m * m) {
+        *still = 0;
+        return 1;
+    }
+    *still = *still > 1000000 ? *still : *still + dt;
+    return 0;
+}
 static void arrow_trail(Cpu *c, Slot *s, int k) {
     uint64_t actor = MIRS(s)[k].actor;
     // Its first placed tick (place_copy runs from COPY_WARMUP; ticks start again for a new actor): its place taken as
     // the one before, so a copy first placed where its arrow already lies is not taken to have flown from 0 0 0 or from
     // where the last arrow of this slot was.
     if (MIRS(s)[k].ticks <= COPY_WARMUP) {
-        MIRS(s)[k].tsaid = 0;
+        MIRS(s)[k].tsaid = 0, MIRS(s)[k].tnew = 0, MIRS(s)[k].tat = taken_tick;
         memcpy(MIRS(s)[k].tlast, MIRS(s)[k].pos, 12);
         return;
     }
     if (!actor || !strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_FUSED | COOP_OBJ_ONLINK)) || MIRS(s)[k].blowing) {
+        MIRS(s)[k].tnew = 0, MIRS(s)[k].tat = taken_tick;
         memcpy(MIRS(s)[k].tlast, MIRS(s)[k].pos, 12);
         return;
     }
+    // Only a new report of its owner's says whether it flies or stands: the listing is kept up to 75 ticks after the
+    // last (objs_receive), and an ordinary gap in the reports of a flying arrow was taken for a stuck one, its trail
+    // stopped for good (Codex's review, 2026-12-18).
+    if (!MIRS(s)[k].tnew) return;
+    MIRS(s)[k].tnew = 0;
     float d[3] = {MIRS(s)[k].pos[0] - MIRS(s)[k].tlast[0], MIRS(s)[k].pos[1] - MIRS(s)[k].tlast[1], MIRS(s)[k].pos[2] - MIRS(s)[k].tlast[2]};
-    int moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > ARROW_FLY_M * ARROW_FLY_M;
+    int moved = arrow_report_moved(d[0] * d[0] + d[1] * d[1] + d[2] * d[2], taken_tick - MIRS(s)[k].tat, &MIRS(s)[k].tstill);
     memcpy(MIRS(s)[k].tlast, MIRS(s)[k].pos, 12);
-    MIRS(s)[k].tstill = moved ? 0 : MIRS(s)[k].tstill + 1;
+    MIRS(s)[k].tat = taken_tick;
+    MIRS(s)[k].tgo = moved ? (MIRS(s)[k].tgo < 1000 ? MIRS(s)[k].tgo + 1 : 1000) : 0;
+    // Stopped, and flying again in ARROW_GO reports in a row (shot off what it stuck in, or stopped by a pause in the
+    // reports that only looked still): its flight's start is run again below. The stop cleared the start flag and the
+    // handles on the flight object it was started on, and the start takes the actor's flight object anew.
+    if (MIRS(s)[k].trail == 2 && MIRS(s)[k].tgo >= ARROW_GO) {
+        MIRS(s)[k].trail = 0;
+        uint32_t n = atomic_fetch_add(&n_trail_again, 1);
+        if (n < 10 || (n & 255) == 0)
+            rt_log("coop: arrow trail: the copy of player %d's %s %u flies again: its flight's start is run again (%u so)", slot_net_id(s), MIRS(s)[k].name,
+                   MIRS(s)[k].id, n + 1);
+    }
     if (!MIRS(s)[k].tsaid && MIRS(s)[k].trail == 0) {   // (loose, not yet seen to fly: how far it moved, its first such tick)
         static _Atomic uint32_t said;
         MIRS(s)[k].tsaid = 1;
@@ -3977,7 +4016,8 @@ void objs_receive(Cpu *c) {
             if (j == COOP_OBJS) j = free;
             if (j < 0) continue;
             if (PEER(s)->objs_want[j].id != o.id) PEER(s)->objs_first[j] = taken_tick;
-            PEER(s)->objs_want[j] = o, PEER(s)->objs_heard[j] = rtick;
+            static uint32_t n_got;
+            PEER(s)->objs_want[j] = o, PEER(s)->objs_heard[j] = rtick, PEER(s)->objs_got[j] = ++n_got;
         }
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)

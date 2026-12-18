@@ -15,6 +15,8 @@ typedef struct {
     CoopObj objs_want[COOP_OBJS];      // the owner's objects, as its OBJS packets last said (objs_receive)
     int objs_heard[COOP_OBJS];         // when each was last heard of
     int objs_first[COOP_OBJS];         // ... and first (taken_tick)
+    uint32_t objs_got[COOP_OBJS];      // ... its last report's number, one count over all reports received (objs_receive):
+                                       // changes only with a report, where objs_heard is also kept up for a quiet player
     uint64_t world;                    // its game's world (OBJS kind 9), 0 not stated yet: "What a leaving player's enemies dropped"
 } ObjPeer;
 
