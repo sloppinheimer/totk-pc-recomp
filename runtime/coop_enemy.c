@@ -2510,7 +2510,7 @@ static void deactivate(int keep_table) {
         if (keep_table) en_tab[i].actor = 0, en_tab[i].gen = 0, en_tab[i].cell = -1;
         else memset(&en_tab[i], 0, sizeof en_tab[i]), en_tab[i].cell = -1;
     }
-    if (!keep_table) n_rest = n_tomb = 0, life_no = 1;
+    if (!keep_table) n_rest = n_tomb = 0, life_no = 1, en_rel_session_end();   // (coop_enemy_rel.c: its broken sets and claims, of this session's enemies)
 }
 
 // The watch on the net tick: where it is (0: not in coop_enemy_net) and when it was last entered and left. An actor's
@@ -2686,7 +2686,7 @@ void coop_enemy_net(void) {
 void coop_enemy_phase0(Cpu *c) {
     en_jav_sweep(c);   // (coop_enemy_fx.c: the perfect-dodge permissions held for copies, checked every frame; no en_lock)
     coop_lock_wait(&en_lock);
-    if (!atomic_load(&en_active)) { plat_mutex_unlock(&en_lock); return; }
+    if (!atomic_load(&en_active)) { en_rel_idle(); plat_mutex_unlock(&en_lock); return; }   // (coop_enemy_rel.c: the no-drops bits it set, given back after a session)
     uint64_t now = en_now();
     uint32_t frame = coop_sess_frame_no();
     moon_watch();

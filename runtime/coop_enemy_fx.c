@@ -392,6 +392,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     if (coop_star_msg(m)) return 1;   // coop_star.c: a landed star or its fragment
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     if (en_holdkid_msg(m)) return 1;   // coop_enemy_rel.c: an owner's holder child, for its copy
+    if (en_wpk_msg(m)) return 1;   // coop_enemy_rel.c: a keyed weak point's break, claimed or stated by its enemy's owner
     if (en_zstuck_msg(m)) return 1;   // coop_enemy_zstuck.c: a Gibdo's stuck item, for its copy
     if (en_testshot_msg(m)) return 1;   // coop_enemy_act.c: a tour step's pictures in both games (test only)
     if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
