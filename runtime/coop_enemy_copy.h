@@ -21,7 +21,7 @@ void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x3
 // 1: the message was this file's
 int en_copy_msg(const CoopCtrMsg *m, int from);
 int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate, uint8_t *g126);
-uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops);
+uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops, float mloop, float *base, int *why);
 float en_slot_clip_len(uint64_t actor, int slot);
 void en_mat_node_put(uint64_t nd, float t, float nt, float len);
 int coop_enemy_chg_bits(uint64_t actor);

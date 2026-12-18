@@ -34,6 +34,8 @@
 // (coop_enemy_copy.c en_mat_node), and the loop is the node's length, known at once.
 // On by default since build/matph-zr (Zonau_Robot_D, 2026-11-26): the four Construct copies owned in A at -0.14 to
 // -0.27 s from their owner's glow phase over 35 pairs each, against +4.63 to +4.69 s without it (build/zr-fan).
+// A node whose time runs whole loops past its material's frame (a Gloom hand's 720896, the enemy tour of 2026-12-18) is
+// moved by the frame's step on its own time (en_mat_node's mloop); an entry no node is found for says why, once.
 #define MATPH_N 4
 
 #ifdef __cplusplus

@@ -1100,7 +1100,35 @@ FREEZE_S = 1.0        # a copy that stands this long while its owner's game stan
 FREEZE_NEAR = 40.0    # and counted (a FAIL) when it stood this near its own game's Link, in a game that ran
 
 
-def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=CLIP_RATE):
+HOLD_ON = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ held through this game's (stand|menu) \(([^)]*)\) at (\d+)")
+HOLD_OFF = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ (stand|menu) hold ended \([^)]*\) at (\d+)")
+
+
+def holds_of(lines):
+    """when that game kept each enemy through its own stand on purpose (key -> [(start, end, why)], PC seconds; an
+    unended one to the record's end): coop_enemy.c own_pass's "held through this game's stand" (a Gloom swarm and its
+    hands while a hand holds someone, history/PLAN.md "The Gloom Hands" step 3, the lead's decision of 2026-11-23) and
+    "held through this game's menu" (what that game's Link stands on or climbs); "stand hold ended" and "menu hold
+    ended" close them"""
+    out, on = defaultdict(list), {}
+    for l in lines:
+        m = HOLD_ON.search(l)
+        if m:
+            on[(m.group(1), m.group(2))] = (int(m.group(4)) / 1e9, m.group(3))
+            continue
+        m = HOLD_OFF.search(l)
+        if m and (m.group(1), m.group(2)) in on:
+            t0, why = on.pop((m.group(1), m.group(2)))
+            out[m.group(1)].append((t0, int(m.group(3)) / 1e9, why))
+    for (k, _), (t0, why) in on.items():
+        out[k].append((t0, float('inf'), why))
+    return out
+
+
+HOLD_SLACK_S = 1.0   # s: a copy's stand that begins this far from its owner's hold is that hold (the stand's own seconds are whole)
+
+
+def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=CLIP_RATE, holds=({}, {})):
     """A copy standing in a game that runs because its owner's game stood (a menu or a load): the owner's states then
     hold the same place, turn and clip clock, and the copy shows them until its game takes the enemy over or the owner
     runs again. The checks above compare a copy with its owner, and both stood, so they cannot see it.
@@ -1114,7 +1142,11 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
     no audit sample of its own game inside the stretch says that game sat in a menu too, and its game did not leave an
     offer of it to every game untaken (a game takes such an offer when it runs the enemy, coop_enemy.c own_pass: one
     left untaken is an enemy that game does not run, parked by its battle LOD manager): there its player saw an enemy
-    stand that its game could have taken over. Returns the count."""
+    stand that its game could have taken over. Nor when the owner's game kept the enemy through that stand on purpose
+    (holds: holds_of of each game; a Gloom swarm and its hands while a hand holds someone, the hold pausing with its world
+    as a ridden mount does, history/PLAN.md "The Gloom Hands" step 3): its copy stands by design. The Gloom tour of
+    2026-12-18 counted one so, a hand in B for the 2.5 s of A's stand at 9075.0 that A's log held it through. Returns the
+    count."""
     snap_at = [{} for _ in (0, 1)]   # per game: id -> [(t, entry)]
     snap_link = [[] for _ in (0, 1)]   # per game: [(t, own Link place)]
     for g in (0, 1):
@@ -1218,12 +1250,13 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                 # Middles struck down at 57807.6 in A, their death words set from 57808, stood in B through A's pause
                 # at 57810 and went when A's actors did, at 57812.4 to 57812.7)
                 dying = owner_dying(other, i, t0)
-                found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None, dying))
+                kept = next((w for h0, h1, w in holds[other].get(i[1:], []) if h0 - HOLD_SLACK_S <= t0 <= h1 + HOLD_SLACK_S), None)
+                found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None, dying, kept))
     n, of_n = 0, []
     print(f'Copies standing while their owner\'s game stood (over {FREEZE_S:.0f} s; counted within {FREEZE_NEAR:.0f} m of '
           'the copy\'s game\'s own Link, while that game ran and ran the enemy):')
-    for t0, g, i, ln, src, both, d, end, untaken, dying in sorted(found):
-        counted = not both and not dying and untaken is None and d is not None and d <= FREEZE_NEAR
+    for t0, g, i, ln, src, both, d, end, untaken, dying, kept in sorted(found):
+        counted = not both and not dying and untaken is None and kept is None and d is not None and d <= FREEZE_NEAR
         n += counted
         if counted:
             of_n.append(f'{names.get(i, "?")} {i}')
@@ -1233,6 +1266,8 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
             why += f'; its game did not run it: the offer at {untaken:.1f} was not taken'
         if dying:
             why += "; dying in its owner's game, which offers no dying enemy at a stand"
+        if kept is not None:
+            why += f"; its owner's game held it through its stand on purpose ({kept})"
         if src == 'seconds':
             why += "; from the seconds' lines"
         print(f'  {"stood " if counted else "(stood"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f} '
@@ -2308,15 +2343,37 @@ BB_SHARE = 0.95    # the share of frames they must match in
 
 RIDER_P95_M = 0.10   # a rider's stand-in on its mount against its owner's Link (history/PLAN.md "Animals: one world", gate 6)
 RIDER_MAX_M = 0.25
+RIDER_SEAT_FR = 6    # frames: a stand-in's first frames on a mount its own game runs, left out of the max (below)
 
 
-def mount_riders_judged(SA, SB, FA, FB, fail):
+def mount_riders_judged(SA, SB, FA, FB, fail, stood=((), ())):
     # A riding player's stand-in on this game's copy of its mount, against that player's Link on the mount in its own
     # game (the frame lines' "rd": [who, the mount's id, its place in the mount's root frame]): per frame of the stand-in,
     # the Link's place at the lag that fits best over that second (0 to 200 ms: the copy shows its owner late), the
     # error the distance between the two places in the mount's frame. Judged against RIDER_P95_M and RIDER_MAX_M when
     # there are 60 frames or more; fewer are said and not judged.
+    # A mount the stand-in's own game runs (its seconds' line "r" "o" there) turns the lag round: a Gloom hand holds
+    # the other game's stand-in in the game that runs the hand (coop_enemy_swarm.c), while that player's Link sits on
+    # its own game's copy of the hand, which shows its owner late; so the stand-in leads its Link by the copy's lag, and
+    # the lag is sought from -200 to 200 ms. The Gloom tour of 2026-12-18: the three stand-ins held by A's hands, best
+    # lag 3 to 5 frames ahead in every second, p95 0.076, 0.052 and 0.014 m so against 0.202, 0.400 and 0.335 m at
+    # 0 to 200 ms. There, too, the first frames of each hold are left out of the max (in the p95 still): the owner seats
+    # the stand-in at once, and the held Link on its copy follows by the owner's word, 100 to 150 ms behind at first
+    # (9067.6 in that record) before it settles at the copy's lag. Frames in either game's stand are left out of both:
+    # a held Link in a menu stands while the hand runs on (B's stand at 9103 in that record, a 0.25 m step every 0.77 s).
     me = [next((s.get('me') for s in S if s.get('me') is not None), None) for S in (SA, SB)]
+    role = [defaultdict(list), defaultdict(list)]   # game -> id -> [(t, 'o' or 'c')] from the seconds' lines
+    for g, S in enumerate((SA, SB)):
+        for s in S:
+            for a in s.get('a', []):
+                if isinstance(a, dict) and a.get('id') and a.get('r') in ('o', 'c'):
+                    role[g][a['id']].append((s['t'], a['r']))
+
+    def runs_it(g, mid, t):   # the stand-in's game ran the mount at t (its seconds' line before t, or the first after)
+        xs = role[g].get(mid, [])
+        k = bisect.bisect_right([x[0] for x in xs], t)
+        x = xs[k - 1] if k else (xs[0] if xs else None)
+        return bool(x and x[1] == 'o')
     own = [defaultdict(list), defaultdict(list)]   # game -> mount id -> [(t, xyz)] of its own Link
     sd = [defaultdict(list), defaultdict(list)]    # game -> (player, mount id) -> [(t, xyz)] of a stand-in
     for g, F in enumerate((FA, FB)):
@@ -2340,19 +2397,32 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
                 k = bisect.bisect_left(ts, t)
                 q = min((x for x in (k - 1, k) if 0 <= x < len(ow)), key=lambda x: abs(ts[x] - t), default=None)
                 return ow[q][1] if q is not None and abs(ts[q] - t) <= 0.02 else None
-            errs = []
+            # (each frame's place in its stretch on the mount: its first RIDER_SEAT_FR of a mount its own game runs)
+            seat, prev, run = set(), None, 0
+            for t, _ in cop:
+                run = run + 1 if prev is not None and t - prev <= 0.1 else 0
+                prev = t
+                if run < RIDER_SEAT_FR and runs_it(g, mid, t):
+                    seat.add(t)
+            errs, maxed = [], []
             by_sec = defaultdict(list)
             for t, p in cop:
                 by_sec[int(t)].append((t, p))
+            lead_n = stand_n = 0
             for sec, xs in sorted(by_sec.items()):
+                lo = -12 if runs_it(g, mid, xs[0][0]) else 0
                 best = None
-                for step in range(0, 13):
+                for step in range(lo, 13):
                     lg = step / 60.0
-                    e = [math.dist(p, o) for t, p in xs for o in [near(t - lg)] if o is not None]
-                    if len(e) >= len(xs) // 2 and e and (best is None or sum(e) / len(e) < sum(best) / len(best)):
-                        best = e
+                    e = [(math.dist(p, o), t) for t, p in xs for o in [near(t - lg)] if o is not None]
+                    if len(e) >= len(xs) // 2 and e and (best is None or sum(x[0] for x in e) / len(e) < sum(x[0] for x in best) / len(best)):
+                        best, bstep = e, step
                 if best:
-                    errs += best
+                    lead_n += bstep < 0
+                    run = [x for x in best if not any(a <= x[1] <= b for a, b in stood[g]) and not any(a <= x[1] <= b for a, b in stood[og])]
+                    stand_n += len(best) - len(run)
+                    errs += [x[0] for x in run]
+                    maxed += [x[0] for x in run if x[1] not in seat]
             if not said:
                 print('  riders (a riding player\'s stand-in on its mount, against its Link on the mount in its own game):')
                 said = True
@@ -2360,9 +2430,12 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
                 print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, not judged (60 needed)")
                 continue
             errs.sort()
-            p95, mx = errs[int(len(errs) * 0.95)], errs[-1]
+            p95, mx = errs[int(len(errs) * 0.95)], max(maxed) if maxed else 0.0
             ok = p95 <= RIDER_P95_M and mx <= RIDER_MAX_M
-            print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
+            lead = f', the stand-in ahead in {lead_n} of its seconds (its own game runs the mount)' if lead_n else ''
+            out = len(errs) - len(maxed)
+            print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m"
+                  f"{f' ({out} first frames of a seat left out of the max)' if out else ''}{f' ({stand_n} in either game' + chr(39) + 's stand left out)' if stand_n else ''}{lead}: {'PASS' if ok else 'FAIL'}")
             if not ok:
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
 
@@ -6836,7 +6909,7 @@ def main():
     sky_judged(args, fail)   # (each sky drop's block landed in both games at one place and time: docs/coop/sky-drops.md)
     strikes_judged(args, fail)   # (each lightning strike made in both games once: docs/coop/world-spawners.md)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
-            names, fail, crate)
+            names, fail, crate, holds=[holds_of(log_lines(d)) for d in args])
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
     running_in_place(ser, (SA, SB), owner, takeovers, stood, names, fail, crate)
     clip_idle(args, (SA, SB), stood, names, fail)
@@ -6853,7 +6926,7 @@ def main():
     targets_judged(args, (FA, FB), names, fail)   # (an enemy's battle target not pulled to and fro between two players)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
-    mount_riders_judged(SA, SB, FA, FB, fail)
+    mount_riders_judged(SA, SB, FA, FB, fail, stood=stood)
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)
