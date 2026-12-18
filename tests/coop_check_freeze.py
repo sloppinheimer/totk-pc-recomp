@@ -98,6 +98,9 @@ CASES = [
     ('a menu hold to the record\'s end',
      dict(check.holds_of([OWN_L + "Enemy_Golem_A 1111aaaa2222bbbb/1 epoch 1 held through this game's menu (this game's Link stands on or climbs it) at 5000000000"])),
      {'1111aaaa2222bbbb': [(5.0, float('inf'), "this game's Link stands on or climbs it")]}),
+    ('a stand inside its owner\'s hold: kept', check.hold_covers([(9075.67, 9077.46, 'x')], 9075.0, 9077.5), 'x'),
+    ('a stand past its hold\'s end: judged (Codex\'s review)', check.hold_covers([(95.0, 99.5, 'x')], 100.0, 104.0), None),
+    ('a stand running on 2 s past its hold: judged', check.hold_covers([(95.0, 102.0, 'x')], 100.0, 110.0), None),
     ('an end with no start: nothing', dict(check.holds_of([OWN_L + "MiasmaSwarm 81b64a1d67fcdf40/1 epoch 2 stand hold ended (this game runs again) at 9077456409481"])), {}),
 ]
 bad = [(n, got, want) for n, got, want in CASES if got != want]

@@ -296,7 +296,9 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
 // owner's for tens of seconds, changing only where one of the two games stood or slowed [read]; that its node's time is past 120 so is inferred (the
 // record has no node time). So with mloop, the loop both games measured for the entry (over 1 frame), a node whose time
 // is the frame plus a whole number of mloop (within the 1.5 frames above) is taken too: *t is then the frame, *len
-// mloop, *loops 1, and *base the node's time less the frame (the caller moves the node by the frame's step).
+// mloop, *loops 1, and *base the node's time less the frame (the caller moves the node by the frame's step, and only
+// once it has seen the node's time and the frame step alike between two of its looks: one sample's agreement could be
+// a curve that is not one frame a unit, Codex's review).
 // *why (when not 0): 1 no entry of that id and place, 2 its node record not read, 3 the node a fade's leftover or
 // another's (0x808), 4 its time not its frame. 0 on return: none, or none its own step moves.
 uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops, float mloop, float *base, int *why) {
@@ -324,7 +326,7 @@ uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, i
         if (!(mloop > 1.0f) || !(*t > f)) return 0;
         float laps = roundf((*t - f) / mloop);
         if (laps < 1.0f || fabsf(*t - f - laps * mloop) > 1.5f) return 0;
-        if (!(nf & 2) && *len > 0 && *t + mloop >= *len) return 0;   // (a node that does not loop, within a loop of its end: a move could pass it)
+        if (!(*len > 0) || *t + mloop >= *len) return 0;   // (within a loop of its end, or no length: a forward move could pass it, looping or not)
         *base = *t - f, *t = f, *len = mloop, *loops = 1, *why = 0;
         return nd;
     }

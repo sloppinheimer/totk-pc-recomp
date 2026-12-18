@@ -1128,6 +1128,13 @@ def holds_of(lines):
 HOLD_SLACK_S = 1.0   # s: a copy's stand that begins this far from its owner's hold is that hold (the stand's own seconds are whole)
 
 
+def hold_covers(hs, t0, t1):
+    """the reason of the hold of hs (holds_of's list of one enemy) a copy's stand from t0 to t1 lies in, else None: begun
+    in it (HOLD_SLACK_S before its start at most, the seconds' lines being whole) and over within HOLD_SLACK_S of its
+    end. A stand that runs on past it is judged as any (Codex's review of the change)"""
+    return next((w for h0, h1, w in hs if h0 - HOLD_SLACK_S <= t0 <= h1 and t1 <= h1 + HOLD_SLACK_S), None)
+
+
 def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=CLIP_RATE, holds=({}, {})):
     """A copy standing in a game that runs because its owner's game stood (a menu or a load): the owner's states then
     hold the same place, turn and clip clock, and the copy shows them until its game takes the enemy over or the owner
@@ -1250,7 +1257,7 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                 # Middles struck down at 57807.6 in A, their death words set from 57808, stood in B through A's pause
                 # at 57810 and went when A's actors did, at 57812.4 to 57812.7)
                 dying = owner_dying(other, i, t0)
-                kept = next((w for h0, h1, w in holds[other].get(i[1:], []) if h0 - HOLD_SLACK_S <= t0 <= h1 + HOLD_SLACK_S), None)
+                kept = hold_covers(holds[other].get(i[1:], []), t0, t1)
                 found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None, dying, kept))
     n, of_n = 0, []
     print(f'Copies standing while their owner\'s game stood (over {FREEZE_S:.0f} s; counted within {FREEZE_NEAR:.0f} m of '
@@ -2393,10 +2400,13 @@ def mount_riders_judged(SA, SB, FA, FB, fail, stood=((), ())):
                 continue
             ow = own[og][mid]
             ts = [x[0] for x in ow]
-            def near(t):
+            def near(t):   # (the Link's place nearest t, and its time; None when none within 20 ms)
                 k = bisect.bisect_left(ts, t)
                 q = min((x for x in (k - 1, k) if 0 <= x < len(ow)), key=lambda x: abs(ts[x] - t), default=None)
-                return ow[q][1] if q is not None and abs(ts[q] - t) <= 0.02 else None
+                return ow[q] if q is not None and abs(ts[q] - t) <= 0.02 else None
+
+            def in_stand(t, to):   # (either sample of a pair in its own game's stand)
+                return any(a <= t <= b for a, b in stood[g]) or any(a <= to <= b for a, b in stood[og])
             # (each frame's place in its stretch on the mount: its first RIDER_SEAT_FR of a mount its own game runs)
             seat, prev, run = set(), None, 0
             for t, _ in cop:
@@ -2412,17 +2422,18 @@ def mount_riders_judged(SA, SB, FA, FB, fail, stood=((), ())):
             for sec, xs in sorted(by_sec.items()):
                 lo = -12 if runs_it(g, mid, xs[0][0]) else 0
                 best = None
+                best, cut = None, 0
                 for step in range(lo, 13):
                     lg = step / 60.0
-                    e = [(math.dist(p, o), t) for t, p in xs for o in [near(t - lg)] if o is not None]
-                    if len(e) >= len(xs) // 2 and e and (best is None or sum(x[0] for x in e) / len(e) < sum(x[0] for x in best) / len(best)):
-                        best, bstep = e, step
+                    pairs = [(t, p, o) for t, p in xs for o in [near(t - lg)] if o is not None]
+                    e = [(math.dist(p, o[1]), t) for t, p, o in pairs if not in_stand(t, o[0])]
+                    if len(pairs) >= len(xs) // 2 and e and (best is None or sum(x[0] for x in e) / len(e) < sum(x[0] for x in best) / len(best)):
+                        best, bstep, cut = e, step, len(pairs) - len(e)
                 if best:
                     lead_n += bstep < 0
-                    run = [x for x in best if not any(a <= x[1] <= b for a, b in stood[g]) and not any(a <= x[1] <= b for a, b in stood[og])]
-                    stand_n += len(best) - len(run)
-                    errs += [x[0] for x in run]
-                    maxed += [x[0] for x in run if x[1] not in seat]
+                    stand_n += cut
+                    errs += [x[0] for x in best]
+                    maxed += [x[0] for x in best if x[1] not in seat]
             if not said:
                 print('  riders (a riding player\'s stand-in on its mount, against its Link on the mount in its own game):')
                 said = True
