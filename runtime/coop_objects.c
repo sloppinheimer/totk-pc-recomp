@@ -201,15 +201,15 @@ static int bow_frame(uint64_t link, float rot[9], float pos[3]) {
 // own update instead; when it goes away here (state 7..11, or its actor is something else now: picked up), this game
 // tells the owner (an OBJS packet with header word 1: the entries' ids, each with its owner's player id in flags),
 // which deletes its own, and does not make the copy again while the owner still reports it (5 s).
-static int pickable(const char *nm) { return !strncmp(nm, "Item_", 5) || !strncmp(nm, "Weapon_", 7); }
 // A bundle of arrows lying in the world to be picked up (Obj_ArrowBundle_A_01, _A_02: what a Bokoblin, a Lynel or an iron
 // crate drops), not a shot arrow. "Arrow" in a name kept every such bundle out of the object mirror with the shot arrows,
 // so an enemy's bundle lay in its owner's game alone (the tester's play of 2026-12-18). It is sent as an object as any
 // drop; the name tests that mean a shot arrow (its sending by report_arrows, a copy held 300 m under, its placement and
-// wake, take-over) go by shot_arrow. Its copy is still picked up by the arrows' test in arrow_copies, as an item's is.
+// wake, take-over) go by shot_arrow. Its copy is an item's (pickable): never frozen, so it can be picked up.
 // (arrow_trail still tests "Arrow": a bundle's copy falling over ARROW_FLY_M a look could be given a trail, not seen.)
 static int arrow_bundle(const char *nm) { return !strncmp(nm, "Obj_ArrowBundle", 15); }
 static int shot_arrow(const char *nm) { return strstr(nm, "Arrow") && !arrow_bundle(nm); }
+static int pickable(const char *nm) { return !strncmp(nm, "Item_", 5) || !strncmp(nm, "Weapon_", 7) || arrow_bundle(nm); }
 // What a player puts down out of the pouch and would pick up again [read: the actors with a PouchContentParam]: pickable's, and
 // the fruits and seeds named otherwise. None of them goes off by lying there: a bomb flower goes off by a blow or fire, or at
 // what it is thrown against, and one that has been is no longer alive.
@@ -1537,13 +1537,14 @@ static int copy_pending_near(const float *p) {
         }
     return 0;
 }
-// The same, of that name: an actor of a noted drop's name there may be that copy, not the drop (prop_fn).
-static int copy_pending_named(const char *nm, const float *p) {
+// The copy being made here (requested, not claimed yet) that actor a is: the create's handle cell holds the pool record
+// the request wrote, which is the actor's +0x1b8 (coop_enemy_loot.c coop_enemy_loot_bind reads it the same way). prop_fn.
+static int copy_pending_is(uint64_t a) {
+    uint64_t r = coop_rd_ptr(a + 0x1b8);
+    if (!r) return 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         for (int k = 0; k < COOP_OBJS; k++)
-            if ((mir_of[i][k].state == WANTED || mir_of[i][k].state == REQUESTED) && coop_dist2(p, mir_of[i][k].pos) < 1 &&
-                !strncmp(mir_of[i][k].name, nm, sizeof mir_of[i][k].name))
-                return 1;
+            if (mir_of[i][k].state == REQUESTED && coop_rd_ptr((uint64_t)(uintptr_t)mir_of[i][k].handle) == r) return 1;
     return 0;
 }
 void coop_deleted_here(uint64_t a) { if (!coop_dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
@@ -1699,8 +1700,10 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     // A copy of another game's object being made here runs before the mirror claims it, with no copy mark: one of a noted
     // drop's name beside its dropper took that drop's note. The tester's play of 2026-12-18: two Bokoblins died at one
     // spot, one in each game; game 2's Item_Enemy_77 note went to its copy of game 1's, which the mirror then claimed,
-    // so game 2's own was never sent. Taken at a later look, once the copy is known, and the note waits for its own.
-    int loot = !(copy_pending_named(nm, p) && !coop_enemy_loot_known(a, nm)) && coop_enemy_loot_take(a, nm);
+    // so game 2's own was never sent. Known by its create's pool record, it is left to the mirror's claim, and the note
+    // waits for its own drop.
+    if (copy_pending_is(a)) return;
+    int loot = coop_enemy_loot_take(a, nm);
     if (!loot && !strncmp(nm, "Weapon_", 7) && coop_enemy_within(p, 3.0f)) return;   // an enemy's (in its hand, or just let go of)
     if (!loot && coop_enemy_holds(a)) return;   // coop_enemy_copy.c: held by an enemy, or fused to what one holds
     if (!loot && coop_enemy_young_near(p, 6.0f)) return;   // (or about to be: beside an enemy just made)

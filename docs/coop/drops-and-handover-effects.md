@@ -218,14 +218,19 @@ missed the pre-burst only). That would need an emit path for an enemy this game 
 **The fix:**
 - `coop_objects.c` `arrow_bundle` / `shot_arrow`: a bundle is sent as an object, a drop like any other. The tests that
   mean a shot arrow go by `shot_arrow`: `prop_skip_fixed`, a copy held 300 m under and its placement and wake, take-over,
-  a leaving player's drops, the audit's place, and `arrow_track_fn`, which skips bundles. A bundle's copy is still
-  picked up through the arrows' test in `arrow_copies`. The receiver's name check (`deny_name`) is unchanged.
+  a leaving player's drops, the audit's place, and `arrow_track_fn`, which skips bundles. A bundle is `pickable`, so
+  its copy runs its own update as an item's does (a frozen copy cannot be picked up). The receiver's name check
+  (`deny_name`) is unchanged. `tools/coop/sync_audit.py` no longer takes a resting bundle for a shot arrow.
 - Since a bundle's name is now sent, "A drop once" counts bundles among sent names: a crate set off here on another
   game's word leaves its bundle to that game, which sends it.
-- `prop_fn`: an object of a noted drop's name within 1 m of a copy being made of that name (`copy_pending_named`) is not
-  taken for the note at that look, unless the actor is already known as this game's drop (`coop_enemy_loot_known`).
+- `prop_fn`: an actor that is a copy being made here (`copy_pending_is`: its +0x1b8 pool record is the one the copy's
+  create wrote into its handle) is left to the mirror's claim and takes no note.
 - `coop_enemy_loot.c` `pend_best`: an object answers the note of the nearest dropper (take and refusal), not the first
   note in the table.
+
+**Left as it was** (the review of this change): `coop_enemy_loot_yield` matches a broken thing's drops by the dropper's
+name and 6 m, not by its placement, so two like crates side by side, one broken in both games at once, could take back
+the other's drops too. That held for every sent drop name before; bundles now join them.
 
 **Not run.** To check in the next play: an enemy that drops a bundle of arrows in one game shows it on the ground in the
 other at once, and picking it up in either game removes it from both.

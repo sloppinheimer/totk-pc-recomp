@@ -969,18 +969,6 @@ int coop_enemy_loot_take(uint64_t a, const char *nm) {
     punlock();
     return got != 0;
 }
-// A drop of this game's by the actor itself, not by its name and place: an object made for a note, a weapon let go of, or
-// one taken for a note and not made yet (coop_objects.c prop_fn: such a one is no copy being made there).
-int coop_enemy_loot_known(uint64_t a, const char *nm) {
-    if (made_has(a, nm)) return 1;
-    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return 1;
-    if (!atomic_load(&n_pend)) return 0;
-    int got = 0;
-    plock();
-    for (int i = 0; i < PEND_N && !got; i++) got = taken_is(&pend[i], a);
-    punlock();
-    return got;
-}
 // A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
 int coop_enemy_loot_ours(uint64_t a, const char *nm) {
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return 1;
