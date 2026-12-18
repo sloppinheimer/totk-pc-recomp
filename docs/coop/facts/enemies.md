@@ -1350,6 +1350,12 @@ state. **read**; **measured** 2026-11-15/17.
   +0x1924, key +0x1928, flag bytes from +0x1938); its parameters are `Range`, `InitPos`, `Velocity`, `MotionProperty`,
   `Level`. A prepare's block: key +0, a pointer +8, header +0x18, cells from +0x30. Cells past the count and a name's
   bytes after its end are stack leftovers. **read**
+- What the two calls follow in a request block (Ghidra 2026-12-18) **read**: both copy the parameters through
+  main+0xc37960, which for each cell up to the count writes a 0 at the cell's name pointer + its capacity - 1. A prepare
+  always copies them and always reads the text at its +8. A shoot copies them only with bit 3 of +0x1939 set
+  (main+0x1b560cc) and calls its vtable's slots +0 and +0x30. A prepare's target slot (+0x1964) past 0x11 reads slot 0.
+  The shoot requests' vtables are main+0x361e9a8, main+0x3672380, main+0x3672538 and main+0x3672590, all of the parent
+  main+0x361e9f8 (its own methods unfilled); slot 0 is the type check, ending at main+0x186fba8.
 - The pointer at +8 of a prepare's block is the name of the shooter's bone the prepared projectile is held at (the
   node's TrackBoneName; ExecuteShooterPrepare's virtual +0x118, main+0x24521f8, stores it); the prepare tests its first
   character and the record keeps it at +0x50 while the projectile is held. **read**; **measured** 2026-11-17 (a record
