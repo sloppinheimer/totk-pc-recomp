@@ -926,7 +926,7 @@ static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
 static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push)
 static _Atomic uint32_t trk_n[7];   // (the copies' trackers: en_track_hook)
-static _Atomic uint32_t bb_n[3];   // (bone-bound WarpMode 0 bodies of shown copies seen; of those carried, given a target; put: bone_bodies)
+static _Atomic uint32_t bb_n[3];   // (bone-bound WarpMode 0 bodies of shown copies seen; of those carried or keyframed off their bones, given a target; put: bone_bodies)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -1728,7 +1728,7 @@ void en_pose_phase0(void) {
                atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), atomic_load(&n_trk_cleared), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
-        rt_log("coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen %u; of them carried by the warp and given their bone's target %u, put there %u", atomic_load(&bb_n[0]), atomic_load(&bb_n[1]), atomic_load(&bb_n[2]));
+        rt_log("coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen %u; of them carried by the warp, or keyframed and off their bones as drawn, and given their bone's target %u, put there %u", atomic_load(&bb_n[0]), atomic_load(&bb_n[1]), atomic_load(&bb_n[2]));
         rt_log("coop: en: track: the trackers' calls %u, in a copy's phase %u; their bodies %u, %u with the skip flag, %u of those untouched and marked; of those flagged, %u of the 0x10 kind, %u with +0x68 bit 11",
                atomic_load(&trk_n[0]), atomic_load(&trk_n[1]), atomic_load(&trk_n[2]), atomic_load(&trk_n[3]), atomic_load(&trk_n[4]), atomic_load(&trk_n[5]), atomic_load(&trk_n[6]));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
@@ -2438,9 +2438,19 @@ int en_track_hook(Cpu *c, uint64_t off) {
 // shown copy's phase, each tracked body bound to a bone (unit +4 or +6 not 0xffff) with WarpMode 0 that the warp
 // would carry (not keyframed nor static) is given the keyframed branch's own sequence: qB from the main body's pose
 // (main+0x2922e4, as main+0x269b88 makes it from its record's second matrix), the bone's target from main+0x469ba0
-// with the body's pose as its start, SetTransform, zero velocities. Not for a copy shown in a ragdoll pose. A keyframed
-// body is the game's. Once a second the fort Talus's copy's bodies are logged: the branch inputs, whether this acted,
-// and the angle between the body and its bone's target before (coop: en: bonebody:).
+// with the body's pose as its start, SetTransform, zero velocities. Not for a copy shown in a ragdoll pose. Once a
+// second the fort Talus's copy's bodies are logged: the branch inputs, whether this acted, and the angle between the
+// body and its bone's target before (coop: en: bonebody:).
+// A keyframed one too (the enemy tour of 2026-12-18, Golem_Fort): the fort body is set 0's body 9 (bone 32), keyframed,
+// so the warp's own branch puts it at its bone, but at the bone the warp reads in the copy's calc, the copy's own clip's
+// pose, before its model phase draws its owner's (the streamed pose or its owner's looks, put at the phase's push): the
+// lines above read set 0's bodies 0 to 3 and 9 off their bones' targets after the phase by 7 to 30 degrees for seconds
+// on end, the owner's deck turned as much against its root in the same seconds (its rider line's forward), the bodies
+// on the hips' bones within 0.1 [seen: build/survey-2026-12-18/Golem_Fort, both games; that the warp reads the copy's
+// own pose is inferred from those numbers]. Every rider, board and fence on the deck is put in the copy's own deck's
+// frame, so they stood 1.0 to 3.4 m off their owners' in the world, the deck's turn times their 4 to 6.5 m from its
+// middle. So a keyframed body here is put at its bone's target the same way when it stands off it (over 0.2 degrees or
+// 1 cm): the warp's own sequence again, at the bones drawn.
 static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4 row matrices: the angle between their turns)
     float t = 0;
     for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) t += a[r * 4 + k] * b[r * 4 + k];
@@ -2500,10 +2510,16 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             _Alignas(16) float cur[12], out[12];
             if (!coop_rd(body + 0x98, cur, sizeof cur)) continue;
             memcpy(out, cur, sizeof out);
-            int ok = carried || say ? (int)(coop_guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
+            int kf_put = keyf && !stat && !pdyn;   // (keyframed: the warp put it at the copy's own bone, "A keyframed one too")
+            int ok = carried || kf_put || say ? (int)(coop_guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
+            for (int k = 0; k < 12 && ok; k++) ok = isfinite(out[k]);
             float before = ok ? mat_angle_deg(cur, out) : -1;
+            if (kf_put && ok) {   // (only when it stands off the target: at it, the game's own put is left as it is)
+                float dx = out[3] - cur[3], dy = out[7] - cur[7], dz = out[11] - cur[11];
+                kf_put = before > 0.2f || dx * dx + dy * dy + dz * dz > 0.01f * 0.01f;
+            }
             int acted = 0;
-            if (carried && ok) {
+            if ((carried || kf_put) && ok) {
                 atomic_fetch_add_explicit(&bb_n[1], 1, memory_order_relaxed);
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_TRANSFORM, body, (uint64_t)(uintptr_t)out, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0x40e490, body, zv, zv, 0);
@@ -2512,7 +2528,8 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             if (say)
                 rt_log("coop: en: bonebody: %s copy %llx set %d body %u: +0x68 keyframed %d static %d bit 23 %d, pending dynamic %d, WarpMode %u, bones %d %d; %s; the body %.1f degrees from its bone's target",
                        nm, (unsigned long long)actor, si, i, keyf, stat, (int)((f68 >> 23) & 1), pdyn, wm, bo[0], bo[1],
-                       acted ? "carried by the warp, put at its bone here" : carried ? "carried by the warp, its target not had" : "keyframed or static: the game's", (double)before);
+                       acted ? (carried ? "carried by the warp, put at its bone here" : "keyframed, off its bone as drawn, put there here") : carried ? "carried by the warp, its target not had" :
+                       keyf && !stat ? "keyframed, at its bone: the game's" : "static: the game's", (double)before);
         }
     }
 }
