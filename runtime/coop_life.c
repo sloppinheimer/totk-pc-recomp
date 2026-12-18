@@ -169,6 +169,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(end_actor(c, off)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == COOP_DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
     if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_destroys.c "A tree's cut")
+    if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_players_placed_delete(c->x[0], (uint32_t)c->x[1]); }   // (a noted death's delete, or an unload's: coop_destroys.c "A placed thing's death seen here")
     if (off == COOP_REQUEST_DELETE) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
     if (off == COOP_REQUEST_DELETE && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
     if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }

@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret);
+void coop_players_placed_delete(uint64_t a, uint32_t reason);   // (any thread: a delete request seen, for a noted death)
 void coop_players_struck_by_mine(uint64_t a);
 int coop_players_set_off_here(uint64_t a);
 int coop_players_set_off_by(uint64_t a, uint64_t *tag);
