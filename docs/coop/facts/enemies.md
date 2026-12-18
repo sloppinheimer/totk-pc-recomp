@@ -688,6 +688,15 @@ DirectionAngle by family (2026-12-18, read from the RomFS; no run):
   ExecuteASSetDirectionAngleToTarget in Boss_Bokoblin.action.usetool. **read** (the pack). So the copy, running no
   AI, kept its own stale angle above 1 and turned on the spot. **inferred** (no record holds the value). Stated since
   (coop_enemy_copy.c ak_keys).
+- A Gloom hand's effect user has a record (3) that the component names by AS node, not by command: Move_Back or
+  Move_Normal under Wait_Battle, Disappear or Disappear_Back under Disappear. Its ELink has Die at frame 0 of Disappear
+  alone (from the naming, main+0x2890c0). In AS/MiasmaTentacle.root.asb, Wait_Battle's node 179 picks by ExpantionRatio
+  (calc cache entry 31, float index 1): 0 to 1 Move_Back, 0.8 to 1 the Move_Normal blend; Disappear's node 230 plays
+  Disappear_Back under the tag set {LeanBack}. **read** (the ASB's bytes; node 230's test is **inferred**).
+  ExpantionRatio is written by the hand's AI action main+0x2371bc4 through the AS blackboard's float setter. **read**
+  (Ghidra). The two copies of the enemy tour of 2026-12-18 that never made their owner's Die held Move_Back, then
+  Disappear_Back (CRC 61772161); their owners and four other Disappears held something else, then Disappear.
+  **measured** (foot lines, record 3). Stated since (coop_enemy_copy.c ak_keys); written 2026-12-18, not run.
 
 ## 6. Perception and targets (was: spec B.6, B.21, B.22)
 
