@@ -201,7 +201,15 @@ static int bow_frame(uint64_t link, float rot[9], float pos[3]) {
 // own update instead; when it goes away here (state 7..11, or its actor is something else now: picked up), this game
 // tells the owner (an OBJS packet with header word 1: the entries' ids, each with its owner's player id in flags),
 // which deletes its own, and does not make the copy again while the owner still reports it (5 s).
-static int pickable(const char *nm) { return !strncmp(nm, "Item_", 5) || !strncmp(nm, "Weapon_", 7); }
+// A bundle of arrows lying in the world to be picked up (Obj_ArrowBundle_A_01, _A_02: what a Bokoblin, a Lynel or an iron
+// crate drops), not a shot arrow. "Arrow" in a name kept every such bundle out of the object mirror with the shot arrows,
+// so an enemy's bundle lay in its owner's game alone (the tester's play of 2026-12-18). It is sent as an object as any
+// drop; the name tests that mean a shot arrow (its sending by report_arrows, a copy held 300 m under, its placement and
+// wake, take-over) go by shot_arrow. Its copy is an item's (pickable): never frozen, so it can be picked up.
+// (arrow_trail still tests "Arrow": a bundle's copy falling over ARROW_FLY_M a look could be given a trail, not seen.)
+static int arrow_bundle(const char *nm) { return !strncmp(nm, "Obj_ArrowBundle", 15); }
+static int shot_arrow(const char *nm) { return strstr(nm, "Arrow") && !arrow_bundle(nm); }
+static int pickable(const char *nm) { return !strncmp(nm, "Item_", 5) || !strncmp(nm, "Weapon_", 7) || arrow_bundle(nm); }
 // What a player puts down out of the pouch and would pick up again [read: the actors with a PouchContentParam]: pickable's, and
 // the fruits and seeds named otherwise. None of them goes off by lying there: a bomb flower goes off by a blow or fire, or at
 // what it is thrown against, and one that has been is no longer alive.
@@ -631,7 +639,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
     coop_actor_name(a, nm, sizeof nm);
     Slot *cs;
     int ck;
-    if (copy_of(a, &cs, &ck)) return;   // not one of the copies made here
+    if (copy_of(a, &cs, &ck) || arrow_bundle(nm)) return;   // not one of the copies made here, nor a bundle lying there (report_props sends it)
     for (int i = 0; i < 32; i++)
         if (my_arrows[i].actor == a) {
             if (my_arrows[i].gen != coop_actor_id(a)) { my_arrows[i].actor = 0; continue; }   // (another actor in a gone one's memory)
@@ -1248,7 +1256,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     // (the paraglider's, the beam's, and a fused material's set off: asleep, it did not go off until this Link's camera
     // turned to it, about half the blasts did not show, and one came late enough to hurt this Link, a play session,
     // 2026-11-06)
-    if (strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & COOP_OBJ_ONLINK) || is_beam(MIRS(s)[k].name) || MIRS(s)[k].blowing) {
+    if (shot_arrow(MIRS(s)[k].name) || (MIRS(s)[k].flags & COOP_OBJ_ONLINK) || is_beam(MIRS(s)[k].name) || MIRS(s)[k].blowing) {
         int32_t st = 0;
         if (coop_rd(actor + COOP_ACTOR_STATE, &st, 4) && st == 6) {
             uint32_t w = LD32(actor + 0x28);
@@ -1285,7 +1293,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     // drawn from its model matrix, below.
     // (A material fused to an arrow too: it could be taken off the arrow the same way, a play session.)
     // (the paraglider too: held over the proxy, it is not ridden or taken)
-    int arrowish = (strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK))) &&
+    int arrowish = (shot_arrow(MIRS(s)[k].name) || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK))) &&
                    !MIRS(s)[k].blowing;   // not one going off
     arrow_trail(c, s, k);   // (its trail: made at its flight's start, and its place its own while it flies)
     if (arrowish && MIRS(s)[k].trail != 1) {
@@ -1360,7 +1368,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         }
         return;
     }
-    if (!strstr(MIRS(s)[k].name, "Arrow")) {
+    if (!shot_arrow(MIRS(s)[k].name)) {
         static struct { float pos[3], rot[9]; int64_t us, teleported; } last[COOP_MAX_PLAYERS][COOP_OBJS];
         typeof(&last[0][0]) l = &last[slot_index(s)][k];
         int64_t now = frame_step_world_us();
@@ -1478,7 +1486,7 @@ int prop_skip_fixed(const char *nm) {
     // (LightningStrike, a thunderstorm's strike, was left out here for a while; it is sent again, the one that hits
     // this Link, so the others see it struck: The tester's list, 2026-11-06. Its copy runs its own update, copy_place.)   // chests: each player's own
     if (deny_name(nm)) return 1;
-    if (strstr(nm, "Arrow")) return 1;
+    if (shot_arrow(nm)) return 1;   // (a bundle of arrows is a drop: arrow_bundle)
     if (coop_dragon_bind_name(nm)) return 1;   // a sky dragon's back items: each game its own twelve, synced by coop_dragon.c
     // An object fixed to an enemy (a fort Talus's board, "Objects fixed to an enemy" below) goes by its enemy, in its
     // frame, never as a world object: kept here as the safety net, so no game ever sends it by key or makes a copy of
@@ -1527,6 +1535,16 @@ static int copy_pending_near(const float *p) {
                 coop_dist2(p, q) < 1)
                 return 1;
         }
+    return 0;
+}
+// The copy being made here (requested, not claimed yet) that actor a is: the create's handle cell holds the pool record
+// the request wrote, which is the actor's +0x1b8 (coop_enemy_loot.c coop_enemy_loot_bind reads it the same way). prop_fn.
+static int copy_pending_is(uint64_t a) {
+    uint64_t r = coop_rd_ptr(a + 0x1b8);
+    if (!r) return 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        for (int k = 0; k < COOP_OBJS; k++)
+            if (mir_of[i][k].state == REQUESTED && coop_rd_ptr((uint64_t)(uintptr_t)mir_of[i][k].handle) == r) return 1;
     return 0;
 }
 void coop_deleted_here(uint64_t a) { if (!coop_dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
@@ -1679,6 +1697,12 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     // (coop_enemy_loot.c; the rules below kept every such weapon, and loot far from this Link, in this game alone).
     if (coop_enemy_loot_thrown(a)) return;   // (what a copy threw here: this game's own, gone when it rests)
     for (int i = 0; i < ADOPT_N; i++) if (adopt[i].actor == a && adopt[i].gen == coop_actor_id(a)) return;   // (what a copy dropped here by its owner's word: the copy of its owner's object to be, never this game's own: "A dropped weapon, once")
+    // A copy of another game's object being made here runs before the mirror claims it, with no copy mark: one of a noted
+    // drop's name beside its dropper took that drop's note. The tester's play of 2026-12-18: two Bokoblins died at one
+    // spot, one in each game; game 2's Item_Enemy_77 note went to its copy of game 1's, which the mirror then claimed,
+    // so game 2's own was never sent. Known by its create's pool record, it is left to the mirror's claim, and the note
+    // waits for its own drop.
+    if (copy_pending_is(a)) return;
     int loot = coop_enemy_loot_take(a, nm);
     if (!loot && !strncmp(nm, "Weapon_", 7) && coop_enemy_within(p, 3.0f)) return;   // an enemy's (in its hand, or just let go of)
     if (!loot && coop_enemy_holds(a)) return;   // coop_enemy_copy.c: held by an enemy, or fused to what one holds
@@ -2896,7 +2920,7 @@ static int obj_take_over(Slot *s, int k) {
     const char *nm = MIRS(s)[k].name;
     // (not an arrow, a beam, a fused material, the paraglider or one going off: those follow their owner's Link)
     if (!copy_alive(s, k) || MIRS(s)[k].blowing || (MIRS(s)[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK | COOP_OBJ_FUSED)) ||
-        strstr(nm, "Arrow") || is_beam(nm) || !strncmp(nm, "Parasail", 8))
+        shot_arrow(nm) || is_beam(nm) || !strncmp(nm, "Parasail", 8))
         return 0;
     // (nor a part of a build: the build's own TAKE and GRANT decide who runs it; taken as an object, the part left its
     // build in one game and was sent by a number no game made, review 2 finding 13)
@@ -3655,7 +3679,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (left_in_use(a) || copy_fuse_busy(s, k) || !me || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
     // (by this game's own rule, not the sender's mark: what may be another game's to run)
     int thrown = !(MIRS(s)[k].flags & COOP_OBJ_DROP);
-    if (strstr(nm, "Arrow") || is_beam(nm) || shot_effect_name(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, COOP_STAR_NAME) || (thrown && !put_item(nm))) return;
+    if (shot_arrow(nm) || is_beam(nm) || shot_effect_name(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, COOP_STAR_NAME) || (thrown && !put_item(nm))) return;
     for (int j = 0; j < 3; j++) d2 += (p[j] - q[j]) * (p[j] - q[j]);
     if (d2 > AWAY_M * AWAY_M * 1.44f) return;
     for (int w = 0; w < 32; w++) {   // (this game unloaded it itself a moment ago: only if its Link is near it again)
@@ -4084,7 +4108,7 @@ void obj_audit_copies(FILE *f) {
             if (MIRS(s)[k].state != LIVE || !MIRS(s)[k].actor) continue;
             float q[3];
             memcpy(q, MIRS(s)[k].pos, 12);   // where it is put (an arrow's actor is kept 300 m under)
-            int arrowish = strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK));
+            int arrowish = shot_arrow(MIRS(s)[k].name) || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK));
             if (!arrowish || MIRS(s)[k].blowing) coop_rd(MIRS(s)[k].actor + COOP_ACTOR_POS, q, 12);
             fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", slot_net_id(s), MIRS(s)[k].id);
             first = 0;

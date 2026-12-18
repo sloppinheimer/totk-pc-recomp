@@ -70,7 +70,7 @@ noted and sent each. Enemies' copies drop nothing; things had no such rule.
 **The fix** (coop_enemy_loot.c "A drop once"): at main+0x1c78060 a drop is not made here when it is another game's to
 leave, by its dropper: in the hand of an enemy's copy, or thrown by one; or set off here on another game's word
 (coop_players.c `setoff`, by actor and id: a made object's copy, a placed thing). Only when every item of it is of a name
-the mirror sends: arrows, chests and animals are not, so each game keeps its own of those. A copy of another game's
+the mirror sends: single arrows (Obj_ArrowNormal_A_01), chests and animals are not, so each game keeps its own of those (bundles of arrows are sent since 2026-12-18: below). A copy of another game's
 object that breaks here by itself still drops here, since its owner deletes its own.
 A thrown thing is at rest after 20 frames without a move (the mirror looks twice at one world time, so one look without a
 move said nothing).
@@ -196,3 +196,41 @@ copy that this game's actor is about to be.
 
 **Not covered:** the old owner's last emit reaching this game after this game took the enemy over (8330: A, the new owner,
 missed the pre-burst only). That would need an emit path for an enemy this game runs.
+
+## Drops missing in the other game (2026-12-18)
+
+**Seen** (the sync audit on the tester's follow-mode play of 2026-12-18): four enemy drops never reached the other game.
+
+**The causes:**
+- **Bundles of arrows** (`Obj_ArrowBundle_A_01`, `_A_02`, which Bokoblins, Lynels and iron crates drop) [read]:
+  `prop_skip_fixed` refused every name with "Arrow" in it, so a bundle was never sent, as a shot arrow is not.
+  - The second bundle in the audit had the wrong reason ("no object of its name ran") [inferred from the records]. The
+    first bundle's note was 62 s old and looked 40 m off. The second bundle woke 34 m from where its dropper last was, so the refusal went to the
+    first note, the first in the table, and the second note was given up with the default reason.
+- **An `Item_Enemy_77` in game 2** [records read; which actor was which inferred from the census times]: two Bokoblins
+  died at one spot, one in each game. Game 1's drop came to game 2 as a copy at the same place. That copy runs before
+  the mirror claims it, with no copy mark yet, and it took game 2's note for its own drop (0.7 s after the ask; real
+  drops took 2.1 to 2.5 s). The mirror then claimed the actor as the copy, so game 2's own drop, woken 1.4 s later,
+  had no note and was never sent.
+- **The horn a lookout drops** (`BokoblinPipe`): no defect. The game deletes it about 0.3 s after the let-go, in the
+  owner's game too (seen twice, here and in an older play). The audit looks once a second and never saw it sent.
+
+**The fix:**
+- `coop_objects.c` `arrow_bundle` / `shot_arrow`: a bundle is sent as an object, a drop like any other. The tests that
+  mean a shot arrow go by `shot_arrow`: `prop_skip_fixed`, a copy held 300 m under and its placement and wake, take-over,
+  a leaving player's drops, the audit's place, and `arrow_track_fn`, which skips bundles. A bundle is `pickable`, so
+  its copy runs its own update as an item's does (a frozen copy cannot be picked up). The receiver's name check
+  (`deny_name`) is unchanged. `tools/coop/sync_audit.py` no longer takes a resting bundle for a shot arrow.
+- Since a bundle's name is now sent, "A drop once" counts bundles among sent names: a crate set off here on another
+  game's word leaves its bundle to that game, which sends it.
+- `prop_fn`: an actor that is a copy being made here (`copy_pending_is`: its +0x1b8 pool record is the one the copy's
+  create wrote into its handle) is left to the mirror's claim and takes no note.
+- `coop_enemy_loot.c` `pend_best`: an object answers the note of the nearest dropper (take and refusal), not the first
+  note in the table.
+
+**Left as it was** (the review of this change): `coop_enemy_loot_yield` matches a broken thing's drops by the dropper's
+name and 6 m, not by its placement, so two like crates side by side, one broken in both games at once, could take back
+the other's drops too. That held for every sent drop name before; bundles now join them.
+
+**Not run.** To check in the next play: an enemy that drops a bundle of arrows in one game shows it on the ground in the
+other at once, and picking it up in either game removes it from both.

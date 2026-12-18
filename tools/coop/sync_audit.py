@@ -119,8 +119,9 @@ def effect_kind(name):   # the effect actors no game sends (coop_players.c deny_
     return name == 'ElectricWaterBall' or name.startswith('Expand') or name in ('IceWall_Piece', 'SmokeBomb_Smoke')
 
 
-def never_rests(name):   # what is sent only while it acts: effects, a Link's attack effects, arrows
-    return (effect_kind(name) or 'Arrow' in name or name.startswith('PurificationWave')
+def never_rests(name):   # what is sent only while it acts: effects, a Link's attack effects, shot arrows (a bundle of
+    # arrows lying there is a drop, sent at rest: coop_objects.c arrow_bundle)
+    return (effect_kind(name) or ('Arrow' in name and not name.startswith('Obj_ArrowBundle')) or name.startswith('PurificationWave')
             or name in ('PlayerBeam', 'PlayerAttackGrave', 'PlayerShockWave', 'LightningStrike'))
 
 
