@@ -55,7 +55,7 @@ typedef struct {
     uint32_t cg, pg;              // the two actors' numbers (+0x10): another actor made at either's address is not it (history/PLAN.md A10)
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
     uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
-    uint8_t wp;                   // its child is an enemy's weak point by name (coop_weak_point_name): "A keyed weak point's break, carried"
+    uint8_t wp;                   // its child is a Frox's rock (Enemy_Mogurudo*, a weak point by name): "A keyed weak point's break, carried"
     _Atomic uint8_t wpst;         // that watch's state of the child: 0 not yet seen whole, 1 seen whole, 2 its break told or taken (done)
     _Atomic uint8_t wpnd;         // that watch set the child's no-drops bit (its enemy another game's): only such a bit is cleared again
     char kname[32];
@@ -124,7 +124,7 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
     if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child && r->cg == coop_actor_id(child)) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
     else if ((atomic_load_explicit(&r->child, memory_order_relaxed) != child || r->cg != coop_actor_id(child)) && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
     if (atomic_load_explicit(&r->child, memory_order_relaxed) != child || r->cg != coop_actor_id(child)) atomic_store(&r->wpst, 0), atomic_store(&r->wpnd, 0);   // (another child: its break not yet watched)
-    r->wp = (uint8_t)(coop_weak_point_name(cn0) != 0);
+    r->wp = (uint8_t)(!strncmp(cn0, "Enemy_Mogurudo", 14) && coop_weak_point_name(cn0));   // (a Frox's rock only: "A keyed weak point's break, carried")
     r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child), r->cg = coop_actor_id(child), r->pg = coop_actor_id(parent);
     snprintf(r->kname, sizeof r->kname, "%s", kname ? kname : "");
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
@@ -210,8 +210,8 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
 // Ice_A_Up to Ice_C_Down) in each game, with a life and a death of their own [read: its pack's WeakPointUserParam and
 // the boards' LifeParam and DeathParam]. A board or cover broken in one game stayed whole in the other. So each game
 // watches every enemy's WeakPointUser entries whose actor no sync takes (not coop_enemy_spawn_synced: a Talus's ore,
-// Gohma's weak point and a Frox's rocks are keyed by their relation, and their breaks go by "A keyed weak point's break,
-// carried" below), keyed by the enemy and the entry's index (its bone, the same
+// Gohma's weak point and a Frox's rocks are keyed by their relation; a Frox's rocks' breaks go by "A keyed weak point's
+// break, carried" below), keyed by the enemy and the entry's index (its bone, the same
 // in every game: the entries come from the enemy's own parameter list). When an entry's actor that was alive goes
 // (state 7 to 11), the others are told its enemy, index and name (an OBJS packet of kind 6, coop_players.c), and each
 // takes the life of its own entry of that index and name, so its board breaks by its own death. Not when more than
@@ -388,11 +388,15 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_objects.c objs
 //   the next pass, so nothing is used up by a miss. A game that takes an enemy over keeps its set and states it on.
 // Messages are taken on the net thread into an inbox and acted on in phase 0 under en_lock, where the relations are
 // written. A child of a derived key (rel_put: this game's own second child of one place) has no counterpart elsewhere
-// and is left out. Counted.
-// - Not read (inferred): that the no-drops bit does nothing else to a Talus's ore or Gohma's weak point (both are keyed
-//   weak points here too), and that a rock's death goes through its life reaching 0.
+// and is left out. Only a Frox's rocks (Enemy_Mogurudo*, a weak point by name; rel_put sets wp): a Talus's ore and
+// Gohma's weak point, carried by the first carry too, are each game's own again, since whether either is made again
+// under its key within one fight was not read, and a set that only grows would then break the new one at once in
+// every game, the owner's too. Counted.
+// - Not read (inferred): that a rock's death component honours the no-drops bit as an enemy's does, and that a rock's
+//   death goes through its life reaching 0.
 // - Known limits (Codex's review of this, 2026-12-18): a claim is a word, as a copy's hit (ENM_HIT) is: the owner checks
-//   the claimant's nearness, not a blow on its rock; a sender is known by the incarnation its messages carry, as for
+//   the claimant's nearness, not a blow on its rock (and a claim that its rock dropped breaks the owner's with no drop,
+//   so a modified near game could break rocks with no ore anywhere); a sender is known by the incarnation its messages carry, as for
 //   every enemy message; and a copy's break whose enemy this game takes over in the hold has dropped nothing anywhere
 //   (its ore lost, the break kept).
 #define WPK_HOLD 30
