@@ -110,6 +110,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               other game's event it matches
   made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
               the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
+              (an effect each game makes by its own camera, OWN_VIEW, is left out of both and counted)
   ends        a held effect's or a trail's end (main+0x3aab38, the "q" lines; records from the stop events on), paired
               with its own start by its event's "ev" (records from the event numbers on; older ones by key) and each
               owner's spell with its copy's: the copy's end STOP_S or more after its owner's, or STOP_S or more
@@ -4891,6 +4892,16 @@ CENSUS_FX = []
 # the step judge read it missing in 24 of the 25 judged)
 CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise|ZonauStringParticle$)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
 #  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
+# (an effect each game makes by its own camera, ZonauStringParticle above, is also left out of the per-enemy count in
+# judge(), both games' starts: taken with the common keys it was still counted in a copy's extra share. Its trigger is
+# the ELink user's property カメラとの距離 < 30.0, a container on IsPlayingStringLoop [read: Enemy_Zonau_Golem_Junior's
+# ELink property table, 2026-12-18], so its starts follow each game's own view. The enemy tour of 2026-12-18
+# (Zonau_Golem, p84e5b7, run by A, standing still): A's Link stood 25 to 26 m off and A made it 4 times from 11726.9 to
+# 11728.3, then walked to 38 m at 11732 and made none; B's Link stood 21 to 27 m off, turning, and B's copy made it 11
+# times from 11728.3 to 11738.7, every one from the property pass (main+0x3921f8), the run's "7 of the copy's 11 the
+# owner had not" [seen: check.jsonl, the seconds' lines]. A Link's distance stands in for the camera's, which no record
+# holds)
+OWN_VIEW = re.compile(r'^ZonauStringParticle$')
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 FX_PLACES = {}   # (enemy id, owner game, key) -> the first time one game made it with none paired in the other (by time)
 FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts differ by more than both of these is a finding
@@ -4941,7 +4952,11 @@ def fx_count_ok(a, b):
 
 
 def census_common(k):
-    return bool(CENSUS_COMMON.search(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+    return bool(CENSUS_COMMON.search(k or ''))
+
+
+def own_view(k):
+    return bool(OWN_VIEW.search(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
 
 
 SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
@@ -8209,6 +8224,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     at_load = [0]
     at_copy_start = [0]
     before_copy = [0]
+    by_view = [0, 0]   # (effects each game makes by its own camera, own_view: the owners' and the copies', not judged)
     in_stand = [0]
     by_ai = [0]
     at_take = [0]
@@ -8322,6 +8338,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 ow = owner_at(g, e)
                 if ow is None:
                     continue
+                if kinds in ('xs', 'yt') and own_view(e.get('key')):   # (each game's own view: not judged, OWN_VIEW)
+                    by_view[g != ow] += 1
+                    continue
                 o = 1 - ow
                 # (an owner's draw or put-away while the copy's game stood, in a menu or a load: its copy's action could
                 # not run then, and when that game ran again its owner had gone on (PLAN step 6.1's tower run: each
@@ -8418,7 +8437,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                             fx[(i, ow)][4].append(tagk(e))
         for g in (0, 1):   # the copy's game: what it made that the owner had not
             for e in E[g]:
-                if e['w'] not in kinds or e.get('used'):
+                if e['w'] not in kinds or e.get('used') or (kinds in ('xs', 'yt') and own_view(e.get('key'))):
                     continue
                 ow = owner_at(g, e)
                 # (only where this game shows the copy within 40 m, as the owner's are judged: one farther off is not
@@ -8581,6 +8600,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     if any(e['w'] in 'yt' for E in (EA, EB) for e in E):
         print("Effects and sounds made, by any path (the owner's against the copy's game; key: the effect's name):")
         judge('yt', ('', 'effects made', 'made one', ''))
+    if sum(by_view):
+        print(f"  left out: {by_view[0]} by owners and {by_view[1]} by copies made by each game's own camera ({OWN_VIEW.pattern}: "
+              f"a trigger on the distance to that game's camera, not its owner's steps)")
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
     if at_copy_start[0]:

@@ -1432,6 +1432,16 @@ started in the camp plays: 0 effects by key in every `check.txt` of build/play1 
   that property (366a8ce2, 46b97ad0, 883987a9) give it one trigger, IsChemicalDown == 1, which calls
   Vo_Damage_Chemical_Down (a switch on the Act slot, not under InterruptFrozen). **read** (the users' property tables,
   2026-12-18). Both are stated to copies since (coop_enemy_copy.c ak_keys, bk_keys).
+- The Zonai Golem Junior's ELink user (657e8e12) has six local properties: IsConfusePresentation, IsFanLaserOn,
+  IsPlayingStringLoop, カメラとの距離 (distance to the camera), マテリアル and 水マテリアル. Its カメラとの距離 trigger,
+  `< 30.0`, calls ZonauStringParticle, a switch on IsPlayingStringLoop whose case 1 plays nine arm and neck string
+  effects. **read** (the user's property table, 2026-12-18). So each game makes it from its own camera, whoever owns the
+  construct. In the enemy tour of 2026-12-18 (Zonau_Golem, p84e5b7, run by A, standing still) A made it 4 times
+  (11726.9 to 11728.3) with its Link 25 to 26 m off and none after its Link walked to 38 m; B's copy made it 11 times
+  (11728.3 to 11738.7) with B's Link 21 to 27 m off and turning; all from the property pass (main+0x3921f8). **measured**
+  (check.jsonl). That the camera crossed 30 m at each start is **inferred**: no record holds the camera, and B's Link
+  stood 24 to 25 m off from 11722 with no start until 11728.3. check.py leaves the key out of the per-enemy effect count
+  (OWN_VIEW).
 - A Like Like's WaitLoop (SLink) depends on no property and no blackboard value. In all six Like Like SLink users
   (10083a8a, 6d05a6e6, 71950cf5, 720bf8d3 Fire, d48edb93, d598a43e), WaitLoop is a Random2 container of three assets
   (WaitLoop_00_00 weight 1, _00_01 and _00_02 weight 0.6). It is called only by AS[0] action triggers: from frame 0 in

@@ -363,7 +363,8 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   makes it on entry into the camera-distance condition, and a copy's game makes it from its own camera: the 26 night
   Construct records had 100 starts by owners and 126 by copies at times of their own, the step judge reading it
   missing in 24 of 25. check.py now counts it with the common keys (CENSUS_COMMON), so the step judge and the
-  per-enemy census leave it out. Not the MATPH id mismatch: that was ENM_MATPH pairing entries by place, where a
+  per-enemy census leave it out (its copies' starts were still counted in a copy's extra share until 2026-12-18:
+  check.py OWN_VIEW). Not the MATPH id mismatch: that was ENM_MATPH pairing entries by place, where a
   copy's list can hold another entry first (beh-night-zonaurobot-shield-flame 193719.0: owner [589824, none], copy
   [393216, 589824]); copy_matph now pairs by id. Built, not run. The Captain's PowerStedy is a Mat wrap; its copy
   wrapped 1.85 s after the owner's in beh-night-zonaugolem-sword, with the ids in the same places and no loop known
