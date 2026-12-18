@@ -1021,6 +1021,10 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
 - HornMaterial drops follow the enemy name (equal in every game); a Like Like's weapon drops follow the level score.
   **read** (research enemy/gaps/G8)
 - **Measured** 2026-11-17: a dying enemy's item (Item_Enemy_77) is made by main+0x599670 called inside main+0x1c78060.
+- **Measured** 2026-12-17 (the tester's play, game 1's log): a placed cracked cave wall (WallCrack) broken by a bomb makes
+  its drop the same way, two AsbObj_RockParts_C_S_01 made by main+0x599670 inside main+0x1c78060 with the wall as the
+  dropper, as an ore deposit (Obj_Mineral_A_01) does. That the wall's actor pack has a DeathParam and a LifeParam is the
+  main session's reading, not re-read here.
 
 ### 9.5 Kill flags, revive, counters
 
