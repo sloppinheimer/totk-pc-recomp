@@ -596,6 +596,26 @@ parameter data. Writers of Distance, Random, SubsTgHitHeight, IsUnderwater, Shie
 (research enemy/gaps/R2; corrects G5 and verify/09, which said AI nodes write StickX, UserSpeed and GroundNormal for
 every enemy). Continuous inputs across 20 enemy ASBs: DirectionAngle, GroundNormal, StickX, UserSpeed, ASPlayRate*.
 
+DirectionAngle by family (2026-12-18, read from the RomFS; no run):
+- Its AI writers are the node ExecuteASSetDirectionAngleToTarget and the action modules
+  Common.action.ExecuteRagdollReaction and Common.action.RecoverFromRagdollReaction (the knock-down and get-up). **read**
+- The families that reach one: Bokoblin (Boss usetool, RideSeatEnemy rideseatturn), Moblin (Moriblin.action.turn),
+  Horriblin, Lizalfos, Lynel, Gibdo, Talus, Hinox and Stalnox (ForestGiant.action.turn), Frox, Octorok, Yiga, Aerocuda,
+  Wizzrobe, Enemy_Zonau_Robot, Enemy_Zonau_Golem, Evermean, Enemy_CaveMaster, Molduga, Enemy_CDungeon_Practice,
+  Ganondorf, Phantom Ganon, Kohga's golem, the dungeon bosses. **read** (module names named by each pack's graphs and BSA parameters, followed
+  through AI.Global.Product.140.pack; that the module runs is **inferred**).
+- The Frox and the block construct also get StickX from ExecuteASApproachStickX. **read**
+- An ASB node reads DirectionAngle when its input is a calc cache entry of the angle form (words 1 and 2 are 0 and 1)
+  whose word 0 is the key's float index. That form names only angle keys (DirectionAngle, StickAngle, UserAngle,
+  DirectionAngleY) in every ASB. **inferred**
+- Read by: every enemy ASB named after these families. Exceptions: Colgera's Enemy_DungeonBoss_Rito declares it and
+  no node reads it. The Chuchus' ASBs declare it and no node reads it. Keese, Like Like and the Goron mid-boss have no
+  such key. **read** (which ASB an actor plays was matched by name, not read).
+- The float setter by name (vt+0xa8, main+0x29390f0) writes nothing and returns 0 for a name the table lacks. **read**
+  (its lifted code)
+- Stated since for all of them (coop_enemy_copy.c ak_keys). A received angle outside -180 to 180 and a StickX outside
+  -1 to 1 are refused.
+
 ### 5.5 Looks that are not commands
 
 - Look-at: arbiter A = [comps+0x318]; activate main+0x1bae4ac(A, request), pause main+0x1bae5f0(A, bool, id),

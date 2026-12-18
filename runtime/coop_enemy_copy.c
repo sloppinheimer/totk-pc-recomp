@@ -1158,7 +1158,14 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
 // The owner reads each by the AS blackboard's float getter by name (vt+0x170, the value in s0) and the copy's game sets
 // it by the setter by name (vt+0xa8, the value in s0) before its clips, every frame, as gear_write does StickX. [guess:
 // that a node-written key's setter is safe on a copy each frame]
-typedef struct { const char *prefix, *key; int is_int; } AkKey;   // (is_int: 0 a float, 1 an int, 2 a bool)
+// A received float outside its key's range [lo, hi] is refused by ak_write (rule 7: another game's number is checked
+// where it is received). lo == hi == 0: no range of its own, only finite and under 1e6. DirectionAngle is a signed angle
+// in degrees: ExecuteASSetDirectionAngleToTarget writes the signed angle between the controller's forward and the target,
+// the ragdoll modules -45, 0 or the lying body's atan2 angle (research enemy/gaps/R2 1.12, 1.13, 2.2) [read], and the
+// blends that read it span -180 to 180 (the Boss's node 82, above) [read]. StickX is a curve rate in [-1, 1] (R45).
+typedef struct { const char *prefix, *key; int is_int; float lo, hi; } AkKey;   // (is_int: 0 a float, 1 an int, 2 a bool)
+#define AK_ANGLE 0, -180.f, 180.f
+#define AK_UNIT 0, -1.f, 1.f
 static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name: R50-data and R62-data asb_bb.txt; RollRate left out, its reader not found)
     {"Enemy_Treant_Broadleaf", "AttackDirectionAngle", 0},
     // (the cause-A table's stale AS keys of the families played, all unbound, flag 00 [read: asb_bb.txt], kept by the key
@@ -1180,7 +1187,46 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     // copy runs none of. In the enemy tour of 2026-12-18 the owner held Order_NearAttack_Loop and the copy
     // Turn_Order_NearAttack_L (CRC 8a8b7f9c), turning on the spot, its Horn_Necklace 2 against 7 [seen]; so its value
     // was its own stale one [inferred: no record has the value].)
-    {"Enemy_Bokoblin_Boss", "DirectionAngle", 0},
+    // (Since then for every Bokoblin, the Boss's entry made family-wide: one entry, so a Boss still spends one slot.)
+    {"Enemy_Bokoblin", "DirectionAngle", AK_ANGLE},
+    // (DirectionAngle in the other families, every one unbound (flag 00) in its ASBs [read]. Its writers are all AI: the
+    // node ExecuteASSetDirectionAngleToTarget in turn, sidestep and attack graphs, and the action modules
+    // Common.action.ExecuteRagdollReaction and Common.action.RecoverFromRagdollReaction, which set it for the knock-down and
+    // get-up clips (research enemy/gaps/R2 1.12, 1.13) [read]; the AS has no native writer (facts/enemies.md 5.4). A copy
+    // runs none of them, so it keeps its own last angle. Which graphs a family reaches was found by the module names its
+    // pack's graphs and BSA parameters name, followed through AI.Global.Product.140.pack [read: the names; that a named
+    // module runs is inferred]. That an ASB reads it: each family's ASBs have Blend1D or FloatSel nodes whose input is a
+    // calc cache entry of the angle form (words 1 and 2 are 0 and 1) whose word 0 is DirectionAngle's float index
+    // [inferred: the form only ever names angle keys, DirectionAngle, StickAngle, UserAngle, DirectionAngleY, across every
+    // ASB]. Which ASB an actor plays was not read; every ASB named after a family's actors reads it, except Colgera's
+    // Enemy_DungeonBoss_Rito, which declares it and reads it in no node. A prefix also matches parts with no such key
+    // (heads, arms, weak points, bullets); there the getter by name returns 0 (R64 1) and the float setter by name
+    // (main+0x29390f0, the AS blackboard's vt+0xa8) writes nothing and returns 0 when the name is not found [read: its
+    // lifted code]. Not run: no key test yet.)
+    {"Enemy_Moriblin", "DirectionAngle", AK_ANGLE},    // (Moriblin.action.turn and the ragdoll modules; 4 ASBs, 18 blenders)
+    {"Enemy_Horablin", "DirectionAngle", AK_ANGLE},    // (Horablin.action.turn and .hoverturn, ragdoll; Horablin, 32 blenders)
+    {"Enemy_Lizalfos", "DirectionAngle", AK_ANGLE},    // (.sidestep, WallMimic turn, Fire turn, ragdoll; 8 ASBs, 15 each)
+    {"Enemy_Lynel", "DirectionAngle", AK_ANGLE},       // (Lynel.action.turn, QuickTurn, turnjump; Lynel, 22) (its third key: EN_AK_N is 3)
+    {"Enemy_Zombie", "DirectionAngle", AK_ANGLE},      // (Zombie.action.lookaround, ragdoll; Enemy_Zombie, 21)
+    {"Enemy_Golem", "DirectionAngle", AK_ANGLE},       // (Golem_Middle.action.SpinAttack, ragdoll; Golem, Enemy_Golem_*, Golem_Fort, 1 to 2)
+    {"Enemy_Giant", "DirectionAngle", AK_ANGLE},       // (ForestGiant.action.turn, the Stalnox's rangedattack; Enemy_Giant*, 6)
+    {"Enemy_Mogurudo", "DirectionAngle", AK_ANGLE},    // (inhale, jumpattack; Mogurudo, 8)
+    {"Enemy_Mogurudo", "StickX", AK_UNIT},             // (ExecuteASApproachStickX in its walk, run and ForceReturnHome; Mogurudo, 2 blenders)
+    {"Enemy_Octarock", "DirectionAngle", AK_ANGLE},    // (the Snow's Turn; every Octorok's interruptDie and SmashBeforeDie; 1 to 3)
+    {"Enemy_Assassin", "DirectionAngle", AK_ANGLE},    // (rider and shooter attacks, ridesurprise, rideturn; 2 to 5)
+    {"Enemy_Toby", "DirectionAngle", AK_ANGLE},        // (Common.action.turn, Toby.action.takeoff; Toby, TobySky, 3)
+    {"Enemy_Wizzrobe", "DirectionAngle", AK_ANGLE},    // (Wizzrobe.action.turn; Wizzrobe, 6)
+    {"Enemy_Zonau_Robot", "DirectionAngle", AK_ANGLE}, // (RideSeatEnemy.action.rideseatturn, ragdoll; Zonau_Robot, 4)
+    {"Enemy_Zonau_Golem", "DirectionAngle", AK_ANGLE}, // (ragdoll; Enemy_Zonau_Golem, 1 FloatSel)
+    {"Enemy_Zonau_BlockMaster", "StickX", AK_UNIT},    // (ExecuteASApproachStickX; Zonau_BlockMaster, 2 blenders; no DirectionAngle writer reached)
+    {"Enemy_Treant", "DirectionAngle", AK_ANGLE},      // (ragdoll; Enemy_Treant_Broadleaf, 1)
+    {"Enemy_CaveMaster", "DirectionAngle", AK_ANGLE},  // (ragdoll; Enemy_CaveMaster, 5)
+    {"Enemy_Sandworm", "DirectionAngle", AK_ANGLE},    // (ragdoll; Enemy_Sandworm, 1)
+    {"Enemy_CDungeon_", "DirectionAngle", AK_ANGLE},   // (ragdoll; Enemy_CDungeon_Practice, 1 FloatSel)
+    {"Enemy_Ganondorf", "DirectionAngle", AK_ANGLE},   // (Ganondorf.action.turn; Ganondorf*, 27)
+    {"Enemy_PhantomGanon", "DirectionAngle", AK_ANGLE},// (Ganondorf.action.turn; PhantomGanon, 32)
+    {"Enemy_Kohga_", "DirectionAngle", AK_ANGLE},      // (DungeonBoss_Zonau.action.AirCannonAttack; Enemy_Kohga_Golem 5, _GolemRider 2)
+    {"Enemy_DungeonBoss_", "DirectionAngle", AK_ANGLE},// (Gerudo root and Common turn, Goron turn, Zonau AirCannonAttack, Zora event root; 2 to 6)
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
@@ -1219,6 +1265,7 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
         int kk = k++;
         float f = m->show_akv[kk];
         if (!(m->show_akm >> kk & 1) || !isfinite(f) || !(fabsf(f) < 1e6f)) continue;   // (another game's number: checked)
+        if ((ak_keys[i].lo != 0 || ak_keys[i].hi != 0) && !(f >= ak_keys[i].lo && f <= ak_keys[i].hi)) continue;   // (and within its key's range)
         if (!b) {
             b = coop_anim_bb(actor);
             uint64_t vt = b ? coop_rd_ptr(b) : 0;
