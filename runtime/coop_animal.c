@@ -246,31 +246,34 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
         sec_dr_held++;
     }
     dr_now[i] = 0;
-    // Its stop, stated once: one that comes to a stand while the last state sent still moved (over 0.1 m/s) is stated
-    // now, with its velocity of about 0, under the same cap as a run-off. Without it the rule below sent nothing until a
-    // second after the last state, and the copy, its newest state still moving, ran on along that velocity for 0.25 s,
-    // then held its place and its clips (coop_enemy_copy.c pass 2, "hold") while its owner's clip ran on, and caught up
-    // at the next state. A fish darts a few centimetres and rests, under RUN_OFF_M; in the enemy tour's Gloom places it
-    // swam about the 45 m line (41 to 50 m from the copy's Link in the seconds its copy held, by the record's
-    // once-a-second places; tier 1 in its owner's "an: tiers" lines): its copy's swim clip stood 0.3 to 0.75 s after
-    // each dart and jumped about 20 units, and its place stepped back from the run-on at each hold, about half its
-    // acceleration's squared sum (build/survey-2026-12-18 Gloom, Gloom-hands, Gloom-hold: Animal_Fish_L and
+    // Its stop, stated once: one that stands while the last state sent still moved (over 0.1 m/s, the copy's own test)
+    // keeps its tier's next frame, which the standing rule below skipped, and goes there with its velocity of about 0:
+    // within 2 frames at every third frame, 11 at every twelfth (0.18 s), before its copy's hold at 0.25 s. Without it
+    // nothing went until a second after the last state, and the copy, its newest state still moving, ran on along that
+    // velocity for 0.25 s, then held its place and its clips (coop_enemy_copy.c pass 2, "hold") while its owner's clip
+    // ran on, and caught up at the next state. A fish darts a few centimetres and rests, under RUN_OFF_M; in the enemy
+    // tour's Gloom places it swam about the 45 m line (41 to 50 m from the copy's Link in the seconds its copy held, by
+    // the record's once-a-second places; tier 1 in its owner's "an: tiers" lines): its copy's swim clip stood 0.3 to
+    // 0.75 s after each dart and jumped about 20 units, and its place stepped back from the run-on at each hold, about
+    // half its acceleration's squared sum (build/survey-2026-12-18 Gloom, Gloom-hands, Gloom-hold: Animal_Fish_L and
     // Animal_Fish_A, phase p95 0.18 to 0.60 s, stutter up to 1.82x; 1.02 to 1.19x without the samples within 50 ms of
-    // a hold's start). The wolf
-    // of the sixth wolf run (below) was the same fault, mended for a near idle one alone.
+    // a hold's start). The wolf of the sixth wolf run (below) was the same fault, mended for a near idle one alone.
+    // Only on the tier's own frames, which its cost already counts, and not from run_off's cap: one its game moves in
+    // steps (one frame in 3 to 7) stands between them, and a stop at each such frame used up the cap that the run-offs
+    // of a real stop then needed (the review of 2026-12-18).
+    int stop = 0;
     if (t && t < 3 && d2 <= 1e-6f && sent_st_ns[i]) {
         const float *sv = sent_vel[i], *v = e->cur.s.vel;
-        if (sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f) {
-            if (dr_sec[i] < RUNOFF_PER_S && sec_bytes < AN_BUDGET_BPS) return dr_sec[i]++, dr_now[i] = 2, 1;
-            sec_dr_held++;
-        }
+        stop = sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2] > 0.01f && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] <= 0.01f;
     }
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
     // last state still moving, held its clip 0.7 s while its owner's Wait ran on: 41 of the 60 held or jumped steps of
     // one wolf's copy in the sixth wolf run, build/survey-animals-w6)
-    if (t && d2 <= 1e-6f && !idle_near[i]) return 0;
-    return p && !((frame + (uint32_t)i) % p);
+    if (t && d2 <= 1e-6f && !idle_near[i] && !stop) return 0;
+    int go = p && !((frame + (uint32_t)i) % p);
+    if (go && stop && !idle_near[i]) dr_now[i] = 2;
+    return go;
 }
 // What one send of an animal's STATE cost (its MOUNT is counted by coop_mount.c).
 void coop_an_sent(const En *e, uint32_t bytes) {
