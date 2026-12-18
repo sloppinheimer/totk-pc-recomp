@@ -11,7 +11,8 @@ extern "C" {
 #define SPAWN_GONE 0x4753   // "SG"
 #define SPAWN_ACK 0x4153    // "SA": a SPAWN or SPAWN_GONE taken (its kind in .to, its key in .key, its revision in .pad): coop_spawn_sync.c sp_out
 // to: in a SPAWN and a SPAWN_GONE, the sender's revision (sp_send)
-typedef struct { uint32_t key, to, kind, pad; char name[48]; float pos[3], rot[9]; } SpawnPacket;
+// inc: the sender's incarnation (coop_ctr_me), in every kind; of: in an answer, the inc of the word it answers (0 else)
+typedef struct { uint32_t key, to, kind, pad; char name[48]; float pos[3], rot[9]; uint64_t inc, of; } SpawnPacket;
 
 
 // The sync of enemies made at run time (coop_spawn_sync.c).
