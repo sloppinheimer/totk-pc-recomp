@@ -563,7 +563,7 @@ static uint32_t sp_pad(uint64_t a, const char *nm) {
 // This game's own actor, sent under its key from one place and marked made again (the create mark or the create queue's
 // hand-over, spawn_tick) SENT_AGAIN_M or more from it, is sent again where it stands, under the same key. The enemy
 // survey of 2026-12-18 (build/survey-2026-12-18/Zonau_Robot): A's Animal_Heron_A 15f64cf18 was sent as bcf47ad6 at
-// 111.7 133.5 528.4, 152 m from A's Link, 1.5 s before both Links were put 2.8 km away; 21 s later the game marked it
+// 111.7 133.5 528.4, 152 m from A's Link, 1 to 3 s before both Links were put 2.8 km away; 21 s later the game marked it
 // made at 1946 143 2462, A's enemy sync claimed it there under that key, and spawn_send turned the mark away ("it has a
 // key already"). B made none: no request of that key in its log, the heron's 90 m having kept it for later at the old
 // place (asleep_keep, whose line stops at its 20th), where no Link came; nor did the enemy sync's re-make (no line of
@@ -582,13 +582,15 @@ static int sent_again(uint64_t a, const char *nm, uint32_t key) {
     float p[3], r[9];
     for (int k = 0; k < 64; k++) {
         if (!key || atomic_load_explicit(&spawned_mine[k].key, memory_order_acquire) != key || spawned_mine[k].actor != a || id_other(spawned_mine[k].id, a)) continue;
-        if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+        // (not while another game runs it and this one is its copy: its place is that game's, spawn_send)
+        if (coop_enemy_is_copy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
         float d = coop_dist3(spawned_mine[k].pos, p);
         if (!(d >= SENT_AGAIN_M)) return 0;
         SpawnPacket sp = {.key = key, .kind = SPAWN_KIND, .pad = sp_pad(a, nm)};
         snprintf(sp.name, sizeof sp.name, "%s", nm), memcpy(sp.pos, p, 12), memcpy(sp.rot, r, 36);
         float was[3];
         memcpy(was, spawned_mine[k].pos, 12), memcpy(spawned_mine[k].pos, p, 12);
+        if (coop_life_of(a) != 0) spawned_mine[k].dead = 0;   // (alive now: its going is told again, spawn_tick)
         sp_send(&sp);   // (it replaces the first SPAWN's resends, if any are left: sp_out)
         static _Atomic uint32_t n;
         uint32_t c = atomic_fetch_add(&n, 1) + 1;
@@ -1119,7 +1121,9 @@ static void sp_send(const SpawnPacket *sp) {
 }
 static void sp_acked(const SpawnPacket *a, int from) {
     for (int k = 0; k < SP_OUT_N; k++)
-        if (sp_out[k].used && sp_out[k].p.key == a->key && sp_out[k].p.kind == a->to && from > 0 && from < 32) {
+        if (sp_out[k].used && sp_out[k].p.key == a->key && sp_out[k].p.kind == a->to && from > 0 && from < 32 &&
+            (a->to != SPAWN_KIND || !memcmp(sp_out[k].p.pos, a->pos, 12))) {   // (a SPAWN's answer names its place: one of
+                                                                                 // the key's older place, sent_again, is not this one's)
             if (!(sp_out[k].acked >> from & 1)) atomic_fetch_add(&sp_n_acked, 1);
             sp_out[k].acked |= 1u << from;
         }
@@ -1494,6 +1498,10 @@ static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Lin
 }
 static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
     if (!asleep_far(sp, from)) return 0;
+    // (nor one of a key being made here, or made and not let go of: a SPAWN of it again from another place, sent_again,
+    // kept for later, could give that key to this game's own animal there, asleep_own, and the copy being made would
+    // take it too at its claim; spawn_make, which finds it in made[], makes nothing)
+    for (int k = 0; k < 32; k++) if (made[k].state && made[k].key == sp->key) return 0;
     int f = -1;
     for (int k = 0; k < ASLEEP_N; k++) {
         if (asleep[k].used && asleep[k].sp.key == sp->key) { f = k; break; }
@@ -1581,6 +1589,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     {   // (each SPAWN and SPAWN_GONE taken is answered, a repeat too: its sender sends it again until every player has
         // answered, sp_out)
         SpawnPacket ack = {.key = sp->key, .to = sp->kind, .kind = SPAWN_ACK};
+        memcpy(ack.pos, sp->pos, 12);   // (its place: sp_acked)
         if (from > 0) coop_net_hit_send(&ack, sizeof ack);
     }
     if (sp->kind == SPAWN_GONE && !gone_sender_ok(sp->key, from)) {   // (answered above, so its sender stops sending it)
