@@ -9051,12 +9051,19 @@ def report_motion(i, who, r, names, fail):
     MOTION_OF[(i, who)] = r
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
+        # (the stutter needs 2 s of its owner moving, the lag over 20 of the copy's frames paired with its owner moving
+        # at the usual lag: one may be measured without the other, and a stutter measured is judged below, so it is said.
+        # Animal_Fish_L 8b4f2885 run by A in build/survey-2026-12-18/Gloom-hold read "too little for lag and stutter"
+        # and failed "stutter over 1.5x")
+        st = r.get('stutter')
         if r.get('paired'):
-            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r['err_p95']:.2f} m")
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag" + (f" (stutter {st:.2f}x)" if st is not None else " and stutter")
+                  + f"; error p95 {r['err_p95']:.2f} m")
         else:
             # (no copy frame had its owner's frames on both sides within 0.25 s (at()), so there is no error to give: the
             # coverage pass's Bubbulfrog, run by A, printed "error p95 nan m". Said with what the record had instead)
-            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag" + (f" (stutter {st:.2f}x)" if st is not None else " and stutter")
+                  + f"; no copy frame paired with its owner's "
                   f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
         lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
