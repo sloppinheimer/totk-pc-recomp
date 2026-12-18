@@ -1015,6 +1015,19 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   main+0x1c78060 (which calls the create main+0x599670); then C+0x33d6 |= 8. **read**
 - For waiting deaths the items are rolled and created inactive at death start (main+0x1b55ad8 -> main+0x1c77d0c,
   parked in a manager slot) and released at the end. A roll also happens at spawn. **read**
+- main+0x1c78060's two ways to make an item: with no reservation (x4 0) one create main+0x599670 with no handle cell
+  (x3 0); with one (x4, from main+0x1c77d0c) main+0x1c77a60(slot, ...), whose create gets the slot's +8 as its handle
+  cell, so the request writes the item's pool record there. main+0x1c77d0c has two callers, main+0x1b55ad8 and
+  main+0x1b55bb4; the second is called by main+0x251d42c alone, an AI node's enter (its vtable entry at
+  main+0x37e32d8), which reserves and marks the node done. DropMgr_drop main+0x1c77af8 has two callers, the commit's
+  main+0x1b5599c and main+0x1b55b48, which five functions call, two of them beside that node (main+0x251d0ac,
+  main+0x251d23c): AI nodes can drop (release a reservation, or make fresh) at any time, not only at a death. **read**
+  (2026-12-18, Ghidra)
+- **Measured** 2026-12-18 (the tester's play, game 1's log): each Animal_Kokko_A asks for one Item_Material_04 (an
+  egg) through main+0x1c78060 in its first frame run, with its AI's node 53 picked just before; the egg runs no calc
+  afterwards (the object mirror never saw one within a minute). That this ask is the node above reserving, not a
+  fresh drop, is inferred from the timing and the missing calc; the log line of the ask says "reserved" since then
+  (coop_enemy_loot.c coop_enemy_loot_create), which settles it in the next play.
 - The rolls use global xorshift128 generators with no per-actor seed; among tables of equal name, a time-seeded one
   chooses. **read**
 - **Every game that runs the death tick on an actor rolls its own drops**; no game "commits for all". C+0x33d4 nonzero

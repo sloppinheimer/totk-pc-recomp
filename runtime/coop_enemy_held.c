@@ -127,6 +127,15 @@ uint64_t coop_enemy_block_holder(uint64_t actor) {
     held_blocks(NULL, NULL, h, held_block_is);
     return tl_blk_found ? h : 0;
 }
+// Whether w, the actor slot s of the equipment user eu links to, is still that slot's own thing: the link's id word
+// (eu+0x20+s*0x18+0x10) is the actor's generation (+0x10), or the actor has an equipment component ([comps+0x208],
+// which every held thing seen has: the grass, the rod). A link left on a reused record names another actor made there
+// (en_held_rebuild below; and coop_enemy_loot.c en_loot_hook, the let-go of such a slot).
+int coop_eq_slot_own(uint64_t eu, int s, uint64_t w) {
+    uint32_t lid = 0, wg = 0;
+    if (coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &lid, 4) && coop_rd(w + 0x10, &wg, 4) && lid == wg) return 1;
+    return coop_rd_ptr(coop_actor_comps(w) + 0x208) != 0;
+}
 // The enemy that holds an actor, or holds what it is fused to (0: none).
 uint64_t coop_enemy_holder(uint64_t actor) {
     if (actor < 0x10000) return 0;
@@ -337,9 +346,7 @@ void en_held_rebuild(void) {
             // went, named an Animal_Heron_A made 60 m off at that moment, with no component; read as held, it went into
             // the held table and the contact rules as the Octorok's)
             if (s < EN_EQ_N) {
-                uint32_t lid = 0, wg = 0;
-                int same = coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &lid, 4) && coop_rd(w + 0x10, &wg, 4) && lid == wg;
-                if (!same && !coop_rd_ptr(coop_actor_comps(w) + 0x208)) {
+                if (!coop_eq_slot_own(eu, s, w)) {
                     static _Atomic uint32_t n_stale;
                     uint32_t k0 = atomic_fetch_add(&n_stale, 1);
                     char en[48], wn[40];

@@ -38,9 +38,11 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               an enemy's drop its owner's game noted, or a weapon one let go of (the record's "loot", its events
               "letgo", coop_enemy_loot.c), that the other game never showed: one given up unsent (with the owner's
               reason: its name never sent, no object of it seen, ...); one made as an object but not sent within 5 s
-              while a Link was within 100 m of it; one sent in 3
+              while a Link was within 100 m of it (one the other game showed within those 5 s was sent); one sent in 3
               snapshots or more with no copy of it in the other game while it was sent or 10 s after (not while that
-              game's Link was over 200 m off). Counted at once. Only drops whose dropper is an Enemy_, a horse or an animal (synced_dropper); the others (a
+              game's Link was over 200 m off). A reserved drop whose item went while it slept ("unreleased") was never in
+              the world: counted and printed, not judged, as is a reserved one ("resv") still waiting at the record's end. Counted
+              at once. Only drops whose dropper is an Enemy_, a horse or an animal (synced_dropper); the others (a
               tree's, a pot's) are counted and printed. An older record without "loot" is judged by counts from the two
               logs beside the records (totk.log): each name asked for by a drop against the objects of that name the
               owner sent as made (its audit, else its "I made" lines) and the copies the other game showed (its audit,
@@ -363,7 +365,11 @@ def loot_drops(A, B, add, logs):
             continue
         _has['loot'] = True
         evs = sorted(((e['t'], e) for x in X for e in x.get('loot', [])), key=lambda v: v[0])
-        ends = {e['n'] for _, e in evs if e['ev'] in ('made', 'lost')}
+        # ("unreleased": a reserved drop, made asleep, whose item went while it slept: never in the world, so no loss;
+        # coop_enemy_loot.c "Reserved drops". A Kokko reserves its egg when it loads, the tester's play of 2026-12-18)
+        ends = {e['n'] for _, e in evs if e['ev'] in ('made', 'lost', 'unreleased')}
+        unreleased = sum(1 for _, e in evs if e['ev'] == 'unreleased')
+        asleep = 0   # (reserved notes with no end: their item may sleep as long as its dropper is there)
         held = {e['id'] for _, e in evs if e['ev'] == 'held'}   # (made drops an enemy held again: their numbers)
         others = 0
         for t, e in evs:
@@ -376,10 +382,19 @@ def loot_drops(A, B, add, logs):
             subj = f"{xid}/{e['n']}"
             if e['ev'] == 'lost':
                 add('loot-missing', subj, t, f"{what}: never sent ({e.get('why', '?')}), so player {yid}'s game has none")
+            elif e['ev'] == 'noted' and e['n'] not in ends and e.get('resv'):
+                asleep += 1
             elif e['ev'] == 'noted' and e['n'] not in ends and X[-1]['t'] - t > LOOT_LATE_S:
                 add('loot-missing', subj, t, f"{what}: noted, and neither made nor given up by the record's end")
             elif e['ev'] == 'made':
                 sent = [x for x in X if t - 1 <= x['t'] and any(o['id'] == e['id'] for o in x.get('sent', []))]
+                # (shown by the other game within LOOT_SEND_S: sent, though no snapshot of this game's caught it in its list.
+                # The record is one snapshot a second, and a drop that goes within a second of being made is in none: the
+                # tester's play of 2026-12-18, a Bokoblin's BokoblinPipe made 5 ms after one snapshot of game 1's and gone
+                # before the next, while game 2's snapshot between showed its copy)
+                if any(c['owner'] == xid and c['id'] == e['id'] for y in Y if t - 1 <= y['t'] <= t + LOOT_SEND_S
+                       for c in y.get('copies', []) + y.get('held', [])):
+                    continue
                 # (excused for a let-go weapon only: an enemy takes a weapon up again, and a dying enemy's slot lists its
                 # let-go weapon a moment, rightly unsent. A noted item listed as held was the boss's horn in drops-far2 and
                 # drops-far3, held by the one archer that had fused an ElectricalFruit to its arrow, in a slot or fused
@@ -414,6 +429,10 @@ def loot_drops(A, B, add, logs):
                     f"player {yid}'s game never showed a copy of it")
         if others:
             _loot_notes.append(f"player {xid}: {others} noted drop(s) of droppers that are not enemies (not judged)")
+        if asleep:
+            _loot_notes.append(f"player {xid}: {asleep} reserved drop(s) still waiting at the record's end, their item asleep or never bound (not judged)")
+        if unreleased:
+            _loot_notes.append(f"player {xid}: {unreleased} reserved drop(s) whose item went before it was released (never in the world, not judged)")
 
 
 ASK_RE = re.compile(r"coop: en: loot: (?:a dying enemy's drop|(\S+)'s drop) asks for (\S+?)[: ]")
