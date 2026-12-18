@@ -604,6 +604,10 @@ it.
   `coop_far.c`).
 - These packets ride the HIT channel (`coop_net_hit_send`), not the enemy stream. Nothing orders a SPAWN against a
   CLAIM for the same enemy; the 5-second wait in `cell_resolve` covers it.
+- SPAWN and SPAWN_GONE are sent again until every player has answered, five sends in all. A SPAWN is answered once it is
+  taken (its enemy here or asked for, or kept for later), not when it is refused for now: its sender's last place here is
+  from before a warp, the rate, no slot to make it in. Each word carries its sender's revision; one older than the newest
+  taken of its key from that player is answered and ignored (`spawn_take`, `rev_cmp`).
 
 A game's auto placement makes no member of a record whose point is within that record's own make radius (rec+0x14,
 xz, and 150 m in height) of a lower-id player's Link: that game rolls there (the confirm step main+0x53c7f0,

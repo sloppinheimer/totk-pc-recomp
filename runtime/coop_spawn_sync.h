@@ -9,7 +9,8 @@ extern "C" {
 
 #define SPAWN_KIND 0x5053   // "SP"
 #define SPAWN_GONE 0x4753   // "SG"
-#define SPAWN_ACK 0x4153    // "SA": a SPAWN or SPAWN_GONE taken (its kind in .to, its key in .key): coop_spawn_sync.c sp_out
+#define SPAWN_ACK 0x4153    // "SA": a SPAWN or SPAWN_GONE taken (its kind in .to, its key in .key, its revision in .pad): coop_spawn_sync.c sp_out
+// to: in a SPAWN and a SPAWN_GONE, the sender's revision (sp_send)
 typedef struct { uint32_t key, to, kind, pad; char name[48]; float pos[3], rot[9]; } SpawnPacket;
 
 
