@@ -4763,9 +4763,16 @@ static void pebblit_air_sleep(Cpu *c, uint64_t actor, EnCell *m) {
     char nm[48];
     if (!en_pebblit(coop_actor_name(actor, nm, sizeof nm))) return;
     uint32_t gr[3], f = coop_sess_frame_no();
-    if (!en_act_ground_read(actor, gr) || gr[2] != 0 || gr[0] != 1 || gr[1] != 0) { m->pb_since = 0; return; }
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
+    if (m->pb_kick && f - m->pb_kick == 30) {   // (half a second after: whether it landed, for the run that checks this; whatever its body)
+        int ok = en_act_ground_read(actor, gr), sl = en_read_anim(actor, cmd, clk) && !strncmp(cmd[0], "Sleep", 5);
+        static _Atomic int said_w;
+        if (atomic_fetch_add(&said_w, 1) < 40)
+            rt_log("coop: en: sleep: %s %llx 30 frames after its body was given back dynamic: %s, state %d, contact %d, body type %d", nm, (unsigned long long)actor,
+                   sl ? "asleep" : "awake or another clip", ok ? (int)gr[0] : -1, ok ? (int)gr[1] : -1, ok ? (int)gr[2] : -1);
+    }
+    if (!en_act_ground_read(actor, gr) || gr[2] != 0 || gr[0] != 1 || gr[1] != 0) { m->pb_since = 0; return; }
     if (!en_read_anim(actor, cmd, clk) || strncmp(cmd[0], "Sleep", 5)) { m->pb_since = 0; return; }
     if (!m->pb_since) { m->pb_since = f ? f : 1; return; }
     if (f - m->pb_since < PB_FRAMES || (m->pb_kick && f - m->pb_kick < PB_AGAIN)) return;
