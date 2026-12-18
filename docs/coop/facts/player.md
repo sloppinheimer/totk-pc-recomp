@@ -482,7 +482,7 @@ in the Link's frame), and back on its back after.
 - Carried (coop_standin_beam.c, 2026-12-18, built, not run): the owner reads the hand and end from the pool's first
   and last points after its draw, in its Link's frame, with the seven floats; the other games make the three effects at
   the stand-in with handles of their own, by the steps above.
-- **The held object's green glow** [open]: what turns it on is still not found. Ruled out or read so far
+- **The held object's green glow** [open]: what turns it on is still not found; it is not on the object. Ruled out or read so far
   [read 2026-12-18, Ghidra and the lifted C, unless marked]:
   - **The UltraHandVoxel renderer draws glue, not the held object** [inferred]. It is made by main+0xb75d08 (vtable
     main+0x36ba240) and set up by main+0xb907b0, and kept at `[[[main+0x395dc78]]+0x128]+0xb08` (the same graphics
@@ -513,10 +513,25 @@ in the Link's frame), and back on its back after.
     (floats, 1.0 by default) and the flag words +0xac (dirty bits) and +0xb4. Whether the glow is one of its fields
     was not found: main+0x1b2220c (the Fuse attachment's, by its +0x320 and +0x428 [inferred]) and main+0x2e27b0 set
     +0xb4 bit 16; who reads it was not followed.
-  - Next step [proposed; needs a dump tool that does not exist yet]: measure instead of reading. Dump, for the held
-    object, its comps+0x280 block (0..0x120), SPR +0x20 and +0x150, and comps+0xb0 +0x90, in both games at once while
-    game 1 holds it (game 1 glows, game 2 does not), and diff. Also end part +0xcf50 (effect 8) while holding, to see
-    whether UltraHand_Grab is the glow.
+  - **Not the object's flags, not UltraHand_Grab** [measured 2026-12-18, tools/coop/glow_test.ps1 with
+    runtime/coop_glow_test.c, the bench's fan scene; build/glow-test, its pictures every 0.5 s]. The fan's words in the
+    holder's game (flag words checked every co-op tick): at rest SPR +0x20 0x2, +0x150 0x80, comps+0xb0 +0x90 0x8000;
+    while the hand aims at it (from 22.8 s) SPR +0x20 0x4002 / 0xc002 and +0x90 0x8002 / 0x8004, alternating within
+    each frame; from the grab (24.2 s) SPR +0x20 0x30002 (0x34002 for one frame), +0x150 0x86 (0x186 in the frame
+    the accept runs: main+0x4bf998's bit 8, gone the next), +0x90 0x8044 (request 3 and state 2); back to 0x2 / 0x80
+    after the release at 38 s. The copy in the other game keeps 0x2 / 0x80 / 0x8000 throughout.
+    - With SPR +0x20 bits 16 and 17 set on the copy by hand (from 27 s), the other game itself set +0x150 to 0x86 and
+      began alternating +0x90 0x8002 / 0x8004; with request 3 set too (from 31 s) the copy had the holder's three
+      words exactly. It showed no glow in any picture to 36 s [seen].
+    - In the holder's game the two fans not held glow orange (the targets to attach to) with plain words 0x2 / 0x80,
+      and the held fan glows green from the aim on [seen]. So the colour is not kept on the object.
+    - The part's effect 8 UltraHand_Grab (part +0xcf50) ended at 32 s (main+0x6e34e8, handle pair, -1): it stayed
+      ended (not made again while held), and the fan glowed green on to the release [seen]. Not the glow.
+  - **What is left** [inferred]: a renderer that the Ultrahand ability feeds each frame with the actors to outline,
+    green for the one aimed at or held, orange for attach targets. A parameter table of outline, focus-outline and
+    scrolling-highlight colours ("OutlineColor", "FocusOutlineColor", "ScrollHighlightColor", "FinalModelColor"; its
+    reader main+0x1ebbcec, vtable near main+0x36b4cc0) and a "GuideRendererParam" (main+0x2c80f0e, read by
+    main+0xe63dc4) are candidates; which one and its entry adder are not found.
 Source: Ghidra, main+0x916860 and the functions named; re-notes "Zonai devices: what turns one on".
 
 **Abilities** [read, likely]: the ability end call main+0x205719c takes ids 1 UltraHand, 2 OneTouchBond (Fuse), 3
