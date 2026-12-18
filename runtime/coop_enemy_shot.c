@@ -375,10 +375,17 @@ static int proj_rec(uint64_t of, uint64_t proj, uint32_t *key, int32_t *idx) {  
     }
     return 0;
 }
+// (via_actor by the links' ids: a slot emptied keeps its reference, which may be another actor's now, coop_gear_row_actor)
+static uint64_t via_live(uint64_t enemy, uint8_t via) {
+    if (!via) return enemy;
+    int k = (via & 0x7f) - 1;
+    uint64_t w = k >= 0 && k < EN_EQ_N ? coop_gear_row_actor(coop_eq_field(enemy), k) : 0;
+    return w && (via & 0x80) ? coop_gear_attachment(w) : w;
+}
 static int proj_rec_held(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key, int32_t *idx) {   // (of the enemy's, or of what it holds or has fused)
     for (int v = 0; v <= 2 * EN_EQ_N; v++) {
         *via = v <= EN_EQ_N ? (uint8_t)v : (uint8_t)(0x80 | (v - EN_EQ_N));
-        if (proj_rec(via_actor(enemy, *via), proj, key, idx)) return 1;
+        if (proj_rec(via_live(enemy, *via), proj, key, idx)) return 1;
     }
     return 0;
 }
@@ -393,7 +400,7 @@ int coop_enemy_shot_path(uint64_t enemy, uint64_t proj, EnShotPath *p) {
     return 0;
 }
 uint64_t coop_enemy_shot_proj(uint64_t enemy, const EnShotPath *p) {
-    uint64_t of = p->key ? via_actor(enemy, p->via) : 0;
+    uint64_t of = p->key ? via_live(enemy, p->via) : 0;
     for (int up = p->sub != 0; of && up >= 0; up--) {   // (the parent's record first, then its own)
         uint64_t s = coop_rd_ptr(coop_actor_comps(of) + 0x448), r = s ? rec_at(s, up ? p->pkey : p->key, up ? p->pidx : p->idx) : 0;
         of = r ? coop_link_actor_live(r + 0x20) : 0;

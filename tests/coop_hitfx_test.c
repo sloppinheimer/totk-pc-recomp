@@ -23,7 +23,9 @@ uint64_t coop_link_actor_live(uint64_t l) { return l < 100000 ? l - 0xb0 + 1 : c
 // (an actor with components: they are the actor itself, its Shooter at +0x448, its Shootable at +0x440. One slot of three records)
 typedef struct { uint8_t c[0x450], s[0x30], slot[0x38], rec[3 * 0xf8], sb[0x80]; } Act;
 static uint64_t held[2][EN_EQ_N];
-static uint64_t held_of(uint64_t e, int k, int fused) { (void)e; return held[!!fused][k]; }
+uint64_t coop_eq_field(uint64_t a) { return a; }
+uint64_t coop_gear_row_actor(uint64_t eq, int k) { (void)eq; return held[0][k]; }   // (0 too for a link left on another actor: coop_game.c)
+uint64_t coop_gear_attachment(uint64_t w) { for (int k = 0; k < EN_EQ_N; k++) if (held[0][k] == w) return held[1][k]; return 0; }
 static void put(uint8_t *at, uint64_t v) { memcpy(at, &v, 8); }
 static void shooter(Act *a, uint32_t key) { int32_t one = 1, n = 3; put(a->c + 0x448, P(a->s)), put(a->s + 0x20, P(a->slot)), memcpy(a->s + 0x2c, &one, 4), memcpy(a->slot, &key, 4), memcpy(a->slot + 8, &n, 4), put(a->slot + 0x10, P(a->rec)); }
 static void shot_by(Act *p, Act *by, int idx) { put(by->rec + idx * 0xf8 + 0x28, P(p)), put(p->c + 0x440, P(p->sb)), put(p->sb + 0x78, P(by)); }
@@ -77,6 +79,13 @@ int main(void) {
     want(met(E, L2, none, 1, 5010 * MS, 300 * MS) && !met(E, L2, none, 1, 5020 * MS, 300 * MS), "on the same one: dropped, and the next made");
     note(E, L2, none, 1, 6000 * MS), note(E, L2, a, 1, 6000 * MS);
     want(met(E, L2, a, 1, 6010 * MS, 300 * MS) && met(E, L2, b, 1, 6010 * MS, 300 * MS) && !met(E, L2, f, 1, 6010 * MS, 300 * MS), "found in one game alone: matched after the exact one, once");
+    for (int k = 0; k < 2; k++) {   // (two posted here, b's replay not found and first: a's is dropped too, whichever was noted first)
+        uint64_t t = (7000 + 1000 * (uint64_t)k) * MS;
+        note(E, L2, k ? b : a, 1, t), note(E, L2, k ? a : b, 1, t);
+        want(met(E, L2, none, 1, t + 10 * MS, 300 * MS) && met(E, L2, a, 1, t + 10 * MS, 300 * MS) && !met(E, L2, a, 1, t + 10 * MS, 300 * MS) && !met(E, L2, b, 1, t + 10 * MS, 300 * MS), "two hits, one of them not found and first: two dropped, no more");
+    }
+    held[0][0] = 0;   // (the first weapon gone from its slot)
+    want(!coop_enemy_shot_path(P(&en), P(&p0), &none) && !coop_enemy_shot_proj(P(&en), &a) && !coop_enemy_shot_proj(P(&en), &f), "a weapon no longer held: neither its records nor its fused thing's");
 
     uint64_t o;
     uint8_t one = 1, two = 2;

@@ -206,7 +206,7 @@ typedef struct {
     int16_t rq[4];                        // with sbone: the rider's turn in the seat bone's frame, x y z w over 32767
     float gait[GAIT_N];                   // the gait values, by the kind's list
     uint32_t tack[3];                     // what slots 0xf, 0x10, 0x11 hold (name hash), a horse's
-    uint32_t serial;                      // its sender's count of the MOUNTs it sent (0 not stated): mount_pass_over
+    uint32_t serial;                      // its sender's count of the MOUNTs it sent, never 0: mount_pass_over
     Enid ride; uint8_t ride_seat, ride_type, pad[2];   // what this actor rides (ride.a 0: nothing); pad[1] bit 0: it rides something the enemy sync does not run (MOUNT_RIDES_UNSYNCED)
 } MMount;
 // pad[1] bit 0: the rider sits on a ridable that is no entry of the enemy sync, so ride.a cannot name it: a Yiga rider at the
@@ -232,18 +232,20 @@ static int mount_rides(const MMount *m) { return m->ride.a != 0 || (m->pad[1] & 
 // nothing" left the copy on its mount for good, as a copy keeps the ride last stated without end. So the first one after a
 // ride, and a new owner's first, is said again OFF_AGAIN times OFF_GAP_NS apart; and one known to have ridden, under this
 // owner or the one before, once every OFF_REFRESH_NS from then on, under the 2 s a MOUNT is taken for, so that a copy
-// made late finds one too. One that never rode says no more: there are many of them.
+// made late finds one too. One that never rode, as far as its owner knows, says it OFF_SLOW times more at that pace and then no
+// more, there being many of them: a copy may sit on a mount its new owner never heard of, and waits for two (mount_pass_over).
 #define OFF_AGAIN 5
+#define OFF_SLOW 5
 #define OFF_GAP_NS (SEC / 20)
 #define OFF_REFRESH_NS SEC
-static uint8_t off_left[EN_N];
+static uint8_t off_left[EN_N];   // (how many more: over OFF_SLOW the quick ones, then the slow)
 static uint64_t off_ns[EN_N];
 static Enid rode[EN_N];   // the entry last stated riding in this slot, by this game or another, or said to have ridden (by id, so a change of owner keeps it)
 // Whether an enemy with no seat that rides nothing says so now (1: the caller sends it).
 static int ride_off_due(int i, Enid id, uint64_t now) {
-    if (mt_sent_ride[i] || mt_fresh[i]) { off_left[i] = OFF_AGAIN, off_ns[i] = now; return 1; }
+    if (mt_sent_ride[i] || mt_fresh[i]) { off_left[i] = OFF_AGAIN + OFF_SLOW, off_ns[i] = now; return 1; }
     if (!off_left[i] && !enid_eq(rode[i], id)) return 0;
-    if (now - off_ns[i] < (off_left[i] ? OFF_GAP_NS : OFF_REFRESH_NS)) return 0;
+    if (now - off_ns[i] < (off_left[i] > OFF_SLOW ? OFF_GAP_NS : OFF_REFRESH_NS)) return 0;
     if (off_left[i]) off_left[i]--;
     off_ns[i] = now;
     return 1;
@@ -255,17 +257,19 @@ static int ride_off_due(int i, Enid id, uint64_t now) {
 // ride no frame had read yet, has nothing behind it to be told by, and a Yiga's copy once off is not seated again. The
 // owner's comes again OFF_GAP_NS after the first (ride_off_due). So too before a new owner's first word is taken
 // (coop_mount_forget clears mt_have, and the copy's rider is left where it sits): what it sits on is read then, and one known
-// to have ridden, whatever is read, waits for the second as well.
+// to have ridden, whatever is read, waits for the second as well. Once one waits, a later read of the rider does not take it.
+// One with no count is no MOUNT this version sends, and is not taken.
 static uint32_t in_serial[EN_N];
 static uint32_t in_off[EN_N];   // the first "rides nothing" since a ride, by its count (0 none)
 static uint64_t in_inc[EN_N];
 static int mount_pass_over(const En *e, const MMount *m, uint64_t inc) {
     int i = (int)(e - en_tab);
+    if (!m->serial) return 1;
     if (inc != in_inc[i]) in_off[i] = 0;
-    else if (m->serial && in_serial[i] && (int32_t)(m->serial - in_serial[i]) < 0) return 1;
+    else if (in_serial[i] && (int32_t)(m->serial - in_serial[i]) < 0) return 1;
     in_serial[i] = m->serial, in_inc[i] = inc;
-    int rides = mt_have[i] ? mount_rides(&mt[i]) : enid_eq(rode[i], e->id) || coop_rider_mount(coop_rider_of(e->actor), NULL, NULL);
-    if (mount_rides(m) || !rides || !m->serial) { in_off[i] = 0; return 0; }
+    int rides = in_off[i] || (mt_have[i] ? mount_rides(&mt[i]) : enid_eq(rode[i], e->id) || coop_rider_mount(coop_rider_of(e->actor), NULL, NULL));
+    if (mount_rides(m) || !rides) { in_off[i] = 0; return 0; }
     if (!in_off[i]) in_off[i] = m->serial;
     return in_off[i] == m->serial;
 }

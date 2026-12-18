@@ -182,7 +182,7 @@ static int replayed(uint64_t e, uint64_t tgt) {
 // in the other, and one for one it hides at most one other hit.
 #define SHOT_HN 64
 static PlatMutex shot_hlk = PLAT_MUTEX_INIT;
-static struct { uint64_t enemy, tgt, ns; EnShotPath path; int own; } shot_h[SHOT_HN];
+static struct { uint64_t enemy, tgt, ns; EnShotPath path; int own, spent; } shot_h[SHOT_HN];   // (spent: 1 matched, 2 by one not found, so that its own may still come)
 static uint32_t shot_hw;
 static int path_same(const EnShotPath *a, const EnShotPath *b) {
     return a->key == b->key && a->idx == b->idx && a->via == b->via && a->sub == b->sub && a->pkey == b->pkey && a->pidx == b->pidx;
@@ -196,18 +196,27 @@ static int path_ok(const EnShotPath *p) {
 static void shot_note(uint64_t e, uint64_t tgt, const EnShotPath *p, int own, uint64_t now) {
     plat_mutex_lock(&shot_hlk);
     uint32_t i = shot_hw++ % SHOT_HN;
-    shot_h[i].enemy = e, shot_h[i].tgt = tgt, shot_h[i].ns = now, shot_h[i].path = *p, shot_h[i].own = own;
+    shot_h[i].enemy = e, shot_h[i].tgt = tgt, shot_h[i].ns = now, shot_h[i].path = *p, shot_h[i].own = own, shot_h[i].spent = 0;
     plat_mutex_unlock(&shot_hlk);
 }
 static int shot_met(uint64_t e, uint64_t tgt, const EnShotPath *p, int own, uint64_t now, uint64_t within) {   // 1: such a post was noted, now spent
-    int r = 0;
+    int same = -1, was = -1, none = -1, other = -1;
     plat_mutex_lock(&shot_hlk);
-    for (int any = 0; any < 2 && !r; any++)   // (the same record's first, then one of the two not found)
-        for (int i = 0; i < SHOT_HN && !r; i++)
-            if (shot_h[i].enemy == e && shot_h[i].tgt == tgt && shot_h[i].own == own && now - shot_h[i].ns < within &&
-                (any ? !p->key || !shot_h[i].path.key : path_same(&shot_h[i].path, p))) shot_h[i].enemy = 0, r = 1;
+    for (int i = 0; i < SHOT_HN; i++) {
+        if (shot_h[i].enemy != e || shot_h[i].tgt != tgt || shot_h[i].own != own || now - shot_h[i].ns >= within) continue;
+        int eq = path_same(&shot_h[i].path, p);
+        if (shot_h[i].spent) { if (eq && shot_h[i].spent == 2) was = i; }
+        else if (eq) same = i;
+        else if (!shot_h[i].path.key) none = i;
+        else other = i;
+    }
+    // (its own; else one not found; else, when this one is not found or its own was spent on one that was not, another's, which
+    // that one is then taken to have been)
+    int at = same >= 0 ? same : none >= 0 ? none : !p->key || was >= 0 ? other : -1;
+    if (at >= 0) shot_h[at].spent = at == other ? 2 : 1;
+    if (at >= 0 && at != same && was >= 0) shot_h[was].spent = 1;
     plat_mutex_unlock(&shot_hlk);
-    return r;
+    return at >= 0;
 }
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
