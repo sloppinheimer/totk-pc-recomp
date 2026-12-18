@@ -5682,9 +5682,25 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
 // with any other command, or whose owner stated 0, gets 1.0, the rate the game's modules play at. The no-advance flag the held path sets
 // (ctx+0xa0 bit 10) is used up by the update of the frame it was set in (facts/enemies.md 5.2), so nothing is left of
 // it here.
+// A frozen enemy is the exception (condition state bit 3, word +0x2c of any condition slot; facts/elements.md 4): its
+// own game stands its clip while the freeze lasts, and its owner states that stand as a slot rate of 0, so the 1.0
+// put back here was a step the freeze does not allow. In the tour of 2026-12-18 (build/survey-2026-12-18/Chuchu) a
+// Zonau_Golem_Dark frozen in both games from 6954.4 to 6984.4 was taken over by B at 6979.4; its slot 0 (BattleWalk,
+// at 0, its owner's stated rate 0) got 1.0, its clock went 34.00 to 34.50, it moved about 0.2 m, and stood again until
+// the thaw played BackWalk. So while the enemy is frozen, a slot at 0 with no stated rate of its owner's above 0 is
+// left at 0 as its game set it; a slot its owner stated playing (the construct's eye material, slot 2, in the same
+// take) still gets that rate. [inference: that the stand is the game's own slot rate, not another stop, is read from
+// that log line (now 0, the owner's stated rate 0) and the copy's 0 bent rates in its frozen seconds, not from the
+// freeze's code]
+static int en_frozen(uint64_t actor) {
+    uint32_t n = 0, w = 0;
+    uint64_t sl = cnd_slots(actor, &n);
+    for (uint32_t i = 0; sl && i < n; i++) if (coop_rd(sl + i * 0x100 + 0x2c, &w, 4) && (w & 8)) return 1;
+    return 0;
+}
 static void slots_release(uint64_t actor, EnCell *m) {
     uint64_t g = coop_anim_player(actor);
-    int n = anim_count(g);
+    int n = anim_count(g), frozen = en_frozen(actor);
     for (int i = 0; i < n && i < EN_SLOT_N; i++) {
         uint64_t s = anim_slot(g, i);
         float now = -1, back = -1;
@@ -5695,6 +5711,12 @@ static void slots_release(uint64_t actor, EnCell *m) {
         // (an owner's reversed clip, a stated rate under 0, is put back as stated; only a rate of exactly 0, which a
         // copy's slot gets from the ahead-bend or from its owner's own 0, is taken for one left standing; a review)
         if (m->rate_cmd[i] && coop_fnv_name(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] != 0) back = m->rate_own[i];
+        else if (now == 0 && frozen) {   // (its freeze's stand, left as its game set it)
+            static _Atomic int said_fz;
+            if (atomic_fetch_add(&said_fz, 1) < 60)
+                rt_log("coop: en: switch: %llx thinks again frozen: slot %d (%s) left at rate 0 as its game's freeze holds it", (unsigned long long)actor, i, cmd);
+            continue;
+        }
         else if (now == 0) back = 1.f;
         if (back < 0 || now == back) continue;
         memcpy((void *)(uintptr_t)(s + 0xd0), &back, 4);
