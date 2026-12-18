@@ -2374,6 +2374,7 @@ static void take_msg(const CoopCtrMsg *m) {
         for (int k = 0; k < c->n; k++) {
             if (c->r[k].id.b < life_no) { n_dropped++; continue; }
             en_apply_owner(c->r[k].id, m->from, c->r[k].epoch, "its claim");
+            en_shot_claimed(c->r[k].id, from);   // (one refused too: its shots may follow, coop_enemy_shot.c "Whose shot it is")
             En *e = en_find(c->r[k].id);
             if (e && e->owner == m->from && e->epoch == c->r[k].epoch) e->stale = 0;
         }

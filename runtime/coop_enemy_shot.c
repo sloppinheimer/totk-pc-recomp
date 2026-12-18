@@ -88,7 +88,7 @@ typedef struct {
     uint32_t pkey; int32_t pidx;
     uint8_t end_hold;             // copy: a shoot dropped by phase 0 ("A shot due while the world stands"): its pre-calc ends the hold (drop_unhold), then frees it
     uint8_t own;                  // due on this game's own enemy: a prepare its old owner made as it let the enemy go ("A prepare at a hand-over")
-    uint8_t early;                // copy: its sender neither ran the enemy as it came nor just before ("Whose shot it is")
+    uint8_t early;                // copy: its sender neither ran the enemy as it came nor just before, or the enemy was not known here ("Whose shot it is")
     int from;                     // the game that stated it (its net id; 0 one captured here)
     uint8_t restate;              // copy: a prepare its owner stated again for a record it still holds ("A copy's held projectiles in step")
     uint32_t epoch;               // a restatement: its enemy's ownership as it came
@@ -976,30 +976,34 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
 // A sleep from an owner this game has had no shot from yet goes by its time and the shots it holds, as before (counted).
 // (The first form of this, 7b1d4ec0, took the cause for a sleep that came before its prepare's message; its wait held
 // no sleep in moves-net9.) The shots line counts, in each frame of a shooting enemy, how many of its records are
-// prepared, in its owner's game and on its copy (prep_hist): the two should match. The copy keeps per enemy the owner it was last stated shots by and the highest number taken (cseq, by the entry in
-// en_tab; written by en_shot_msg on the net tick under en_lock, read by shs_make on the copy's own update thread, so
+// prepared, in its owner's game and on its copy (prep_hist): the two should match. The copy keeps per enemy and sender the highest number taken (cseq, by the entry in
+// en_tab and the player: an old owner's late shot moves no number of the new one's; an owner that takes the enemy again
+// begins anew, as it may count from another cell; written by en_shot_msg on the net tick under en_lock, read by shs_make on the copy's own update thread, so
 // under cseq_lk, a lock that guards nothing else). A sleep numbered s is due once shot s has been taken and no shot of
 // that enemy numbered s or below is still waiting here (shots[], state 2 or 3): made, or dropped. (The first form kept
 // the highest number made, which a later shot made before an earlier one's retry moved past it: the lead's review.)
 static uint16_t own_seq[EN_MAP_N];
-static struct { Enid id; uint64_t owner; uint16_t taken; } cseq[EN_N];   // (owner: the sender's incarnation, CoopCtrMsg.from)
+static struct { Enid id; uint64_t owner; uint32_t epoch; uint16_t taken; } cseq[EN_N][COOP_MAX_PLAYERS + 1];   // (owner: the sender's incarnation, CoopCtrMsg.from)
 static PlatMutex cseq_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_shs_seq_waited, n_shs_seq_none, n_shs_passed;
 static void cseq_taken(Enid id, uint64_t owner, uint16_t seq) {   // (the net tick, under en_lock)
     En *f = en_find(id);
-    if (!f) return;
+    int p = en_peer_id(owner);
+    if (!f || !p) return;
     int i = (int)(f - en_tab);
     plat_mutex_lock(&cseq_lk);
-    if (cseq[i].owner != owner || !enid_eq(cseq[i].id, id)) cseq[i].id = id, cseq[i].owner = owner, cseq[i].taken = seq;
-    else if ((int16_t)(seq - cseq[i].taken) > 0) cseq[i].taken = seq;
+    if (cseq[i][p].owner != owner || !enid_eq(cseq[i][p].id, id) || (f->owner == owner && cseq[i][p].epoch != f->epoch))
+        cseq[i][p].id = id, cseq[i][p].owner = owner, cseq[i][p].epoch = f->epoch, cseq[i][p].taken = seq;
+    else if ((int16_t)(seq - cseq[i][p].taken) > 0) cseq[i][p].taken = seq;
     plat_mutex_unlock(&cseq_lk);
 }
 // 1: that enemy's highest number taken from this owner, in *taken (ei: its entry, the cell's en)
 static int cseq_get(int ei, Enid id, uint64_t owner, uint16_t *taken) {
-    if (ei < 0 || ei >= EN_N) return 0;
+    int p = en_peer_id(owner);
+    if (ei < 0 || ei >= EN_N || !p) return 0;
     plat_mutex_lock(&cseq_lk);
-    int ok = enid_eq(cseq[ei].id, id) && cseq[ei].owner == owner;
-    if (ok) *taken = cseq[ei].taken;
+    int ok = enid_eq(cseq[ei][p].id, id) && cseq[ei][p].owner == owner && (en_tab[ei].owner != owner || cseq[ei][p].epoch == en_tab[ei].epoch);
+    if (ok) *taken = cseq[ei][p].taken;
     plat_mutex_unlock(&cseq_lk);
     return ok;
 }
@@ -1941,34 +1945,35 @@ static int own_ended(const Shot *h) {   // 1: its old owner ended that prepare's
 }
 // ---- Whose shot it is --------------------------------------------------------------------------------------------------
 // A shot is made on a copy only on the word of the game that runs the enemy (README rule 7), or of one that ran it until
-// up to OWNER_LATE before the shot came: a shot crosses a hand-over both ways. The old owner shoots until the new one's
-// claim reaches it, and its shot comes after the claim here; the new owner's first shot may come before its claim. So each
-// entry's last three earlier owners are kept with when they stopped (looked at every phase 0 and as each shot comes). Each
-// claim adds 1 to the enemy's epoch, so one that went up by more since the last look had an owner not seen here: for
-// OWNER_LATE any game's shot is taken then, as it may be that one's. A shot of any other game waits up to a second for its
-// claim, EARLY_N of a sender at most, then is dropped, and is no part of the enemy's numbers (cseq) until it is taken. A
-// prepare stated again is its owner's only (restate), and a dragon's is checked as it comes (en_shot_msg).
+// up to OWNER_LATE before the shot came: the old owner shoots until the new one's claim reaches it, so its shot can come
+// after that claim here. So each entry keeps, by player, when that player last claimed the enemy or was seen to stop
+// running it (looked at every phase 0, as each shot comes, and at each claim). A claim counts even when a later owner's
+// overtook it and en_apply_owner refused it: a game's claim and shots are one ordered stream (coop_enemy.c en_send), so
+// an owner never seen running the enemy here has still claimed it before its shot. A shot of any other game
+// waits up to a second for its claim, then is dropped, and is no part of the enemy's numbers (cseq) until it is taken; one
+// of an enemy not known here goes at the next phase 0. EARLY_N of both wait for a sender at most. A prepare
+// stated again is its owner's only (restate), and a dragon's is checked as it comes (en_shot_msg).
 #define OWNER_LATE (2 * SEC)
 #define EARLY_N 32
-static struct { Enid id; uint64_t owner, was[3], was_ns[3], gap_ns; uint32_t epoch; } shot_own[EN_N];   // (by the entry in en_tab; under en_lock)
+static struct { Enid id; uint64_t owner, ran_ns[COOP_MAX_PLAYERS + 1]; } shot_own[EN_N];   // (by the entry in en_tab; under en_lock)
 static _Atomic uint32_t n_not_owner;
 static void shot_own_see(const En *e) {
     int i = (int)(e - en_tab);
-    if (!enid_eq(shot_own[i].id, e->id)) memset(&shot_own[i], 0, sizeof shot_own[i]), shot_own[i].id = e->id, shot_own[i].owner = e->owner, shot_own[i].epoch = e->epoch;
-    if (e->epoch - shot_own[i].epoch > 1) shot_own[i].gap_ns = en_now();
-    shot_own[i].epoch = e->epoch;
+    if (!enid_eq(shot_own[i].id, e->id)) memset(&shot_own[i], 0, sizeof shot_own[i]), shot_own[i].id = e->id, shot_own[i].owner = e->owner;
     if (shot_own[i].owner == e->owner) return;
-    for (int k = 2; k > 0; k--) shot_own[i].was[k] = shot_own[i].was[k - 1], shot_own[i].was_ns[k] = shot_own[i].was_ns[k - 1];
-    shot_own[i].was[0] = shot_own[i].owner, shot_own[i].was_ns[0] = en_now(), shot_own[i].owner = e->owner;
+    shot_own[i].ran_ns[en_peer_id(shot_own[i].owner)] = en_now(), shot_own[i].owner = e->owner;   // (0: one that left, never asked for)
+}
+void en_shot_claimed(Enid id, int from) {   // (the net tick, under en_lock: that player's claim has come, taken or not)
+    En *e = en_find(id);
+    if (!e) return;
+    shot_own_see(e);
+    shot_own[e - en_tab].ran_ns[from] = en_now();
 }
 static int shot_owner_ok(int from, uint64_t taken_ns, const En *e) {
     shot_own_see(e);
-    int i = (int)(e - en_tab);
     if (!from) return 0;
-    if (from == en_peer_id(e->owner) || (shot_own[i].gap_ns && taken_ns < shot_own[i].gap_ns + OWNER_LATE)) return 1;
-    for (int k = 0; k < 3; k++)
-        if (shot_own[i].was[k] && from == en_peer_id(shot_own[i].was[k]) && taken_ns < shot_own[i].was_ns[k] + OWNER_LATE) return 1;
-    return 0;
+    uint64_t ran = shot_own[e - en_tab].ran_ns[from];
+    return from == en_peer_id(e->owner) || (ran && taken_ns < ran + OWNER_LATE);
 }
 void en_shot_phase0(void) {
     uint64_t me = coop_ctr_me();
@@ -2149,7 +2154,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     if (ms->kind == 3 && (ms->via || ms->sub || ms->id.b == EN_DRAGON_B)) { atomic_fetch_add(&n_hs_refused, 1); return 1; }
     if (ms->kind == 2 && ms->sub != 1 && ms->id.b != EN_DRAGON_B) own_end_put(ms->id, m->from, FN_SHOOT, ms->key, ms->idx, ms->via, ms->seq);   // (it ends its record's hold: "A prepare at a hand-over"; before a slot is asked for, as none may be free)
     const En *se = ms->id.b != EN_DRAGON_B ? en_find(ms->id) : NULL;
-    int early = se && !shot_owner_ok(from, en_now(), se), waiting = 0;   // ("Whose shot it is")
+    int early = ms->id.b != EN_DRAGON_B && (!se || !shot_owner_ok(from, en_now(), se)), waiting = 0;   // ("Whose shot it is")
     for (int i = 0; i < SHOT_N && early; i++) waiting += atomic_load(&shots[i].state) == 2 && !shots[i].actor && shots[i].early && shots[i].from == from;
     if (waiting >= EARLY_N) { atomic_fetch_add(&n_not_owner, 1); return 1; }
     Shot *h = shot_take();
