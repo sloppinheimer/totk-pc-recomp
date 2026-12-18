@@ -1187,6 +1187,15 @@ static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name:
     // Turn_Order_NearAttack_L (CRC 8a8b7f9c), turning on the spot, its Horn_Necklace 2 against 7 [seen]; so its value
     // was its own stale one [inferred: no record has the value].)
     {"Enemy_Bokoblin_Boss", "DirectionAngle", 0},
+    // (the Gibdo's DirectionAngle, unbound (flag 00) and its ASB's only float: DownWait and DownRecover are each a 1D
+    // blender with -180 to 0 the back clip (Down_Back_Wait, Down_Back_Getup) and 0 to 180 the front one (Down_Wait,
+    // Down_Getup) [read: AS/Enemy_Zombie.root.asb, research enemy/gaps/R58-data asbtree.py]. Its writers are the AI's
+    // ExecuteBlackboardSetF32 in Common.action.smash, Zombie.interruptchemicalragdoll and one local module [read:
+    // research enemy/gaps/R62-data as_setters.txt], none of which a copy runs. In the enemy tour of 2026-12-18
+    // (Zombie_Boss, 6607) owner and copy both held DownRecover, the owner made SwoonBackGetUp and the copy SwoonGetUp,
+    // each from its users' trigger pass [seen]; so the copy's angle was its own stale one [inferred: no record has the
+    // value, and that the blenders read DirectionAngle is inferred from it being the only float].)
+    {"Enemy_Zombie", "DirectionAngle", 0},
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
@@ -2749,6 +2758,16 @@ static const BkKey bk_keys[] = {
     {"Enemy_DungeonBoss_Goron", "FirstBrokenLeg", BBT_S32},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
+    // (the Gibdo's chemical knock-down: IsChemicalDown, an actor-blackboard bool of its EnemyZombie table that only its AI
+    // sets (ExecuteBlackboardSetBool in Zombie.action.chemicalreaction, interruptchemical and the chemical ragdoll)
+    // [read: research enemy/gaps/R59-data use.tsv], is one of the SLink users' property names, beside
+    // IsConfusePresentation and IsFanLaserOn [seen: the bslnk's name pool]. In the enemy tour of 2026-12-18 the owner
+    // made Vo_Damage_Chemical_Down from the property pass (main+0x3921f8) at an electric shock and the copy, holding the
+    // same command and making every other key of it, did not (Zombie_Boss 6621.97, Zombie 6281.18) [seen]; that this
+    // key's trigger stands on IsChemicalDown is [inferred: the names; the user's property table not parsed]. Its damage
+    // step reads it too (main+0x1cc07f8, R59 hit_owner.tsv), so a blow on a copy in its chemical down is now weighed in
+    // the striker's game as its owner's would be.)
+    {"Enemy_Zombie", "IsChemicalDown", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
     // (the Zonai constructs' fan laser: their ELink and SLink users' property trigger IsFanLaserOn makes Sensor and
     // SearchFanLaserStart (and its loop) [read: the users' property tables, Enemy_Zonau_Robot_* and Enemy_Zonau_Golem_*],
