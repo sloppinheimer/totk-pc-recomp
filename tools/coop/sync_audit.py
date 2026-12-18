@@ -15,8 +15,10 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   printed (the third camp play: game A sat in its pouch for its last 33 s, and its stand-in was reported 1.6 to 19 m
   off).
   object      each object the owner sends: shown in the other game (a copy, or its own placed one held at the
-              report), and at its place
-  stale       a copy shown of an object its owner no longer sends
+              report), and at its place. Not one its owner's game lists as unloaded (COOP_OBJ_AWAY): no game makes
+              a copy of that anew, and in the tester's follow play of 2026-12-18 both games fast-travelled, each
+              unloading the other's drops' copies while its owner still listed them for 2 s
+  stale      a copy shown of an object its owner no longer sends
   ghost       the owner sends an effect or an arrow whose own actor there is asleep (state 6) or ran no calc in the
               last second, in more than 2 snapshots in a row, while the other game shows a live copy of it: a copy
               outliving its owner's actor (the first camp play's shock dome was sent 63 s after it ended). Only
@@ -113,6 +115,7 @@ _has = {'st': False, 'fx': False, 'sent': False, 'loot': False}   # whether the 
 _still = {}   # (owner, viewer) -> (where the viewer last showed the owner's Link move, the owner then, when)
 _in_menu = defaultdict(int)   # viewer id -> snapshots its places were not judged in (a menu or a load)
 STILL_M = 3.0   # the owner moved this far while its Link stood in the other game: link-still
+OBJ_AWAY = 128  # a sent entry's flag: its owner's game has unloaded it (runtime/coop_state.h COOP_OBJ_AWAY)
 
 
 def effect_kind(name):   # the effect actors no game sends (coop_players.c deny_pre, is_shot_effect)
@@ -202,7 +205,10 @@ def check_way(own, own_prev, view, view_prev, report):
         keyed = o['id'] & 0x80000000
         shown = copies.get(o['id']) or ([held[o['id']]] if o['id'] in held else [])
         if not shown:
-            if not keyed:   # a keyed one at rest needs no hold: the other game has its own, where the map put it
+            # a keyed one at rest needs no hold: the other game has its own, where the map put it. One its owner's game
+            # has unloaded (COOP_OBJ_AWAY) is listed on only for a player beside it to take over, and no game makes a copy
+            # of it anew (coop_objects.c arrow_copies: a WANTED entry with COOP_OBJ_AWAY is passed over); a copy the other game unloaded itself stays gone
+            if not keyed and not o.get('flags', 0) & OBJ_AWAY:
                 report('object', f"{oid}/{o['id']}", t, f"player {oid}'s {o['name']} ({o['id']:#x}) is not shown in player {view['id']}'s game")
             continue
         d = dist(shown[0]['p'], o['p'])
