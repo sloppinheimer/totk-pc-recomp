@@ -129,6 +129,36 @@ CASES += [
 ]
 
 
+def flame(end, copy_first=True):
+    """a Fire Like Like's flame (LikeLikeFlame): at rest at its shooter's root at frame 1, leaving the mouth 8 m on at 4.3 m/s
+    level at frame 2, on the ground by frame 30 and rolling on, the copy's rolling another way; how far apart the two lie at
+    frame 90, and whether the copy's record has its frame 1 (build/survey-2026-12-18/Keese)"""
+    root, fly = (0.0, 0.0, -8.0), (2.0, -2.7, 3.8)
+    roll = {30: ((0.6, -1.2, -0.9), (0.6, -1.2, -0.9)), 60: ((0.5, -3.4, -1.0), (0.1, -3.4, 1.0)), 90: ((0.8, -4.5, 1.4), (-0.8, -4.5, -1.4))}
+    def rows(c, t, e):
+        out = []
+        for f in (1, 3, 10, 30, 60, 90):
+            if f == 1 and c and not copy_first:
+                continue
+            p = list(root) if f == 1 else [fly[0] * f / 60, fly[1] * f / 60, fly[2] * f / 60]
+            if f == 90:
+                p = [p[0] + e, p[1], p[2]]
+            v = (0.0, 0.0, 0.0) if f == 1 else fly if f < 30 else roll[f][c]
+            out.append({'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 2, 'c': c, 'fr': f, 'p': p,
+                        'aim': [0.0, 0.0, 0.0], 'vel': list(v)})
+        return out
+    fail = []
+    check.shots_aim(rows(0, 1000.0, 0.0), rows(1, 1000.07, end), {}, {'p1': 'Enemy_LikeLike_Fire_RagdollShort'}, fail)
+    return len(fail)
+
+
+CASES += [
+    ("a flame at rest at frame 1, both games' landed and rolling apart, together at the end", flame(0.4), 0),
+    ('the same, the copy\'s record with no frame 1', flame(0.4, copy_first=False), 0),
+    ('the same, three metres apart at the end', flame(3.0), 1),
+]
+
+
 def touch(ty, cnd, armed=False):
     """a copy's blow of entry kind ty on a Link in game A, its clip begun before A's stand; its owner's Condition bits, and whether its owner had an attack armed"""
     import contextlib
