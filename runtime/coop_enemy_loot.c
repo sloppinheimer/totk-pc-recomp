@@ -72,12 +72,14 @@
 // Written under pend_lock: the ask comes on its dropper's thread, the mirror's scan and phase 0 on others.
 typedef struct {
     uint8_t state, has_at, autop;   // autop: an item this game's auto placement made (coop_enemy_loot_note_auto), not a drop
+    uint8_t resv, woke;         // resv: a reserved drop (made asleep, released later: "Reserved drops" below); woke: its actor has run since
+    uint32_t wake;              // (resv) the frame its actor was first seen running: the drop's rules count from there
     char name[48], by[48];      // the item, and its dropper's name
     uint64_t dropper, taken;    // the dropper (main+0x1c78060's x1), and the object the mirror took for it
     uint32_t dropper_id, taken_id;   // their +0x10 then
-    _Atomic uint64_t bound;     // (autop) its actor, bound when the game handed it over (coop_enemy_loot_bind)
-    uint64_t cell;              // (autop) the create's handle cell (the slot's): the request writes its pool record there
-    uint32_t gen;               // (autop) the bound actor's +0x10 when bound: another value there is another actor
+    _Atomic uint64_t bound;     // (autop, resv) its actor, bound when the game handed it over (coop_enemy_loot_bind)
+    uint64_t cell;              // (autop, resv) the create's handle cell (the slot's): the request writes its pool record there
+    uint32_t gen;               // (autop, resv) the bound actor's +0x10 when bound: another value there is another actor
     uint32_t frame, alive, serial, refused;   // the ask's frame, the last frame its dropper was there, its number, the mirror's refusals
     float at[3], last[3];       // where its dropper was at the ask, and last
     const char *why;            // the mirror's last reason not to take an object of its name near it
@@ -95,7 +97,8 @@ static int pend_room(uint32_t frame);
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
 static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_release); }
 // The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why), 4 held
-// again (a made drop an enemy holds once more: its number, by the enemy's name; the mirror does not send it while held).
+// again (a made drop an enemy holds once more: its number, by the enemy's name; the mirror does not send it while held),
+// 5 unreleased (a reserved drop whose item went while it slept: never in the world, so no loss; "Reserved drops").
 // letgo: a weapon an enemy of this game's let go of or threw (below), not a noted drop: the same three events.
 typedef struct { double t; uint8_t kind, letgo, autop; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
 static LootEv lev[64];
@@ -159,6 +162,28 @@ static int taken_is(const Pend *e, uint64_t a) { return e->state == 3 && e->take
 static __thread int tl_in_drop;
 static _Atomic uint32_t n_items, n_weapons, n_counters;
 
+// ---- Reserved drops ----
+// main+0x1c78060 makes a drop's items two ways [read: the lifted code, its item loop]. With no reservation slot (x4 0:
+// DropMgr_drop main+0x1c77af8 making them fresh) each is one create main+0x599670 with no handle cell (x3 0). With one
+// (x4, from main+0x1c77d0c, the reservation) each is main+0x1c77a60(slot, ...), whose create is given the slot's +8 as
+// its handle cell: the item is made asleep there and woken when the reservation is released (facts/enemies.md 9.4). The
+// reservation is made at a waiting death's start (main+0x1b55ad8) and, through main+0x1b55bb4, by an AI node's enter
+// (main+0x251d42c, whose vtable entry is at main+0x37e32d8), which a Kokko runs at once when it loads [read: the
+// tester's play of 2026-12-18, game 1's log: each of two Animal_Kokko_A asked for Item_Material_04 in its first frame
+// run here, 90 m from this Link, and a play of 2026-11-22 had six Kokkos ask at one moment]. Such a note waited 10 s,
+// then up to a minute for an object of its name near the dropper, and was given up as "never sent" for an egg that was
+// never in the world: the reserved egg sleeps and runs no calc, so the mirror never sees it, and a Kokko is no
+// Enemy_, whose life holds a note. And had the egg been released later, nothing would have been waiting for it.
+// So a reserved note keeps the create's handle cell and is bound to its actor by its pool record when the game marks
+// it created, as an auto placement's note is (coop_enemy_loot_bind). While that actor sleeps the note waits, for as
+// long as the actor lives; once it has run (released) the drop's usual rules hold, from that moment. One whose actor
+// goes while it sleeps (its dropper unloaded, say) ends as "unreleased" (kind 5 in the record), no loss. At most
+// RESV_MAX reserved notes sleep at once, so a crowded area leaves room for the drops; past that a reserved note is
+// kept as any drop's is. (That the game marks a reserved item created while it sleeps is the reading of
+// coop_ent_id.c coop_ent_created_hook, "every actor in the making"; a note that never binds says so in the log and
+// keeps the old rules.)
+#define RESV_MAX 32
+static _Atomic int n_resv;   // (the reserved notes pending: 0, nothing to bind for them)
 // main+0x599670's entry (coop_spawn.c): inside a drop's item loop the name asked for is noted, with its dropper.
 void coop_enemy_loot_create(Cpu *c) {
     if (!tl_in_drop) return;
@@ -179,11 +204,13 @@ void coop_enemy_loot_create(Cpu *c) {
         memcpy(e->name, nm, sizeof nm), memcpy(e->by, by, sizeof by);
         e->dropper = d, e->dropper_id = coop_actor_id(d), e->frame = e->alive = frame, e->serial = ++pend_serial, e->has_at = (uint8_t)has_at;
         memcpy(e->at, at, 12), memcpy(e->last, at, 12);
+        if (c->x[3] > 0x10000 && atomic_load(&n_resv) < RESV_MAX) e->resv = 1, e->cell = c->x[3], atomic_fetch_add(&n_resv, 1);   // ("Reserved drops")
         e->state = 2;
         atomic_fetch_add(&n_pend, 1);
         ev_push(1, e, 0, NULL);
     }
     uint32_t sn = pend_serial;
+    int resv = i < PEND_N && pend[i].resv;
     punlock();
     if (i == PEND_N) {
         static int said;
@@ -191,7 +218,8 @@ void coop_enemy_loot_create(Cpu *c) {
         return;
     }
     if (atomic_fetch_add(&n_items, 1) < 40)
-        rt_log("coop: en: loot: %s's drop asks for %s (noted drop %u): this game's, wherever it lands, until its death has ended", by, nm, sn);
+        rt_log("coop: en: loot: %s's drop asks for %s (noted drop %u%s): this game's, wherever it lands, until its death has ended", by, nm, sn,
+               resv ? ", reserved: made asleep, waited for while it sleeps" : "");
 }
 // A drop another file knows is coming, by name, its dropper and the place it is made at (the sky dragons' parts:
 // coop_dragon.c dr_items, which reads the hit that drops one before the dragon's own update makes it). Noted as a
@@ -279,23 +307,29 @@ void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell)
 // name whose handle cell holds the actor's pool record takes it. (Not at the hand-over of the create queues,
 // coop_spawn_sync.c coop_actor_created: an auto-placed actor is not handed over there, and no note bound in
 // build/roll-items2.)
-int coop_enemy_loot_binding(void) { return atomic_load_explicit(&n_auto, memory_order_relaxed) > 0; }
+int coop_enemy_loot_binding(void) { return atomic_load_explicit(&n_auto, memory_order_relaxed) > 0 || atomic_load_explicit(&n_resv, memory_order_relaxed) > 0; }
 void coop_enemy_loot_bind(uint64_t a, const char *nm) {
     uint64_t r = 0;
     uint32_t g = 0;
-    if (!atomic_load_explicit(&n_auto, memory_order_relaxed) || !(r = coop_rd_ptr(a + 0x1b8)) || !coop_rd(a + 0x10, &g, 4)) return;
-    int got = -1, other_name = 0, miss_sn = 0;
+    if (!coop_enemy_loot_binding() || !(r = coop_rd_ptr(a + 0x1b8)) || !coop_rd(a + 0x10, &g, 4)) return;
+    int got = -1, other_name = 0, miss_sn = 0, resv = 0;
     uint64_t miss_cell = 0;
     plock();
     for (int i = 0; i < PEND_N && got < 0; i++) {   // (by the pool record alone; a name that differs is only said)
         Pend *e = &pend[i];
-        if (e->state != 2 || !e->autop || atomic_load_explicit(&e->bound, memory_order_relaxed) || !e->cell) continue;
+        if (e->state != 2 || !(e->autop || e->resv) || atomic_load_explicit(&e->bound, memory_order_relaxed) || !e->cell) continue;
         uint64_t cr = coop_rd_ptr(e->cell);
         int same = !strncmp(e->name, nm, sizeof e->name);
-        if (cr == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial, other_name = !same;
+        if (cr == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial, other_name = !same, resv = e->resv;
         else if (same && !miss_sn) miss_sn = (int)e->serial, miss_cell = cr;
     }
     punlock();
+    if (got >= 0 && resv) {   // (a reserved drop's item: "Reserved drops")
+        static _Atomic uint32_t n_rb;
+        uint32_t k = atomic_fetch_add(&n_rb, 1);
+        if (k < 40 || !((k + 1) % 100)) rt_log("coop: en: loot: noted drop %d (%s) is the reserved actor %llx the game marked created (%u bound so far)%s", got, nm, (unsigned long long)a, k + 1, other_name ? ", though the note names another" : "");
+        return;
+    }
     if (got < 0) {   // (an actor of a noted name whose record is no note's: why a note did not bind, the third items run's question)
         static _Atomic uint32_t n_miss;
         uint32_t k = miss_sn ? atomic_fetch_add(&n_miss, 1) : 0;
@@ -324,6 +358,7 @@ void coop_enemy_loot_bound(void (*fn)(uint64_t a, void *arg), void *arg) {
 }
 static void pend_free(Pend *e) {   // (under pend_lock)
     if (e->autop) atomic_fetch_sub(&n_auto, 1);
+    if (e->resv) atomic_fetch_sub(&n_resv, 1);
     e->state = 0;
     atomic_fetch_sub(&n_pend, 1);
 }
@@ -401,24 +436,47 @@ static void pend_tick(uint32_t frame) {
             pend_free(e);
             continue;
         }
+        // A reserved drop bound to its actor ("Reserved drops"): waited for while that actor sleeps, however long; ended
+        // with no loss when the actor goes while it sleeps; once it has run, the rules below count from that frame.
+        if (e->resv && e->state == 2 && atomic_load_explicit(&e->bound, memory_order_relaxed)) {
+            uint64_t ra = atomic_load_explicit(&e->bound, memory_order_relaxed);
+            if (!auto_alive(e)) {
+                const char *gone = e->woke ? "its reserved item was released and went before the object mirror took it"
+                                           : "its reserved item went while it slept (never released into the world)";
+                ev_push(e->woke ? 3 : 5, e, 0, gone);
+                static int said_rg;
+                if (said_rg++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) ended, %.1f s after its ask: %s", e->serial, e->name, e->by, (frame - e->frame) / 60.0, gone);
+                pend_free(e);
+                continue;
+            }
+            if (!e->woke && coop_world_live_now(ra)) {
+                e->woke = 1, e->wake = frame;
+                static int said_rw;
+                if (said_rw++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) released, %.1f s after its ask: its actor %llx runs", e->serial, e->name, e->by, (frame - e->frame) / 60.0, (unsigned long long)ra);
+            }
+            if (!e->woke) { e->alive = frame; continue; }   // (so its 10 s count from the release)
+        }
         // (an enemy's death holds its note; any other dropper's, a tree's or a pot's, has its 10 s from the ask)
         if (e->dropper && !strncmp(e->by, "Enemy_", 6) && is_still(e->dropper, e->dropper_id) && coop_actor_live(e->dropper) &&
             !strcmp(coop_actor_name(e->dropper, nm, sizeof nm), e->by)) {
             e->alive = frame;
             if (coop_rd(e->dropper + COOP_ACTOR_POS, p, 12)) memcpy(e->last, p, 12);
         }
-        if (frame - e->alive <= PEND_GRACE && frame - e->frame <= PEND_MAX) continue;
+        uint32_t from = e->resv && e->woke ? e->wake : e->frame;   // (a released reserved drop's from its release)
+        if (frame - e->alive <= PEND_GRACE && frame - from <= PEND_MAX) continue;
         // Past its 10 s a drop's note is given up only when its object is known to have gone, or after PEND_LATE, or when the
         // table needs the room (pend_room): taken and not made yet (a full table, a full list of candidates) it waits for
         // as long as the object lives; with no object yet it is looked for farther off (pend_near).
         if (!e->yield && !e->autop) {
             if (e->state == 3 && is_still(e->taken, e->taken_id) && coop_actor_live(e->taken)) continue;
-            if (e->state == 2 && frame - e->alive <= PEND_LATE && frame - e->frame <= PEND_MAX) continue;
+            if (e->state == 2 && frame - e->alive <= PEND_LATE && frame - from <= PEND_MAX) continue;
         }
         if (e->yield) { pend_free(e); continue; }
         const char *why = e->state == 3 ? "taken by the object mirror and never made"
                           : e->refused ? e->why
                           : e->autop ? (atomic_load(&e->bound) ? "its actor was never taken by the object mirror" : "the game never marked its actor created (by its pool record)")
+                          : e->resv && !atomic_load(&e->bound) ? "a reserved drop (made asleep) whose actor the game never marked created (by its pool record)"
+                          : e->resv ? "its reserved item was released, and no object of its name was taken within 10 s of that"
                           : "no object of its name ran within 20 m of its dropper until 10 s after its death";
         ev_push(3, e, 0, why);
         static int said;
@@ -429,6 +487,7 @@ static void pend_tick(uint32_t frame) {
 }
 static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
     if (e->autop) { (void)p; return atomic_load_explicit(&e->bound, memory_order_relaxed) == a; }   // (its bound actor alone)
+    if (e->resv && atomic_load_explicit(&e->bound, memory_order_relaxed)) return atomic_load_explicit(&e->bound, memory_order_relaxed) == a;   // (a bound reserved drop: its actor alone)
     if (!e->has_at) return 1;
     for (int k = 0; k < 2; k++) {
         const float *q = k ? e->last : e->at;
@@ -551,7 +610,7 @@ void coop_enemy_loot_audit(FILE *f) {
     memcpy(v, lev, sizeof(LootEv) * (size_t)n);
     lev_n = 0;
     punlock();
-    static const char *const kind[8] = {"?", "noted", "made", "lost", "held", "?", "?", "?"};
+    static const char *const kind[8] = {"?", "noted", "made", "lost", "held", "unreleased", "?", "?"};
     fputs(",\"loot\":[", f);
     for (int i = 0; i < n; i++) {
         fprintf(f, "%s{\"t\":%.3f,\"ev\":\"%s\",\"n\":%u,\"id\":%u,\"p\":[%.2f,%.2f,%.2f],\"name\":", i ? "," : "", v[i].t, kind[v[i].kind & 7], v[i].serial, v[i].id,
@@ -740,6 +799,11 @@ int en_loot_hook(Cpu *c, uint64_t off) {
     case 0x1b73be4:     // (the same arguments: a throw)
     case 0x1b738e4: {   // (x0 the equipment user, x1 the request, w2 the slot): an enemy this game runs lets go of what it holds
         uint64_t eu = c->x[0], ref = eu > 0x10000 && (uint32_t)c->x[2] < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (c->x[2] & 0xff) * 0x18 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        // (the slot's own thing alone, as the held table takes it (coop_enemy_held.c coop_eq_slot_own): in the tester's
+        // play of 2026-12-18 a Bokoblin's slot 5 still linked to its pipe's memory after the pipe went, where a
+        // Rock_Weapon had been made meanwhile; its dying drop request on that slot was noted as a let-go of the rock,
+        // which it never held, and the record called the rock never sent)
+        if (w && !coop_eq_slot_own(eu, (int)(c->x[2] & 0xff), w)) return 0;
         uint64_t holder = w ? coop_enemy_holder(w) : 0;
         if (!w || !holder || coop_enemy_role(holder) != 1) return 0;
         char hn[48];

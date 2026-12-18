@@ -9,6 +9,7 @@ void en_held_add(uint64_t actor, uint64_t holder);
 void en_held_keep_blocks(uint64_t construct);
 uint64_t coop_enemy_block_holder(uint64_t actor);
 uint64_t coop_enemy_holder(uint64_t actor);
+int coop_eq_slot_own(uint64_t eu, int s, uint64_t w);
 int coop_enemy_in_hand(uint64_t actor, uint64_t enemy);
 int coop_enemy_holds(uint64_t actor);
 int coop_enemy_young_near(const float p[3], float m);
