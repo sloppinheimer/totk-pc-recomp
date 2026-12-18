@@ -226,6 +226,26 @@ static uint64_t rec_at(uint64_t s, uint32_t key, int32_t idx) {
     return 0;
 }
 
+// For a shot's hit reaction (coop_enemy_hitfx.c): the record of the enemy's own Shooter that has this projectile, its key and
+// index the same in every game, and the projectile this game has in such a record. No lock: the enemy is the caller's.
+int coop_enemy_shot_rec(uint64_t enemy, uint64_t proj, uint32_t *key, int32_t *idx) {
+    uint64_t s = coop_rd_ptr(coop_actor_comps(enemy) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0;
+    if (!proj || !tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t sl = tab + (uint64_t)i * 0x38, arr = coop_rd_ptr(sl + 0x10);
+        int32_t cnt = 0;
+        if (!arr || !coop_rd(sl + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int k = 0; k < cnt; k++)
+            if (coop_link_actor(arr + (uint64_t)k * 0xf8 + 0x20) == proj) return *idx = k, coop_rd(sl, key, 4);
+    }
+    return 0;
+}
+uint64_t coop_enemy_shot_proj(uint64_t enemy, uint32_t key, int32_t idx) {
+    uint64_t s = key ? coop_rd_ptr(coop_actor_comps(enemy) + 0x448) : 0, r = s ? rec_at(s, key, idx) : 0;
+    return r ? coop_link_actor_live(r + 0x20) : 0;   // (by the link's id too: a record's old reference may be another actor's now)
+}
+
 // ---- A copy's pool in step with its owner's ------------------------------------------------------------------------
 // A Shooter slot's byte at +0x34 is how many of its records are in use: the Shooter's loop main+0x1bf7fe0 walks records
 // 0 to min(+0x34, +8) [read], +8 being the slot's record count. The request main+0x1bfd6a8(S, key, n) raises it by n,
